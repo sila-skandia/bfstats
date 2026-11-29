@@ -95,6 +95,18 @@ class ReplayViewmodelTests(unittest.TestCase):
         # A grenade raised at 5.5 s takes the arms at once.
         self.assertEqual(held["raised"], [[1, "deploy"], [2, "idle"], [3, "reload"], [5.5, "deploy"], [6, "idle"]])
 
+    def test_a_magazine_change_the_torso_never_recorded_still_reloads_the_arms(self) -> None:
+        got = self.results["unrecorded"]
+        # The magazine in at 9 s with reloadTime 4: the change began at 5 s,
+        # and the arms' 4.55 s clip runs to 9.546 s before the aim takes them.
+        self.assertEqual(got["standing"], [[1, "deploy"], [2, "idle"], [5, "reload"], [9.546, "idle"]])
+        self.assertEqual(got["lying"], [[1, "deploy"], [2, "idle"], [4, "prone"], [5, "proneReload"], [9.546, "prone"]])
+        self.assertEqual(got["ran"], [[1, "deploy"], [2, "idle"], [5, "reload"], [9.546, "run"]])
+        # Covered by the recorded reload: nothing added.
+        self.assertEqual(got["recorded"], [[1, "deploy"], [2, "idle"], [5, "reload"], [9.546, "idle"]])
+        self.assertEqual(got["depot"], [[1, "deploy"], [2, "idle"]])
+        self.assertEqual(got["noTime"], [[1, "deploy"], [2, "idle"]])
+
     def test_his_rounds_are_the_fire(self) -> None:
         fires = self.results["track"]["fires"]
         self.assertEqual(fires, [
