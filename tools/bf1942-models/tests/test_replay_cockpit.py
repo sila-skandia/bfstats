@@ -44,9 +44,13 @@ class ReplayCockpitTests(unittest.TestCase):
 
     def test_the_interior_is_handed_a_prepare_that_shades_it(self) -> None:
         self.assertEqual(self.results["received"]["prepare"], "function")
-        self.assertEqual(self.results["calls"][0], ["shade", "cockpit-root"],
+        # T-0012.3: the level's paint first, as the page's own `prepareCockpit`
+        # gives it (Strasbourg's green `spitfire_a` on the Spitfire's wing
+        # root), then the shading takes its maps, then the warm-up.
+        self.assertEqual(self.results["calls"][0], ["paint", "cockpit-root"])
+        self.assertEqual(self.results["calls"][1], ["shade", "cockpit-root"],
                          "shaded before it is warmed, so the first frame links the lit program")
-        self.assertEqual(self.results["calls"][1], ["warm", "cockpit-root"])
+        self.assertEqual(self.results["calls"][2], ["warm", "cockpit-root"])
 
     def test_the_hull_is_looked_out_of(self) -> None:
         self.assertTrue(self.results["firstPerson"])

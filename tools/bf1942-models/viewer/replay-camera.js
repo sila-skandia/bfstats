@@ -53,6 +53,7 @@ import {
 } from './soldier-camera.js';
 import { motionAt } from './replay-kinematics.js';
 import { positionAt } from './replay-recording.js';
+import { wearPagePaint } from './level-skin.js';
 
 export const CAMERA_MODES = Object.freeze(['orbit', 'pov', 'free', 'chase', 'front', 'flyby']);
 /** The game's outside views of a seat (`VehicleCamera`'s names). */
@@ -1947,8 +1948,15 @@ export class ReplayCamera {
           // browser's hemisphere and sun tint a grey interior olive: the
           // Flettner's `Flettner_interior` measures rgb(50,54,56) and came out
           // olive green in a replay.
+          // And before the shading takes its maps, the level's paint
+          // (`level-skin.js`, ledger LOAD-3), as the page's own
+          // `prepareCockpit` gives it: Strasbourg's Spitfire reads its
+          // `spitfire_a` from the level's own folder, green, and the replay
+          // drew the interior's wing root in vanilla tan (T-0012.3); Battle of
+          // Britain's too.
           const ctx = this.player.ctx;
-          const prepare = root => {
+          const prepare = async root => {
+            await wearPagePaint(root);
             ctx.shadeCockpit?.(root);
             return ctx.warmSubtree?.(root);
           };

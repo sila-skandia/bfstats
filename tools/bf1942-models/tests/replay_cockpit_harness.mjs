@@ -11,12 +11,14 @@ import { installModuleHooks, viewerDir } from '../sim/env.mjs';
 const viewer = viewerDir();
 installModuleHooks(viewer);
 const imp = name => import(pathToFileURL(path.join(viewer, name)).href);
-const [THREE, { ReplayCamera }] = await Promise.all([
-  imp('vendor/three.module.js'), imp('replay-camera.js'),
+const [THREE, { ReplayCamera }, skin] = await Promise.all([
+  imp('vendor/three.module.js'), imp('replay-camera.js'), imp('level-skin.js'),
 ]);
 
 const results = {};
 const calls = [];
+// The level's paint, as the page shares it (level-skin.js `sharePagePaint`).
+skin.sharePagePaint(root => { calls.push(['paint', root.name]); return 1; });
 
 const cam = new THREE.PerspectiveCamera(60, 1.6, 0.5, 8000);
 const ctx = {
@@ -47,6 +49,7 @@ results.firstPerson = drive.firstPerson;
 
 // A page whose context has no `shadeCockpit` (an older map.html) still loads
 // the interior: the prepare callback tolerates the missing hook.
+skin.sharePagePaint(null);
 const calls2 = [];
 const bareCtx = { camera: cam, warmSubtree: root => { calls2.push(root.name); return null; } };
 const bare = new ReplayCamera({ rec: { lives: [] }, followPid: 3, time: 0, hulls: new Map(), ctx: bareCtx });
