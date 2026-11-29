@@ -226,7 +226,7 @@ results.surface = (() => {
 const m = new BfMap();
 results.state = {
   initial: { level: m.zoomLevel, eased: m.zoomEased, span: m.span(), static: m.isStatic },
-  // Three N presses walk the counter 0 -> 1 -> 2 -> 0 (the wrap).
+  // Three N presses walk the counter 1 -> 2 -> 0 -> 1 (the wrap).
   cycleLevels: (() => {
     const levels = [m.zoomLevel];
     for (let i = 0; i < 3; i++) { m.zoomIn(); levels.push(m.zoomLevel); }
@@ -245,7 +245,7 @@ results.state = {
   })(),
   // The static flag gates the rotation.
   // Within ZOOM_SNAP of the target the ease stores the target outright.
-  snaps: (() => { const d = new BfMap(); d.zoomEased = 0.5 + 0.009; d.update(1e-6); return d.zoomEased; })(),
+  snaps: (() => { const d = new BfMap(); d.zoomLevel = 0; d.zoomEased = 0.5 + 0.009; d.update(1e-6); return d.zoomEased; })(),
   rotationStatic: new BfMap().rotation(0, 1.0),
   rotationDynamic: (() => { const d = new BfMap({ isStatic: false }); return d.rotation(0, 1.0); })(),
   // setStatic flips it.

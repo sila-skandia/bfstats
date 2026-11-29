@@ -917,7 +917,12 @@ export class RoundCam {
         for (const obj of list) {
           const born = this.born.get(obj);
           if (!(born >= this.leaves() - 1e-3)) continue;
-          const v = obj.velocity;
+          // The round's launch aim when it carries one (round-launch.js
+          // `aimDir`), else its velocity: a slow round fired from a moving
+          // hull flies off its aim by the hull's speed, and 11 of the 13
+          // rockets the Flettners fired on Agheila (4dbzkzc6sv) left 5.7-13.8
+          // degrees off theirs and were never claimed (T-0014.3).
+          const v = obj.aimDir ?? obj.velocity;
           const n = v?.length?.() ?? 0;
           if (!(n > 1e-3)) continue;
           const dot = (v.x * this.shotDir.x + v.y * this.shotDir.y + v.z * this.shotDir.z) / n;

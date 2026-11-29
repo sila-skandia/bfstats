@@ -128,6 +128,23 @@ class PickTests(unittest.TestCase):
         self.assertTrue(bonus["with"])
 
 
+class MovingRocketTests(unittest.TestCase):
+    """T-0014.3: a slow round fired from a moving hull is chased."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.rocket = run_harness()["movingRocket"]
+
+    def test_the_rocket_is_claimed_by_its_launch_aim(self) -> None:
+        # 22.6 degrees off the recorded aim by the hull's own 25 m/s, and
+        # still the shot's round.
+        self.assertEqual({"state": "flying", "claimed": True, "kind": "rocket"}, self.rocket["withAim"])
+
+    def test_by_velocity_alone_it_was_missed(self) -> None:
+        # What the cam did before the rounds carried their aim.
+        self.assertFalse(self.rocket["withoutAim"]["claimed"])
+
+
 class RoundCamTests(unittest.TestCase):
     """A1 fires along the view's -Z at 10 s and kills B1, 30 m off, at 10.3 s;
     a round of an earlier burst on the same line, the shot's own, a stray."""

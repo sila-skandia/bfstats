@@ -766,4 +766,29 @@ function round3(value) {
   return Number.isFinite(value) ? Math.round(value * 1000) / 1000 : value;
 }
 
+// A round fired from a moving hull carries the line it was aimed down
+// (`aimDir`, T-0014.3): the hull's own 25 m/s sideways moves its velocity off
+// that line, not its aim, and the replay's round cam matches a round to its
+// recorded shot by the aim.
+{
+  const scene = new THREE.Scene();
+  const guns = new GunFire({ scene, camera: new THREE.PerspectiveCamera(), viewportHeight: () => 900 });
+  guns.rand = () => 0.5;
+  guns.collider = world();
+  const root = launcher(ROUNDS.KatyushaRocket, 'KatyushaRocket', 0, 30);
+  const [group] = guns.collect(root, {
+    replace: true, speedScale: 1, maxRange: 1e6, roundLifetime: 'data', tracerLength: 'data',
+    platformVelocity: () => new THREE.Vector3(25, 0, 0),
+  });
+  fireBarrel(guns, group, group.muzzles[0]);
+  const shot = guns.projectiles[0];
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(group.muzzles[0].getWorldQuaternion(new THREE.Quaternion()));
+  const deg = (a, b) => Math.round(THREE.MathUtils.radToDeg(a.angleTo(b)) * 10) / 10;
+  out.movingLaunch = {
+    aimUnit: Math.round(shot.aimDir.length() * 1e6) / 1e6,
+    aimOffForward: deg(shot.aimDir, forward),
+    velocityOffAim: deg(shot.velocity, shot.aimDir),
+  };
+}
+
 console.log(JSON.stringify(out));
