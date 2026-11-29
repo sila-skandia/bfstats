@@ -273,6 +273,9 @@ const life = rec.lives.find(l => l.nid === 50);
   replayHud.update(26);
   replayHud.feed(vars, art);
   const foot = { ...vars };
+  // The page's template lookup wins over the nation spelling (T-0014.2).
+  const elite = {};
+  replayHud.feed(elite, { ...art, stanceIcon: (team, stance) => `Soldier/icon_EliteGer_soldier_${team}_${stance}.dds` });
   const aim = replayHud.crosshairAim();
   player.camera.sight.looking = true;
   const looking = replayHud.crosshairAim();
@@ -280,6 +283,7 @@ const life = rec.lives.find(l => l.nid === 50);
   replayHud.update(26.1);
   replayHud.feed(vars, art);
   results.feed = {
+    templateIcon: elite['Soldier/SoldierIcon'],
     foot: {
       icon: foot['Soldier/SoldierIcon'], shown: foot['Soldier/ShowSoldierIcon'],
       hp: [foot['Soldier/SoldierHitPoints'], foot['Soldier/SoldierMaxHitPoints']],

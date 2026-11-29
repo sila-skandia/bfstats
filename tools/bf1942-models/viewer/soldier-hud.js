@@ -253,6 +253,19 @@ export function createSoldierHud(page) {
     return soldierHud.stanceArtCache;
   }
 
+  /** The stance icon for a soldier of `team` in `stance` ('stand' /
+   *  'crouch' / 'prone'): his template's own (`soldier-icons.json`, so an SW
+   *  Elite German is `icon_EliteGer_*`), else the side's nation set. The page's
+   *  own soldier and a replay's followed one both ask this (T-0014.2: the
+   *  replay built the nation path itself and drew vanilla icons on every
+   *  mod). */
+  function stanceIcon(team, stance) {
+    const own = stanceArt(team);
+    const icon = own && (own[STANCE_WORD[stance]] || own.standing);
+    if (icon) return icon;
+    return `Soldier/Icon_${stanceNation(team)}_soldier_${STANCE_TEXTURE[stance] || 'standing'}.tga`;
+  }
+
   /**
    * Keep `gameHud.vars` current with the soldier's own state, once per
    * rendered frame (HUD-3: the engine itself recomputes this HUD once per
@@ -467,15 +480,7 @@ export function createSoldierHud(page) {
 
     if (!page.soldier) return;
 
-    const own = stanceArt(page.deployTeamId);
-    const ownIcon = own && (own[STANCE_WORD[page.soldier.stance]] || own.standing);
-    if (ownIcon) {
-      vars['Soldier/SoldierIcon'] = ownIcon;
-    } else {
-      const iconNation = stanceNation(page.deployTeamId);
-      const stanceWord = STANCE_TEXTURE[page.soldier.stance] || 'standing';
-      vars['Soldier/SoldierIcon'] = `Soldier/Icon_${iconNation}_soldier_${stanceWord}.tga`;
-    }
+    vars['Soldier/SoldierIcon'] = stanceIcon(page.deployTeamId, page.soldier.stance);
 
     // The kit glyph is baked into these two textures already (opened
     // healthbar_full_scout_64x64.png directly: the scout scope icon sits in the
@@ -562,6 +567,7 @@ export function createSoldierHud(page) {
     kitHealthArt,
     layoutHasHitMarks,
     raiseHitIndication,
+    stanceIcon,
     stanceNation,
     triggerHitIndicator,
     updateSoldierHud,

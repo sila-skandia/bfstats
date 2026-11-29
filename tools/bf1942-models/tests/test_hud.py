@@ -525,6 +525,12 @@ class SoldierArtTests(unittest.TestCase):
     def test_a_soldier_the_pack_does_not_know_keeps_it_too(self) -> None:
         self.assertEqual("Soldier/Icon_brit_soldier_crouching.tga", self.art["unknownSoldier"])
 
+    def test_the_replays_lookup_answers_for_either_side(self) -> None:
+        # T-0014.2: a followed SW Elite German shows his own icons, not
+        # vanilla's; a side the pack does not name keeps the nation set.
+        self.assertEqual("Soldier/icon_EliteGer_soldier_lying.dds", self.art["replayElite"])
+        self.assertEqual("Soldier/Icon_us_soldier_crouching.tga", self.art["replayOther"])
+
 
 class GrenadeChargeBarTests(unittest.TestCase):
     """The bar beside a grenade is its throw's charge (GUN-16, GUN-19)."""

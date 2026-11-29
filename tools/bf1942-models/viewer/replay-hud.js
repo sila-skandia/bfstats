@@ -737,7 +737,7 @@ export class ReplayHud {
    * Write this frame's state into the HUD's variables, after the page's own
    * soldier feed (soldier-hud.js `updateSoldierHud`, which has nobody in the
    * world during a replay and puts the soldier groups down). `art` is the
-   * page's: `stanceNation(team)`, `kitHealthArt(team, kit)`,
+   * page's: `stanceIcon(team, stance)`, `stanceNation(team)`, `kitHealthArt(team, kit)`,
    * `ammoBarCode(name)`.
    */
   feed(vars, art = {}) {
@@ -763,9 +763,13 @@ export class ReplayHud {
     this.feedOutside(vars, s.outside);
     const soldier = s.kind === 'foot' ? s : s.soldier;
     vars['Soldier/ShowSoldierIcon'] = true;
+    // His soldier template's own stance art (an SW Elite German's
+    // `icon_EliteGer_*`, T-0014.2), as the page's own soldier's; the side's
+    // nation set only when the page has no such lookup.
+    const pose = soldier?.stance ?? 'stand';
     const nation = art.stanceNation?.(s.team) ?? (s.team === 1 ? 'ger' : 'us');
-    const stance = STANCE_TEXTURE[soldier?.stance ?? 'stand'] || 'standing';
-    vars['Soldier/SoldierIcon'] = `Soldier/Icon_${nation}_soldier_${stance}.tga`;
+    vars['Soldier/SoldierIcon'] = art.stanceIcon?.(s.team, pose)
+      ?? `Soldier/Icon_${nation}_soldier_${STANCE_TEXTURE[pose] || 'standing'}.tga`;
     const kitArt = art.kitHealthArt?.(s.team, soldier?.kit ?? null) ?? null;
     if (kitArt?.healthBarIcon) vars['Soldier/SoldierHealthBarIcon'] = kitArt.healthBarIcon;
     if (kitArt?.healthBarFullIcon) vars['Soldier/SoldierHealthBarFullIcon'] = kitArt.healthBarFullIcon;
