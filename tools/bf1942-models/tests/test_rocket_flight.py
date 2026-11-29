@@ -99,6 +99,15 @@ class RocketFlightTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.results = run_harness()
 
+    # --- the launch aim (T-0014.3) -----------------------------------------
+
+    def test_a_round_carries_its_aim_apart_from_the_hulls_speed(self) -> None:
+        m = self.results["movingLaunch"]
+        self.assertEqual(1, m["aimUnit"])
+        self.assertLess(m["aimOffForward"], 0.5, "aimed down the barrel")
+        # The hull's 25 m/s moved the velocity, not the aim.
+        self.assertGreater(m["velocityOffAim"], 5)
+
     # --- gravity -----------------------------------------------------------
 
     def test_an_artillery_rocket_comes_back_down(self) -> None:
