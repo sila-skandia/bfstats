@@ -515,6 +515,32 @@ export function createLevelShading(page) {
    * (remaster-materials.js `viewMaterial`). `cockpit` marks the seat's own
    * cockpit (`shadeCockpit`), which remaster mode lights the same way.
    */
+  /**
+   * Whether a material rebuilt for the level's shading writes depth. The
+   * client writes depth for every material unless its `.rs` says `depthWrite
+   * false`, `transparent true;` or not (ledger DL-8); glTF has no such bit and
+   * three's loader clears it for every `alphaMode BLEND` material, so the
+   * level's `depthWriteOff` (scene.json, every block of the chain and the
+   * level that declares it false) names the exceptions, and every other
+   * blended material gets its depth back. Until 2026-11-29 only the cockpit
+   * did (`shadeCockpit`): a hull's exterior kept the loader's word, and the
+   * Pak40's barrel (`pak40_barrel_M1.rs`: `transparent true; twosided true;`
+   * and an opaque texture) drew its back faces over its front ones in the
+   * Strasbourg replay at 4:04 (T-0012.2). An additive or fading material
+   * never writes depth, and a level with no list leaves the loader's word.
+   */
+  const depthWriteOffSets = new WeakMap();
+  function depthWriteOf(m) {
+    if (m.depthWrite || !m.transparent || m.userData?.additive || m.userData?.textureFade) {
+      return m.depthWrite;
+    }
+    const list = page.extras?.depthWriteOff;
+    if (!Array.isArray(list)) return m.depthWrite;
+    let off = depthWriteOffSets.get(list);
+    if (!off) depthWriteOffSets.set(list, off = new Set(list.map(n => String(n).toLowerCase())));
+    return !off.has(String(m.name).toLowerCase());
+  }
+
   function bindDynamicShading(root, rule = null, { firstPerson = false, cockpit = false } = {}) {
     applyInstanceColors(root);
     const lit = page.extras.lighting || {};
@@ -572,7 +598,7 @@ export function createLevelShading(page) {
           alphaTest: m.alphaTest || 0,
           transparent: m.transparent,
           opacity: m.opacity,
-          depthWrite: m.depthWrite,
+          depthWrite: depthWriteOf(m),
         });
         mat.name = m.name;
         // Keep the exporter's extras marks (additive, textureFade) — a rebuild
