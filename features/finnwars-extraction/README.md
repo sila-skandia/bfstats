@@ -65,8 +65,17 @@ do not, each with its evidence, our code's state and a test.
   box. Retail reads the `.sm` header box, unscaled (SM-13, COL-14). Fixed:
   `extract_collision_meshes.py` writes `headerBoxes` for geometries with no
   collision, and `viewer/ship-spec.js` `headerGeometryBox` reads it
-  (`tests/test_ground.py`). Honkaniemi and Frozen_Morning now pass. Every
-  tree's collision table was regenerated.
+  (`tests/test_ground.py`). Honkaniemi and Frozen_Morning now pass. The
+  header boxes were added to every tree's live table (vanilla, the two packs,
+  DC, DC Final, EoD, FH, FHSW, FHSWEurope, bf1918; GCMOD has none), on top of
+  the live file rather than a fresh rebuild: the live tables and a fresh build
+  also differ in `rootRadius`, `staticCoarse` and `mobility`, which is other
+  work and was not published here.
+- Published 2026-11-29: both FinnWars trees, the ten re-baked FH, FHSW and
+  FHSWEurope levels, `models/mods.json`, and 2,409 new textures (5.7 GB). The
+  Casemate recording `bk5xrteput` plays on play.bfstats.io: FinnWars kits and
+  weapons (M27 rifle, SVT-38, PPD-34, AVS-36, DP) and the recorded animation
+  states (2,885 in its table) are drawn.
 - Data findings (retail draws nothing either): Salla's pads name `snowmobile`,
   which no `.con` declares; Stalingrad's `lighttankspawner`, `ScoutCarSpawner`
   and `PreCache.con`'s `PanzerIV` are single-player leftovers.
