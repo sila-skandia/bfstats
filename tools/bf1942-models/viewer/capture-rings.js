@@ -341,6 +341,15 @@ export function createCaptureRings(page) {
    *  `{ sprite, team, fraction, kind }`. */
   function ringFor(name) {
     if (!shown()) return null;
+    const p = progressFor(name);
+    return p ? { ...p, sprite: ringSprite(p.fraction) } : null;
+  }
+
+  /** A control point's capture progress, whatever the mode draws of it:
+   *  `{ kind, team, fraction }` or null. The rings show it only in
+   *  ObjectiveMode (`shown`); the replay's flag pole shows it in every mode
+   *  (flag-pole-slide.js). */
+  function progressFor(name) {
     let p = null;
     if (source === 'solo') {
       const flag = flagByName(name);
@@ -350,7 +359,7 @@ export function createCaptureRings(page) {
     } else {
       p = estimate.progressOf(name);
     }
-    return p ? { ...p, sprite: ringSprite(p.fraction) } : null;
+    return p;
   }
 
   /** The ring of the point whose radius holds the local player (his
@@ -435,6 +444,7 @@ export function createCaptureRings(page) {
   return {
     tick,
     ringFor,
+    progressFor,
     shown,
     ringImage,
     hudRing,

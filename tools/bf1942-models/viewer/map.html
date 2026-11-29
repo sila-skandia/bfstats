@@ -568,6 +568,7 @@ import { deathCameraLines } from './death-camera.js';
 import { createPageAudio } from './page-audio.js';
 import { createFlagCapture } from './capture.js';
 import { createCaptureRings } from './capture-rings.js';
+import { createFlagPoleSlide } from './flag-pole-slide.js';
 import { createCtfPage } from './ctf-page.js';
 import { replayCtfState } from './replay-ctf.js';
 import { createRoundEnd } from './round-end.js';
@@ -3350,6 +3351,20 @@ const captureRings = createCaptureRings(bag(
 ));
 hudFeed.gameHud?.overlays?.push(captureRings.hudOverlay);
 if (params.has('shots')) window.__captureRings = captureRings;
+// The flag on its pole as the capture's clock, in a replay only: the page's
+// own addition, not retail's (flag-pole-slide.js, features/replay-flag-pole).
+const flagPoleSlide = createFlagPoleSlide({
+  active: () => !!replayController?.active(),
+  root: () => level.currentRoot,
+  flags: () => (flagCapture.flags?.length ? flagCapture.flags : level.world?.flags ?? []),
+  progressFor: name => captureRings.progressFor(name),
+  get cull() { return level.cull; },
+  flattenCull: () => level.flattenCull(),
+  thaw: node => level.thaw(node),
+  get teamTint() { return mapSurfaces.MINIMAP_TEAM_TINT; },
+  camera: () => camera,
+});
+if (params.has('shots')) window.__flagPoleSlide = flagPoleSlide;
 const mapSurfaces = createMapSurfaces(bag(
   // On the proving ground a click on the big map stands the man there
   // (`proving-ground-page.js` `teleportTo`); `provingPage` is built later.
@@ -4767,6 +4782,7 @@ function simulate(dt, input, look, wire) {
   referee.captureTick(step.ticks / 30);
   // The capture rings' estimate, once a frame on its own clock (capture-rings.js).
   captureRings.tick();
+  flagPoleSlide.frame();
   // Capture the Flag on a CTF layer (ctf-page.js, ledger CTF-1..CTF-8): the
   // flag law on the same ticks. Not under a replay, whose round is recorded.
   if (!replayController?.active()) {
