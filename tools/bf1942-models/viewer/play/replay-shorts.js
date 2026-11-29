@@ -464,8 +464,11 @@ function badge(kind) {
   return b;
 }
 
-// The two published Unreal edits have their own share IDs. Their browser originals use the same recording and event.
-const UNREAL_SHORTS = new Set(['gb67uhz6ux', '4s8u59nwtz']);
+// Published Unreal edits, keyed by their share IDs.
+const UNREAL_SHORTS = new Set([
+  'gb67uhz6ux', '4s8u59nwtz',
+  'znqvf6x4sz', 'ze7n7f329e',
+]);
 
 function unrealBadge() {
   const origin = el('span', 'rs-origin');
