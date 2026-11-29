@@ -40,6 +40,9 @@ const _aimBack = new THREE.Vector3();
 // allocates is a frame that will pay for it at the collector's convenience
 // (features/mesh-viewer-performance, rule 5).
 const _direction = new THREE.Vector3();
+/** The last `muzzleVelocity` call's launch direction, unit, before the
+ *  platform's velocity is added: the line the gun aimed down. */
+const _launchDir = new THREE.Vector3();
 
 /** One projectile, out of one barrel. `barrel` is `FireArms::Fire`'s barrel
  *  index, which seeds the engine's deviation draw (DEV-9): the salvo loop's
@@ -285,6 +288,7 @@ function muzzleVelocity(guns, muzzle, group, speed, out, barrel = 0) {
   // bazooka's drawn rocket takes its first-frame orientation from it — and
   // it is taken after the deviation so the rocket points where it is going.
   if (ray) _aim.setFromUnitVectors(_minusZ, _direction.copy(out).normalize());
+  _launchDir.copy(out).normalize();
   out.multiplyScalar(speed);
   // `addRootSpeed` (default 1): `fireBarrel` adds the root's velocity and
   // then takes `2 / g_simulationFps` of gravity back off its y (lnxded
@@ -829,6 +833,13 @@ function spawnProjectile(guns, muzzle, group, spec, barrel = 0) {
     // `guns.stampOf`, `{ firer, weapon }`, or null.
     stamp: guns.stampOf?.(group) ?? null,
     velocity,
+    // The line the gun aimed down, unit, before the firer's own velocity was
+    // added (`addRootSpeed`): what a recorded shot's `d` is. The replay's
+    // round cam matches a round to its shot by it (replay-roundcam.js
+    // `claim`): a slow round's velocity is far off its aim when the firer
+    // moves, the Flettner's 60 m/s rocket from a 25 m/s helicopter by 8
+    // degrees (T-0014.3).
+    aimDir: _launchDir.clone(),
     kind: spec.kind,
     // Every round falls by its own `gravityModifier`, and a round that
     // declares none falls at 1.0: the `ProjectileTemplate` constructor writes

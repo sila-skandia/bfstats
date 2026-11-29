@@ -1553,4 +1553,49 @@ results.clip = {
   results.carried.hidden = P.pickCandidates(player).filter(c => c.kind === 'round' && !c.flight).length;
 }
 
+// --- the round cam on a rocket from a moving hull (T-0014.3) ----------------------
+//
+// A Flettner's rocket leaves at 60 m/s and the helicopter adds its own 25 m/s
+// sideways (`addRootSpeed`), so the round flies 22.6 degrees off the recorded
+// aim. The cam matches it by the aim it was launched down (`aimDir`); a round
+// that carries none is matched by its velocity, and that one is missed.
+{
+  const lines = [];
+  const L = o => lines.push(JSON.stringify(o));
+  L({ k: 'h', v: 5 });
+  L({ k: 'e', t: 0.2, e: 'createPlayer', pid: 4, name: 'A1', team: 1, ai: 1 });
+  L({ k: 'e', t: 1, e: 'createObject', netId: 400, tmpl: 'GermanSoldier', tid: 1701, pos: [0, 0, 0], rot: [0, 0, 0] });
+  L({ k: 'o', t: 1, id: 400, tmpl: 'GermanSoldier', tid: 1701, team: 1, maxhp: 30 });
+  L({ k: 's', t: 1, o: [[400, 0, 1, 0, 0, 0, 0, 1]] });
+  L({ k: 'p', t: 1, p: [[4, 1, 400]] });
+  L({ k: 'f', t: 10, pid: 4, id: 400, w: 'FlettnerRocketLauncher', p: [0, 1.6, 0], d: [0, 0, 1] });
+  L({ k: 's', t: 20, o: [] });
+  const rec = R.parseRecording(lines.join('\n'));
+  const claimOf = withAim => {
+    const guns = { tracers: [], projectiles: [], hits: [] };
+    const player = {
+      time: 6, speed: 1, playing: true, followPid: 4, kills: rec.kills, rec,
+      ctx: { camera: new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000), guns, scene: new THREE.Scene(), groundHeight: () => 0, waterLevel: () => null },
+      camera: { rig: null, setRig(r) { this.rig = r; } },
+    };
+    const cam = new RC.RoundCam(player, { follow: () => {}, changed: () => {} });
+    cam.arm(rec.fires[0], {});
+    const rocket = {
+      mesh: { position: new THREE.Vector3(0, 1.6, 0), visible: true },
+      velocity: new THREE.Vector3(25, 0, -60), origin: [0, 1.6, 0], age: 0, ttl: 12,
+      group: { stats: { projectile: { template: 'FlettnerRocketProjectile' } } },
+      ...(withAim ? { aimDir: new THREE.Vector3(0, 0, -1) } : {}),
+    };
+    let pushed = false;
+    for (let i = 0; i < 600 && cam.state === 'armed'; i++) {
+      player.time += (1 / 60) * player.speed;
+      cam.step(player.time, 1 / 60);
+      // Fired in the frame that reached the shot, as the page's guns do.
+      if (!pushed && player.time >= 10) { guns.projectiles.push(rocket); pushed = true; }
+    }
+    return { state: cam.state, claimed: cam.target?.obj === rocket, kind: cam.target?.kind ?? null };
+  };
+  results.movingRocket = { withAim: claimOf(true), withoutAim: claimOf(false) };
+}
+
 console.log(JSON.stringify(results));
