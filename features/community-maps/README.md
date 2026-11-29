@@ -82,7 +82,13 @@ from its archive through an overlay of the install (the archive linked into a
 copy of the levels folder, `--game-dir` at the copy) over a header-only stage
 of the live vanilla tree, which reproduced the live Berlin, Caen, Battle of
 Britain and El Alamein rows exactly: six entries, its own `spitfire_a` and
-Pak40 set. The other 76 levels have none yet.
+Pak40 set. The other 76 were decided the same way, their archives linked in
+from `community-mappack-by-michaels/`: all 76 read, and 17 repaint something
+a page mounts (Giza, Koh, Highway Tampa and the jeep races from
+`Texture/Africa`, BerlinJeeps from `Russia`, Oahu and King of the Hill from
+`Pacific`, the rest from their own folders: Bomberfight's cockpits, the
+stunt maps' first-person Willys). `skins.json` now considers all 100 rows of
+the vanilla tree and carries 36.
 
 A `_003.rfa` beside the level is a patch archive. The game, and the bake, read
 it over the base archive (Strasbourg's replaces Conquest's spawners).
