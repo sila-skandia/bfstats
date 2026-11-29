@@ -47,6 +47,8 @@ python3 extract_maps_all.py --levels <map> -j 4    # from a clean worktree at HE
 python3 extract_menu_layout.py                     # the menu row and thumbnail
 python3 extract_loading_assets.py --mod bf1942 --levels <map>   # loading block + the map's own picture
 python3 extract_loadouts.py --maps viewer/maps/maps.json --delta  # the level's kits row
+python3 extract_viewmodel.py --mod bf1942 --maps viewer/maps/maps.json \
+  --level-skins-only --delta --out viewer/models/viewmodels   # its first-person and pad paint
 python3 build_mods_manifest.py                     # the community row
 ```
 
@@ -62,6 +64,21 @@ without one loads behind the page's fallback picture (Omaha's): Strasbourg
 did until it ran, though its archive ships `Menu/Texture/Load/strasbourg.tga`.
 Run it with `--levels`: a full run also rewrites vanilla's shared loading
 chrome and music, and its MP3 transcode is not byte-stable.
+
+`extract_maps_all.py` paints the scene with the level's own textures (its
+`Texture/` folder and its `textureManager.alternativePath` list, ledger
+LOAD-3), but what the page mounts at run time over the scene (the arms and
+cockpit rigs, the soldiers, a pad's vehicle that drives off) is painted by the
+skins pass: `viewmodels/skins.json` and `skins/<level>.skin.glb`. Until
+2026-11-29 the recipe above had no skins step, and none of the 77 community
+levels had a row (`skins.json` `considered` held the 23 retail levels): the
+Spitfire at 7:17 of a Strasbourg replay (wj6jp56xzw) had a green camouflaged
+outside, from Strasbourg's own `Texture/spitfire_a.dds`, and the vanilla tan
+wing root inside its cockpit (T-0012.3). The pass reads the level's archive
+from the install and its scene, rigs and soldiers from the local tree
+(`expected_level_skins`), so it runs where the level was baked, with the
+archive still in the levels folder. Strasbourg's archive is no longer on the
+machine that holds this checkout; its row waits on it.
 
 A `_003.rfa` beside the level is a patch archive. The game, and the bake, read
 it over the base archive (Strasbourg's replaces Conquest's spawners).
