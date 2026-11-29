@@ -125,4 +125,22 @@ const real = {
   train: realHull('bf1918/ArmouredTrain_GILI.glb'),
 };
 
-process.stdout.write(JSON.stringify({ synthetic, real }));
+// A bomb the bomber's spawner makes 8 s after it, holding nothing and with no
+// door (FinnWars' SB-2 and its `Bombstrike_Spawner`): not in the world when
+// the bomber stands, so it is not drawn under its belly (2026-11-29). A craft
+// the spawner makes at once stays drawn.
+const bombLevel = () => {
+  const bomb = node('Bombstrike', pco('Bombstrike', { physics: { mass: 100 },
+    heldSpawner: { spawner: 'Bombstrike_Spawner', holdObject: false, spawnDelayAtStart: true, team: 2 } }), [], [0, -2, 0]);
+  const now = node('Crate', pco('Crate', { physics: { mass: 100 },
+    heldSpawner: { spawner: 'CrateSpawner', holdObject: false, spawnDelayAtStart: false, team: 2 } }), [], [0, -2, 1]);
+  const sb2 = node('Sb-2_autofly', pco('Sb-2_autofly', { physics: { mass: 2000, vehicleCategory: 'VCAir' } }),
+    [node('Sb-2_autoflycomplex', { control: 'Sb-2_autofly' }, [bomb, now])], [0, 200, 0]);
+  const root = node('level', {}, [node('spawners', { kind: 'spawners' }, [sb2])]);
+  root.updateMatrixWorld(true);
+  detachSpawnedCraft(root);
+  return { bombShown: bomb.visible, bombWaiting: !!bomb.userData.notYetSpawned, crateShown: now.visible };
+};
+const notYetSpawned = bombLevel();
+
+process.stdout.write(JSON.stringify({ synthetic, real, notYetSpawned }));

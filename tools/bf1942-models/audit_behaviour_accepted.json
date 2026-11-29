@@ -81,5 +81,45 @@
   "level": "Battle_of_Britain",
   "retail_faithful": true,
   "evidence": "Refused in retail (SEAT-42): DC Final's Battle_of_Britain.rfa Objects/Britain_Factory_AI/Objects.con writes ObjectTemplate.hasRestrictedExit 1 and setSoldierExitLocation 6/12/-7, and the level's StaticObjects.con places rubble03_m1 (Objects.rfa Buildings/Common: setHasCollisionPhysics 1) at 1225.47/104.742/1729.82, 2.5 m from the factory's seat. The page's cast of the exit line (raised 0.5 m) hits that rubble 2.1 m out and, mirrored, 2.5 m out, so both sides are blocked and isAllowedToExit 0x08317490 returns 0: the Use press does nothing. Measured in the page 2026-11-27 (collision owner 512, rubble03_m1)."
+ },
+ {
+  "check": "ship.sail",
+  "cause_key": "ship.immobile",
+  "template_or_kit": "Elco80",
+  "level": "Suomenlahti",
+  "retail_faithful": true,
+  "evidence": "Immobile in retail: Suomenlahti ships its own copy of the Elco80 (bf1942/levels/Suomenlahti/objects/vehicles/sea/elco80/Physics.con), and in it the ship Engine Elco80_Engine's throttle binding is commented out (`rem ObjectTemplate.setInputToRoll c_PIThrottle`). Nothing drives that Engine, so the boat is a moored gun platform on this level. Donner_Und_Blitzen's copy keeps the line and sails (checked 2026-11-29)."
+ },
+ {
+  "check": "veh.engine-sound",
+  "cause_key": "veh.no-engine-sound",
+  "template_or_kit": "Elco80",
+  "level": "Suomenlahti",
+  "retail_faithful": true,
+  "evidence": "Silent in retail: the level's Elco80_Engine is redeclared in bf1942/levels/Suomenlahti/objects/vehicles/sea/elco80/Physics.con with `loadSoundScript Sounds/Elco80_Engine_Water.ssc`, which resolves beside that file (CON-14), and the level archive ships no Sounds/ folder there (only Objects.con and Physics.con). The mod's objects/Vehicles/Sea/Elco80/Sounds copy is another path. The engine is also unthrottled on this level (see ship.immobile). Checked 2026-11-29."
+ },
+ {
+  "check": "veh.drive",
+  "cause_key": "veh.immobile",
+  "template_or_kit": "203h",
+  "level": "Bloody_Trails_to_North",
+  "retail_faithful": true,
+  "evidence": "Emplaced in retail: the 203 mm howitzer is authored to crawl (objects/Vehicles/Land/203h/Physics.con: c_ETTank, setTorque 0.5, setDifferential 0.5, 5 gears, on mass 25000), which tops out at 1.9 m/s on flat ground (`surveys/census_ground_drive.mjs`, the page's own drive). On this level both pads (561.0/-718.6 and 580.1/-718.3, flat terrain, material 0) stand inside a U-shaped sandbag emplacement, `sandbagu_m1` 0.6 and 0.7 m from the gun's origin, so it moves about a metre each way inside its pit (6 s throttle 1.2 m, 5 s reverse 2.3 m). Checked 2026-11-29."
+ },
+ {
+  "check": "spawn.ground",
+  "cause_key": "spawn.not-on-ground",
+  "template_or_kit": "New_Control_Point1_Spawn1",
+  "level": "Vuoksi",
+  "retail_faithful": true,
+  "evidence": "Swims in retail: the spawn (Vuoksi_001 Conquest/SoldierSpawns.con, 534.79/72.94/398.69) is on the ground floor of SuburbHouse_1_m1 (origin y 71.96, interior floor collision at +0.27, so 72.23), and the level's water is 74.0 (Init/Terrain.con `GeometryTemplate.waterLevel 74.000000` in both archives): the room is flooded 1.77 m deep. With his feet on that floor his origin is 0.77 m under the surface, past the engine's swim entry depth 0.43 (`swim.js` SWIM_ENTER_DEPTH, 0x086d29bc), so he swims and floats at his draft, never grounded. Checked 2026-11-29."
+ },
+ {
+  "check": "air.fly",
+  "cause_key": "air.diverges",
+  "template_or_kit": "Gloster_Gladiator",
+  "level": "Summa",
+  "retail_faithful": true,
+  "evidence": "The release, not the airframe: on Summa the ground roll saw the Gladiator lift off at 17.3 m/s, so the level-flight check released it at the 30 m/s floor at 500 m, where the air is half as dense (`aircraft.js` rho = 1 - y/1000, airDensityZeroAtHeight). From there it dives through the first trough of its phugoid, as every FinnWars I-153 released at 1.3 lift-off speeds does (228 to 292 m in 7 s, then nose 0.24 to 0.34 up and climbing at 15 s, 2026-11-29 gate), and its deeper trough reaches the ground 400 m down before the pull-out (1 m/s at 15 s). Released at 70 m/s on the other levels the same airframe flies: 105 m in 7 s, nose -0.15 at 15 s, 74 m/s. Checked 2026-11-29."
  }
 ]

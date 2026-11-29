@@ -31,6 +31,14 @@ class HullHeldCraftTests(unittest.TestCase):
         r = json.loads(proc.stdout)
         cls.s = r["synthetic"]
         cls.real = r["real"]
+        cls.waiting = r["notYetSpawned"]
+
+    def test_a_spawned_object_that_waits_is_not_drawn_under_its_hull(self) -> None:
+        # FinnWars' SB-2 bomb (holdObject 0, spawnDelayAtStart 1), 2026-11-29.
+        r = self.waiting
+        self.assertFalse(r["bombShown"])
+        self.assertTrue(r["bombWaiting"])
+        self.assertTrue(r["crateShown"])
 
     def test_a_land_and_an_air_hulls_held_objects_are_split_off(self) -> None:
         self.assertEqual(["Boat", "Car", "Gunner", "Platform"], self.s["moved"])

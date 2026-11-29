@@ -670,6 +670,19 @@ export function settleFeet(walker) {
   // genuinely blocked body gains two ticks of gravity within two ticks;
   // demanding that much fall costs it nothing. The body's tick is the
   // engine's 1/30 s (LOOP-1, PHY-34).
+  // Standing on a static face the capsule resolve met this tick, which the
+  // ground probe passed over for the terrain under it. FinnWars' Cold_Bullet
+  // and Vuoksi put soldier spawns on snow plates and log footings whose tops
+  // sit a millimetre over the heightfield: the resolve held the feet on the
+  // face (an upward contact, no fall), the probe found the terrain 0.9 mm
+  // under them, and the soldier stood there never `grounded` (2026-11-29).
+  // In the engine he stands on whatever contact faces up (`handleCollision`'s
+  // kept normal, the same one the jump gate reads), so a standable upward
+  // contact that is not the sea and not a fall is ground.
+  if (!walker.grounded && v.y <= 0 && p.y >= q.y - 1e-4
+      && walker._bestNormalY >= MAX_GROUND_SLOPE && walker.contactMaterial !== MATERIAL_WATER) {
+    walker.grounded = true;
+  }
   const wedgeMinFall = 2 * Math.abs(GRAVITY) / ENGINE_TICK_RATE;
   if (!walker.grounded && v.y < -wedgeMinFall
       && p.y >= q.y - 1e-4) {

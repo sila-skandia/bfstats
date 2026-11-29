@@ -346,10 +346,20 @@ export function releaseSpeed(liftOff, { vectored = false } = {}) {
  * Released off its trim a stable airframe answers with a phugoid: the nose
  * swings up (or down) past 0.6, peaks and comes back. A 7 s snapshot read the
  * first peak as a divergence. Diverged is a nose still past 0.6 through the
- * whole last third of the window, or a hull falling 250 m in seven seconds.
+ * whole last third of the window, or a hull falling 250 m in seven seconds
+ * that does not come out of it: its nose never back above level after the
+ * dive, or still past 0.6 at the end. A light biplane released at 1.3 lift-off
+ * speeds dives through its first phugoid trough and pulls out of it (FinnWars'
+ * I-153 from 36 m/s: 263 m down in 7 s, nose 0.31 up and climbing at 15 s,
+ * 2026-11-29); a sinking or diving hull never does.
  */
 export function airDiverges({ noseY = [], dy7 = 0 } = {}) {
-  if (dy7 < -250) return true;
+  if (dy7 < -250) {
+    if (noseY.length < 3) return true;
+    const low = noseY.indexOf(Math.min(...noseY));
+    const pulledOut = noseY.slice(low).some(y => y > 0.05) && Math.abs(noseY.at(-1)) <= 0.6;
+    if (!pulledOut) return true;
+  }
   if (noseY.length < 3) return false;
   const tail = noseY.slice(Math.floor((noseY.length * 2) / 3));
   return tail.every(y => Math.abs(y) > 0.6);

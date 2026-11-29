@@ -298,6 +298,12 @@ test('a phugoid peak is not a divergence; a nose that stays up is', () => {
   const dive = [0, -0.3, -0.5, -0.7, -0.8, -0.9, -0.9, -0.95, -0.97];
   assert.equal(airDiverges({ noseY: dive, dy7: -100 }), true);
   assert.equal(airDiverges({ noseY: [0, 0, 0], dy7: -300 }), true);
+  // A deep first trough that it pulls out of is a phugoid, not a divergence
+  // (FinnWars' I-153 released at 36 m/s); one it never leaves still is.
+  const trough = [-0.07, -0.25, -0.42, -0.54, -0.61, -0.64, -0.6, -0.5, -0.39, -0.24, -0.08, 0.07, 0.19, 0.28, 0.31];
+  assert.equal(airDiverges({ noseY: trough, dy7: -263 }), false);
+  const sink = [-0.07, -0.25, -0.42, -0.54, -0.61, -0.64, -0.62, -0.6, -0.58, -0.5, -0.45, -0.4, -0.35, -0.3, -0.2];
+  assert.equal(airDiverges({ noseY: sink, dy7: -263 }), true);
 });
 
 // BF1918's M1uboot: its engine script and its torpedo's are both in no archive

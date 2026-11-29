@@ -19,7 +19,7 @@ import {
   RAMP_TO_FULL_SECONDS, RAMP_TO_STOP_SECONDS,
   applyMovementFactors, rampedDirectionalSpeed, rampedStrafeSpeed,
 } from './physics.mjs';
-import { HULL_REACH } from './soldier-resolve.js';
+import { HULL_REACH, settleFeet } from './soldier-resolve.js';
 import { buildHeightfield } from './heightfield.js';
 import { buildCollisionIndex } from './static-index.js';
 import { WorldCollider } from './world-collider.js';
@@ -657,6 +657,30 @@ results.stopsAtThePlateEdge = { x: underRamp.x, contacts: underRamp.soldier.cont
     runs.push({ deepest, z: s.position.z, x: s.position.x, edgeZ });
   }
   results.headUnderABeam = runs;
+}
+
+// A static face a millimetre over the terrain under the feet (FinnWars'
+// Cold_Bullet spawn, 2026-11-29): the capsule resolve held the feet on it and
+// recorded an upward contact, and the ground probe answered the engine's
+// terrain 0.9 mm under them (the collider's lattice ray stepped over the face
+// on its 1 mm restart). `settleFeet` must still call him standing.
+{
+  const surface = (x, z, o) => { o.y = 90.23906; o.nx = 0; o.ny = 1; o.nz = 0; return o; };
+  const at = { x: 574.8, y: 90.23999, z: -456.5 };
+  const walker = {
+    world: { heightfield: { engineSurface: surface, material: () => 0 },
+             cast: () => ({ kind: 'terrain', y: 90.24044, ny: 1 }) },
+    body: { position: { ...at }, previous: { ...at }, velocity: { x: 0, y: 0, z: 0 } },
+    up: { x: 0, y: 1, z: 0 }, grounded: false, contacts: 1,
+    _bestNormalY: 1, contactNormal: { x: 0, y: 1, z: 0 }, contactMaterial: 0,
+    _terrainNormal: { x: 0, y: 1, z: 0 }, _offsets: [0.4, 0.8, 1.2],
+  };
+  settleFeet(walker);
+  const sea = { ...walker, grounded: false, contactMaterial: 1,
+    body: { position: { ...at }, previous: { ...at }, velocity: { x: 0, y: 0, z: 0 } } };
+  settleFeet(sea);
+  results.standsOnAPlateOverTheTerrain = { y: walker.body.position.y, grounded: walker.grounded,
+    groundedTicks: walker.grounded ? 30 : 0, onWaterContact: sea.grounded };
 }
 
 // A kerb the body steps onto, and a wall it does not.

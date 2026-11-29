@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { World } from './world.mjs';
-import { VehicleRegistry, mayEnterHull } from './vehicle-instance.js';
+import { VehicleRegistry, mayEnterHull, selfFlyingRoot } from './vehicle-instance.js';
 import { mannedByEnemy } from './bot-vehicle.js';
 
 const results = {};
@@ -439,6 +439,32 @@ results.driverArrives = { drive: !!driver.drive, gunnerSeesIt: alone.drive === d
   plainReg.leave('gunner', { exited: true });
   r.withoutOption = +plainReg.enter(h2, gun, 'gunner').turret.axes[0].angle.toFixed(3);
   results.gunLeft = r;
+}
+
+// A hull nobody can sit in that flies itself (FinnWars' Sb-2_autofly): an
+// aircraft root with no SeatObject whose every flown Engine is `c_ETRocket`.
+// `launchUnmanned` builds its drive with the engine running and puts it on
+// the world's coasting list; a seated hull, or one with a plane engine, is
+// left where it stands.
+{
+  const node = (name, data, ...kids) => { const o = new THREE.Object3D(); o.name = name; o.userData = data; for (const k of kids) o.add(k); return o; };
+  const bomber = (engineType, seated) => node('Sb-2_autofly', { templateKind: 'PlayerControlObject', physics: { mass: 2000, vehicleCategory: 'VCAir' } },
+    node('Sb-2_autoflycomplex', { templateKind: 'Bundle' },
+      node('Sb-2_autoflyengine', { templateKind: 'Engine', physics: { engineType } }),
+      node('sb-2Middle_Wing', { templateKind: 'Wing', physics: {} }),
+      ...(seated ? [node('Sb-2Seat', { templateKind: 'SeatObject' })] : [])));
+  const w = new World();
+  const built = [];
+  const reg = new VehicleRegistry({ world: () => w,
+    buildDrive: inst => { const d = { lawEngines: [{ pinnedInput: inst.root.getObjectByName('Sb-2_autoflyengine').userData.physics.engineType === 'c_ETRocket' ? 1 : null }],
+      engineRunning: false, state: {} }; inst.occupancy.drive = d; built.push(d); return d; } });
+  const rocket = bomber('c_ETRocket', false);
+  const drive = reg.launchUnmanned(rocket);
+  results.selfFlying = {
+    rocket: selfFlyingRoot(rocket), seated: selfFlyingRoot(bomber('c_ETRocket', true)), plane: selfFlyingRoot(bomber('c_ETPlane', false)),
+    launched: !!drive, coasting: !!drive && w.coasting.has(drive), running: drive?.engineRunning ?? null,
+    again: reg.launchUnmanned(rocket), seatedLaunch: reg.launchUnmanned(bomber('c_ETRocket', true)),
+  };
 }
 
 process.stdout.write(JSON.stringify(results));

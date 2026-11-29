@@ -78,6 +78,16 @@ class PhysicsModuleTests(unittest.TestCase):
 
     # --- the constants -----------------------------------------------------
 
+    def test_a_plate_a_millimetre_over_the_terrain_is_ground(self) -> None:
+        # FinnWars' Cold_Bullet spawn stood on a snow plate 0.9 mm over the
+        # heightfield and was never grounded (2026-11-29, `settleFeet`).
+        r = self.results["standsOnAPlateOverTheTerrain"]
+        self.assertTrue(r["grounded"], r)
+        self.assertGreaterEqual(r["groundedTicks"], 28, r)
+        self.assertGreater(r["y"], 90.23, r)
+        # Not a contact with the sea: that is never ground.
+        self.assertFalse(r["onWaterContact"], r)
+
     def test_gravity_is_the_engines_and_not_the_earths(self) -> None:
         # BasicPhysicsSystem ctor, 0x00578f00: 0xC16BAE14. Nothing in vanilla
         # data overrides it, so this is the live value on every map.

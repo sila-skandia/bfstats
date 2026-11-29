@@ -80,16 +80,27 @@ do not, each with its evidence, our code's state and a test.
   which no `.con` declares; Stalingrad's `lighttankspawner`, `ScoutCarSpawner`
   and `PreCache.con`'s `PanzerIV` are single-player leftovers.
 
-## Open
+## The behaviour gate's findings (2026-11-29)
 
-Behaviour gate (`v_behaviour_new`, `--quick`) majors still open after the fixes
-above, with what is known:
+What the first `v_behaviour_new` run left open, and what each turned out to be:
 
-| Finding | Levels | What is known |
+| Finding | Levels | Verdict and fix |
 |---|---|---|
-| `air.diverges` I-153, I-153p | Crossing_the_River, Invasion_of_Suursaari, Summa, The_Lake, Podporoze | Alone too: hands off at full throttle from 36 m/s it falls 263 m in 7 s, nose 18 deg up. The drag box is the header box (8.3 x 2.2 x 4.5 m). Engine 0.5 m above the root (FHX-47's pattern pitches the nose down, this one comes up) |
-| `veh.off-its-pad` Sb-2_autofly | Olonets_Karelia, Raatteentie | The unmanned rocket-pushed SB-2 (MECHANICS.md item 2); not built |
-| `veh.immobile` 203h | Bloody_Trails_to_North | 1.9 m/s top speed on flat ground in node (`census_ground_drive.mjs`); 0.2 m/s on the level |
-| `ship.immobile`, `veh.no-engine-sound` Elco80 | Suomenlahti | Not looked at yet |
-| `spawn.not-on-ground` | Cold_Bullet `Command_post_Spawn3`, Vuoksi `New_Control_Point1_Spawn1` | The spawn is on the terrain among trench (`jhauta_*`) and log-wall statics; the soldier neither falls nor sinks but is never grounded |
-| `harness.phase-aborted` | Invasion_of_Tornio | The tester's respawn is refused |
+| `veh.no-steer` Kubelwagen (the skis) | 8 | Fixed: the drag box (see the run log). |
+| `air.diverges` I-153, I-153p | Crossing_the_River, Invasion_of_Suursaari, Summa, The_Lake, Podporoze | Harness. Released at 1.3 lift-off speeds (36 m/s) the light biplane dives through its first phugoid trough, 263 m in 7 s, and pulls out of it (nose 0.31 up and climbing at 15 s). The verdict's 250 m arm now counts only a fall the hull does not come out of (`audit_verdicts.mjs` `airDiverges`, `tests/test_audit_verdicts.mjs`). All three levels pass. |
+| `veh.off-its-pad` Sb-2_autofly | Olonets_Karelia, Raatteentie | Fixed. The unmanned SB-2 has no seat and one `c_ETRocket` engine, which starts itself and pins its own throttle (PHY-20), so in retail it flies off its pad 200 m up; `automaticPitchStabilization` does nothing (GUN-17). The load settle dropped four of five onto the ground and nothing stepped an empty hull. Now `vehicle-instance.js` `selfFlyingRoot` / `VehicleRegistry.launchUnmanned` fly it from its pad on the coasting list with its engine running (`vehicle-wrecks.js` `launchSelfFlyers`), the settle leaves it at its pad (`hull-bodies.js`), and the audit no longer reads it as drifting or off its pad. All five on Raatteentie fly in formation, level, 24 m/s. Its `Bombstrike_Spawner` bomb is no longer drawn welded under the belly (`spawned-craft.js`, `notYetSpawned`; the only such craft in any baked tree); the bomb run itself (ten bombs from 8 s, 1 s apart, MECHANICS.md item 2) is not built. Guards: `tests/test_vehicle_instance.py`, `tests/test_hull_held_craft.py`. |
+| `veh.immobile` 203h | Bloody_Trails_to_North | Retail-faithful, accepted: authored to crawl (torque 0.5, differential 0.5, 25 t; 1.9 m/s on flat ground) and both pads stand inside `sandbagu_m1` emplacements. |
+| `ship.immobile`, `veh.no-engine-sound` Elco80 | Suomenlahti | Retail-faithful, accepted: the level's own copy comments out the Engine's throttle binding (`rem ObjectTemplate.setInputToRoll c_PIThrottle`), and its `Sounds/` script path resolves beside that copy, where the level ships no sounds (CON-14). |
+| `spawn.not-on-ground` | Cold_Bullet `Command_post_Spawn3` | Fixed: the spawn stands on a static face 0.9 mm over the engine's terrain, which the ground probe's 1 mm ray restart stepped over; the resolve's upward contact now counts as ground (`soldier-resolve.js` `settleFeet`, `tests/test_physics.py`). |
+| `spawn.not-on-ground` | Vuoksi `New_Control_Point1_Spawn1` | Retail-faithful, accepted: inside a house whose ground floor (72.23) is under the 74 m water, 0.77 m past the swim entry depth. |
+| `harness.phase-aborted` | Invasion_of_Tornio | Harness: the deploy screen refuses a spawn between spawn waves, and the audit tried every flag inside the gap after a death. `spawn()` now waits for the wave (`audit_behaviour.mjs`). Both phases run, no finding. |
+
+A second gate pass over the pending levels raised two more, both harness or release effects:
+
+| Finding | Levels | Verdict and fix |
+|---|---|---|
+| `flag.law-mismatch` Tornio | Invasion_of_Tornio | Harness, shown once the spawn phase ran: every flag but Kemi (at sea) is team 2's, the team-1 tester stood up at one and became team 2, and the stand compared his own flag holding with team 1's law. The flag stand now asks the law for the side he stands on (`audit_behaviour.mjs` `flagPhase`). No finding. |
+| `air.diverges` Gloster_Gladiator | Summa | Retail-faithful release, accepted: its ground roll lifted off at 17.3 m/s, so it was released at the 30 m/s floor at 500 m (half the air), and its first phugoid trough reached the ground before the pull-out. From 70 m/s on the other levels it flies (105 m in 7 s, nose -0.15). |
+
+The accepted rows are in `tools/bf1942-models/audit_behaviour_accepted.json`
+with their evidence.

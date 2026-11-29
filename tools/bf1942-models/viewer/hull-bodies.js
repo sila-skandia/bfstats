@@ -12,6 +12,7 @@ import {
 } from './vehicle-bodies.js';
 import { holdOnAStatic } from './static-settle.js';
 import { padTemplateOf, settleGroupsOf } from './pad-nodes.js';
+import { selfFlyingRoot } from './vehicle-instance.js';
 import { equilibriumRootY, floatNodesOf, localiseFloats, FloatingHull } from './body-float.js';
 import { bodyPoseOf, bodyTerrain } from './body-pose.js';
 import { DECK_STEP_UP } from './ground-contact.js';
@@ -1362,6 +1363,10 @@ export function createHullBodies(page) {
       if (spawnHoldOf(node)) return;
       // A flying boat on the sea is floated, not settled (`floatsOnTheSea`).
       if (floatsOnTheSea(node)) return;
+      // A hull that flies itself from its pad (`selfFlyingRoot`: FinnWars'
+      // unmanned SB-2, stood 120 m up) is flown, not dropped onto the ground
+      // under it (`VehicleRegistry.launchUnmanned`).
+      if (selfFlyingRoot(node)) return;
       const spec = node?.userData?.armor ? bodySpecFor(node) : null;
       if (!spec) return;
       const pose = bodyPoseOf(node);

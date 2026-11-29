@@ -106,6 +106,24 @@ export function detachSpawnedCraft(root, { clone = o => o.clone(true), shipCraft
     hosts.set(o, o.parent);
     staticHeld.add(o);
   });
+  // What a hull's own spawner makes and does not hold, with a door to no
+  // seat (`isHullHeld` wants an EntryPoint), and waits for before its first
+  // (`holdObject 0`, `spawnDelayAtStart 1`): nothing of it exists when the
+  // hull stands, as `ObjectSpawner` makes its object only when its delay has
+  // run (SPAWN-9). FinnWars' SB-2 carries `Bombstrike_Spawner`, its first bomb
+  // 8 s after the bomber; the bake keeps one under its belly, which was drawn
+  // welded there from the first frame (2026-11-29). It is hidden; the drop
+  // itself is not built.
+  for (const top of spawners.children) {
+    top.traverse(o => {
+      if (o === top || hosts.has(o)) return;
+      const held = o.userData?.heldSpawner;
+      if (o.userData?.templateKind !== 'PlayerControlObject' || !held) return;
+      if (held.holdObject === true || held.spawnDelayAtStart !== true) return;
+      o.visible = false;
+      o.userData.notYetSpawned = true;
+    });
+  }
   if (!craft.length) return craft;
   const twins = [];
   root.updateMatrixWorld(true);

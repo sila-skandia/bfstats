@@ -1002,6 +1002,34 @@ export function createVehicleWrecks(page) {
     stepAbandoned(dt);
     Object.assign(padWorld, serverCounts());
     page.vehiclePads.stepVehiclePads(dt, padWorld);
+    launchSelfFlyers();
+  }
+
+  // The pad hulls that fly themselves (`VehicleRegistry.launchUnmanned`:
+  // FinnWars' `Sb-2_autofly`), launched once a life. A node is a life from
+  // the frame its pad stands it to the frame it leaves the pad's live set.
+  // `selfFlying` remembers each template's answer, so a hull that is not one
+  // costs a lookup a frame and its drive is never built for nothing.
+  const launched = new Set();
+  const selfFlying = new Map();
+  const liveNow = new Set();
+  function launchSelfFlyers() {
+    const vehicles = page.vehicles;
+    if (!vehicles?.launchUnmanned || page.vehiclePads?.remotePads) return;
+    liveNow.clear();
+    for (const record of page.vehiclePads.pads ?? []) {
+      if (!record.live?.size) continue;
+      for (const node of record.live) {
+        liveNow.add(node);
+        if (launched.has(node)) continue;
+        const key = node.userData?.control ?? node.name;
+        if (selfFlying.get(key) === false) continue;
+        const drive = vehicles.launchUnmanned(node);
+        if (!selfFlying.has(key)) selfFlying.set(key, !!drive);
+        if (drive) launched.add(node);
+      }
+    }
+    for (const node of launched) if (!liveNow.has(node)) launched.delete(node);
   }
 
   // node -> AbandonClock: the countdown `spawnObject` arms on every vehicle

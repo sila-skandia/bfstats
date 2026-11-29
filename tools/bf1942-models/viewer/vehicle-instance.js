@@ -75,6 +75,30 @@ export const SEAT_GUN_OPTIONS = {
  * (`activeSeatId`, `turret`, `isActiveRoot`, `cameraNode`, ...), for its own
  * seat, from the hull's one seat model.
  */
+/**
+ * Whether the hull at `root` flies itself from the moment it exists: no
+ * `SeatObject` anywhere in its tree, and every flown Engine of it a bit-4 type
+ * (`c_ETRocket` 0x11, `c_ETTorpedo` 0x19), which starts itself at creation and
+ * pins its own throttle to 1.0 every tick (ledger PHY-20). Read off the node
+ * tree alone, so the load settle can ask it before any drive exists
+ * (`hull-bodies.js`). FinnWars' `Sb-2_autofly` (2026-11-29).
+ */
+export function selfFlyingRoot(root) {
+  if (!root?.traverse) return false;
+  let seats = 0, flown = 0, started = 0;
+  root.traverse(o => {
+    const data = o.userData;
+    if (data?.templateKind === 'SeatObject') seats++;
+    if (data?.templateKind !== 'Engine') return;
+    const type = data.physics?.engineType;
+    if (type === 'c_ETPlane' || type === 'c_ETRocket' || type === 'c_ETTorpedo') {
+      flown++;
+      if (type !== 'c_ETPlane') started++;
+    }
+  });
+  return seats === 0 && flown > 0 && started === flown;
+}
+
 export class SeatHandle {
   constructor(instance, seatId, playerId) {
     this.instance = instance;
@@ -268,6 +292,45 @@ export class VehicleRegistry {
       if (g.driven.includes(group) || g.manned.includes(group)) return handle;
     }
     return null;
+  }
+
+  /**
+   * A hull nobody can sit in that flies itself: an aircraft root with no
+   * `SeatObject` anywhere in its tree whose every flown Engine is a bit-4 type
+   * (`c_ETRocket`), which starts itself at creation and pins its own throttle
+   * to 1.0 every tick (ledger PHY-20). In the engine an empty
+   * PlayerControlObject keeps its physics, so such a hull takes off from its
+   * pad on its own. FinnWars' `Sb-2_autofly` is the case: a pad stands it in
+   * the air over the line and it flies the bombing run unmanned; without this
+   * it hung where it was stood until it dropped (2026-11-29). Its drive is
+   * built and handed to the world's coasting list with its engine running;
+   * down and at rest it is parked like any hull its last man left. Returns the
+   * drive, or null for a hull this does not describe or one already flying.
+   */
+  launchUnmanned(root) {
+    if (!root || this.instances.has(root)) return null;
+    const world = this.env.world?.();
+    const last = this.rootFlights.get(root);
+    if (last && world?.coasting?.has(last.drive)) return null;
+    if (!selfFlyingRoot(root)) return null;
+    const inst = new VehicleInstance(root, this.env.classes ?? {});
+    if (inst.rootKind !== 'air' || !inst.drivable) return null;
+    this.env.thaw?.(root);
+    this.#ensureDrive(inst, inst.rootId);
+    const drive = inst.drive;
+    const engines = drive?.lawEngines ?? [];
+    if (!drive || !engines.length || !engines.every(e => e.pinnedInput === 1)) {
+      if (drive) this.#park(drive);
+      this.env.freeze?.(root);
+      return null;
+    }
+    if ('engineRunning' in drive) drive.engineRunning = true;
+    this.rootFlights.set(root, { drive, kind: inst.rootKind });
+    world?.coastHull?.(drive, () => {
+      this.#park(drive);
+      this.env.freeze?.(root);
+    });
+    return drive;
   }
 
   /**

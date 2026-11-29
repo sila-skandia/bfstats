@@ -5,6 +5,7 @@ import { inWaterOwners } from './world-damage.js';
 import { burstsAtEndOfLife } from './projectile-damage.js';
 import { deployRole } from './round-spawners.js';
 import { spawnHoldOf } from './spawned-craft.js';
+import { selfFlyingRoot } from './vehicle-instance.js';
 
 /**
  * The guns and the seats, and the vehicles: fire state, seat IK and poses,
@@ -468,6 +469,9 @@ export function installVehicleHooks(page) {
         // Still on that spawner's hold (`spawned-craft.js` `spawnHoldOf`): it
         // goes where its host goes, a deck or an FH flying spawn's turning arm.
         onHold: !!visual?.node && spawnHoldOf(visual.node)?.released === false,
+        // A hull that flies itself off its pad (`vehicle-instance.js`
+        // `selfFlyingRoot`: FinnWars' unmanned SB-2): it is not parked.
+        selfFlying: !!visual?.node && selfFlyingRoot(visual.node),
         // On a land or air hull's hold for the hull's life (`hullHeldCraftUnder`).
         onHull: !!visual?.node && !!spawnHoldOf(visual.node)?.onHull,
         x: at ? at[0] : null, y: at ? at[1] : null, z: at ? at[2] : null,

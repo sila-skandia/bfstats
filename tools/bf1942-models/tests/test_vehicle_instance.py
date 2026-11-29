@@ -48,6 +48,19 @@ class VehicleInstanceTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.results = run_harness()
 
+    def test_a_seatless_rocket_hull_flies_itself_off_its_pad(self) -> None:
+        # FinnWars' Sb-2_autofly (2026-11-29): PHY-20's bit-4 engine runs from
+        # creation, so the empty hull is flown, not parked.
+        r = self.results["selfFlying"]
+        self.assertTrue(r["rocket"])
+        self.assertFalse(r["seated"])
+        self.assertFalse(r["plane"])
+        self.assertTrue(r["launched"])
+        self.assertTrue(r["coasting"])
+        self.assertTrue(r["running"])
+        self.assertIsNone(r["again"])
+        self.assertIsNone(r["seatedLaunch"])
+
     def test_the_first_driver_builds_and_adopts_the_one_drive(self) -> None:
         r = self.results["botSeat"]
         self.assertEqual(r["seatId"], "Sherman")

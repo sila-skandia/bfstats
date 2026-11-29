@@ -391,15 +391,31 @@ class Session {
         ...open.filter(f => (sideOf(f) === 1 || sideOf(f) === 2) && sideOf(f) !== team)].map(f => f.name);
     }, [team, kit]);
     if (!order.length) return 'no-flag';
+    // The deploy screen refuses a spawn between the round's spawn waves
+    // (`spawn-timer.js`), so an attempt the instant the screen opens can be
+    // turned down at every flag, and the next flag after a death always meets
+    // the gap. Each flag is asked again until the wave opens, up to 20 s: on
+    // Invasion_of_Tornio the side's first choice (Kemi, a neutral flag at sea)
+    // stood him in the water, and every flag after it was refused inside the
+    // gap, which read as `cannot respawn: refused` (2026-11-29).
+    const attempt = async name => {
+      for (let tries = 0; tries < 40; tries++) {
+        if (!await this.openDeploy()) return null;
+        const ok = await this.ev(([name, team, kit]) => {
+          const d = window.__deploy;
+          if (d.team !== team) d.setTeam(team);
+          if (kit) d.setKit(kit);
+          return d.select(name) !== false && d.spawn();
+        }, [name, team, kit]);
+        if (ok) return true;
+        await this.step(15);
+      }
+      return false;
+    };
     let seated = null;
     for (const name of order) {
-      if (!await this.openDeploy()) return 'deploy-closed';
-      const ok = await this.ev(([name, team, kit]) => {
-        const d = window.__deploy;
-        if (d.team !== team) d.setTeam(team);
-        if (kit) d.setKit(kit);
-        return d.select(name) !== false && d.spawn();
-      }, [name, team, kit]);
+      const ok = await attempt(name);
+      if (ok === null) return 'deploy-closed';
       if (!ok) continue;
       await this.step(40);
       const where = await this.ev(() => ({ hull: !!window.__hull?.(), swimming: !!window.__soldier?.()?.swimming }));
@@ -408,14 +424,8 @@ class Session {
     }
     if (!seated) return 'refused';
     // Nothing stands him up: take the seat again.
-    if (!await this.openDeploy()) return 'deploy-closed';
-    const ok = await this.ev(([name, team, kit]) => {
-      const d = window.__deploy;
-      if (d.team !== team) d.setTeam(team);
-      if (kit) d.setKit(kit);
-      d.select(name);
-      return d.spawn();
-    }, [seated, team, kit]);
+    const ok = await attempt(seated);
+    if (ok === null) return 'deploy-closed';
     if (!ok) return 'refused';
     await this.step(40);
     return 'ok';
@@ -437,6 +447,7 @@ async function liveVehicles(s) {
   return s.ev(() => window.__vehicles().filter(v => v.pos && v.pos.every(Number.isFinite))
     .map(v => ({ owner: v.owner, name: v.name, template: v.template ?? null, pos: v.pos, max: v.max,
       destroyed: v.destroyed, absent: !!v.absent, held: !!v.held, onHold: !!v.onHold, onHull: !!v.onHull,
+      selfFlying: !!v.selfFlying,
       pad: v.pad ?? null, grips: v.grips ?? null })));
 }
 
@@ -1894,6 +1905,9 @@ async function vehiclePhase(s, level, team, summary, scene) {
     // flying spawn, a static whose arm carries the plane round at 20 m/s
     // until it is flown off (FHR-10, SPAWN-24). It is not parked.
     if (v.onHold) continue;
+    // A hull that flies itself off its pad (`selfFlyingRoot`: FinnWars'
+    // unmanned SB-2, a rocket engine that starts itself, PHY-20) is flying.
+    if (v.selfFlying) continue;
     const dh = Math.hypot(v.pos[0] - p[0], v.pos[2] - p[2]);
     const dy = v.pos[1] - p[1];
     if (dh > 1.5 || Math.abs(dy) > 1.5) {
@@ -1914,6 +1928,9 @@ async function vehiclePhase(s, level, team, summary, scene) {
     // puts it, never on a level pad: a Hellcat on
     // Hornet(2)'s deck read as 1087 m from the level's fighterspawner.
     if (v.absent || v.destroyed || v.held) continue;
+    // A hull that flies itself off its pad (`selfFlyingRoot`, the unmanned
+    // SB-2) has left it by the time this reads it, as it does in retail.
+    if (v.selfFlying) continue;
     // One the level placed itself shares a pad's template and nothing else.
     if (v.pad === false) continue;
     const key = tplOf(v).toLowerCase();
@@ -2764,13 +2781,19 @@ async function flagPhase(s, level, team, summary) {
   for (const f of sample) {
     if (!f.pos) continue;
     const seconds = Math.min(60, (Number.isFinite(f.lose) ? f.lose : 5) + (Number.isFinite(f.get) ? f.get : 5) + 4);
+    await ensureOnFoot(s, team);
+    // The side he stands on is the one the law is asked for: a spawn at the
+    // other side's flag changes his side (the deploy screen's own rule), and
+    // on Invasion_of_Tornio, where every flag but one at sea is team 2's, the
+    // team-1 tester stood up as team 2 and read his own flag holding as a law
+    // mismatch (2026-11-29).
+    const side = await s.ev(t => window.__soldier?.()?.team ?? window.__deploy?.team ?? t, team);
     let expected = await s.ev(async ([f, team, seconds]) => {
       const law = await import('./bot-referee.js');
       const flag = { ...(window.__world().flags[f.i]), _cp: undefined };
       for (let t = 0; t < seconds; t += 1 / 30) law.controlPointStep(flag, [team], 1 / 30);
       return flag.team ?? 0;
-    }, [f, team, seconds]);
-    await ensureOnFoot(s, team);
+    }, [f, side, seconds]);
     // The owner as the stand starts, not as the phase listed it: an earlier
     // stand within this flag's radius runs it down and takes it by the law
     // (a CoOp `SinglePlayer` copy of a point is often wider and asks for one
@@ -2790,7 +2813,7 @@ async function flagPhase(s, level, team, summary) {
       const x = window.__soldier?.();
       return x ? { pos: [x.x, x.y, x.z], maxHp: x.maxHp, zones: window.__killZones?.(x.x, x.y, x.z) ?? [] } : null;
     }, [f.pos]);
-    const trapped = !!at?.zones.includes(team);
+    const trapped = !!at?.zones.includes(side);
     let round = null;
     const frames = Math.ceil(seconds / 0.1);
     let stood = 0, died = false, outside = null;
@@ -2831,12 +2854,12 @@ async function flagPhase(s, level, team, summary) {
       rec.expected = expected = owner0;
       if (!died || after !== expected) {
         add({ check: 'flag.capture', level, template_or_kit: f.name, severity: 'major', cause_key: 'flag.kill-trap-inert',
-          evidence: `a depot on it hurts team ${team} (sides ${at.zones.join(',')}), yet he ${died ? 'died' : `stood ${seconds} s alive`} and the owner went ${owner0} -> ${after}${moved}` });
+          evidence: `a depot on it hurts team ${side} (sides ${at.zones.join(',')}), yet he ${died ? 'died' : `stood ${seconds} s alive`} and the owner went ${owner0} -> ${after}${moved}` });
         rec.failed = true;
       } else {
         add({ check: 'flag.capture', level, template_or_kit: f.name, severity: 'info', cause_key: 'flag.kill-trap',
           retail_faithful: true,
-          evidence: `a depot on it kills team ${team} (a push cage or killer cage, SUP-11): dead within ${rec.stood} s, owner stays ${after}${moved}` });
+          evidence: `a depot on it kills team ${side} (a push cage or killer cage, SUP-11): dead within ${rec.stood} s, owner stays ${after}${moved}` });
       }
     } else if (died && (round = await s.ev(() => { const r = window.__round?.(); return r && { over: !!r.over, status: r.status, endReason: r.endReason ?? null, winner: r.winner ?? null, tickets: r.tickets }; }))?.over) {
       // The round ended under the stand (a side's tickets ran out while its
@@ -2857,7 +2880,7 @@ async function flagPhase(s, level, team, summary) {
       // retail's own.
       add({ check: 'flag.capture', level, template_or_kit: f.name, severity: 'info', cause_key: 'flag.outside-combat-area',
         retail_faithful: true,
-        evidence: `team ${team} died ${rec.stood} s into the stand at ${at?.pos?.map(n => n.toFixed(1)) ?? '?'}: outside the combat area `
+        evidence: `team ${side} died ${rec.stood} s into the stand at ${at?.pos?.map(n => n.toFixed(1)) ?? '?'}: outside the combat area `
           + (outside ? (outside.inRect === false ? '(off the declared box)'
             : `(terrain material ${outside.material}, the server's materialToGiveDamage ${outside.materialToGiveDamage}, CA-5)`)
             + `, ${outside.timeAllowed} s allowance then ${outside.damagePerSecond} HP/s (CA-2)` : '(combatTick dealt the blow)')
@@ -2871,19 +2894,19 @@ async function flagPhase(s, level, team, summary) {
       // in it. The harness put him there; the stand cannot run.
       add({ check: 'flag.capture', level, template_or_kit: f.name, severity: 'info', cause_key: 'flag.stand-in-barbed-wire',
         retail_faithful: true,
-        evidence: `team ${team} died ${rec.stood} s into the stand at ${at?.pos?.map(n => n.toFixed(1)) ?? '?'}: barbed wire, `
+        evidence: `team ${side} died ${rec.stood} s into the stand at ${at?.pos?.map(n => n.toFixed(1)) ?? '?'}: barbed wire, `
           + `${blows.at(-1).by} ${blows.at(-1).value} from ${blows.at(-1).at.slice(0, 3).join(' < ')}` });
       rec.skipped = true;
     } else if (died) {
       // Dead with no trap and no enemy on the page: the stand never ran, and
       // what killed him is the finding, not the law.
       add({ check: 'flag.capture', level, template_or_kit: f.name, severity: 'major', cause_key: 'flag.tester-died',
-        evidence: `team ${team} died ${rec.stood} s into a ${seconds} s stand at ${at?.pos?.map(n => n.toFixed(1)) ?? '?'}: `
+        evidence: `team ${side} died ${rec.stood} s into a ${seconds} s stand at ${at?.pos?.map(n => n.toFixed(1)) ?? '?'}: `
           + (blows.length ? `${blows.at(-1).by} ${blows.at(-1).value} from ${blows.at(-1).at.slice(0, 3).join(' < ')}` : 'no killing blow recorded') });
       rec.failed = true;
     } else if (after !== expected) {
       add({ check: 'flag.capture', level, template_or_kit: f.name, severity: 'major', cause_key: 'flag.law-mismatch',
-        evidence: `team ${team} stood on it ${seconds} s: owner ${owner0} -> ${after}${moved}, the control-point law says ${expected} (get ${f.get}, lose ${f.lose}, only ${f.only}, fixed ${f.fixed})` });
+        evidence: `team ${side} stood on it ${seconds} s: owner ${owner0} -> ${after}${moved}, the control-point law says ${expected} (get ${f.get}, lose ${f.lose}, only ${f.only}, fixed ${f.fixed})` });
       rec.failed = true;
     }
     tested.push(rec);
