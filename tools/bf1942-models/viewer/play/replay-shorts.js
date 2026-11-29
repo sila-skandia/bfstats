@@ -468,7 +468,7 @@ function badge(kind) {
 // Published Unreal edits, keyed by their share IDs.
 const UNREAL_SHORTS = new Set([
   'gb67uhz6ux', '4s8u59nwtz',
-  'znqvf6x4sz', 'ze7n7f329e',
+  'znqvf6x4sz', 'u4em55n4v8',
 ]);
 
 function unrealBadge() {
