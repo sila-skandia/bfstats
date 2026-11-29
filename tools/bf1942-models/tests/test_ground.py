@@ -1449,6 +1449,10 @@ class TrackedVehicleTests(unittest.TestCase):
         self.assertEqual([dx, dy, dz], chassis["headerWater"])
         # A companion file that does not know the mesh keeps the vertex box.
         self.assertEqual(chassis["willy"]["box"], chassis["headerUnknown"]["box"])
+        # A geometry that has no collision layer keeps its header box in
+        # `headerBoxes` (FinnWars' skis, 2026-11-29), and the drive takes it.
+        for got, want in zip(chassis["headerOnly"]["box"], (2.0, 0.1, 4.0)):
+            self.assertAlmostEqual(want, got, places=4)
 
     def test_a_passenger_seat_ahead_of_the_cockpit_ends_the_search(self) -> None:
         # `internalFindChildOfLodSelectorCID` returns at a PlayerControlObject

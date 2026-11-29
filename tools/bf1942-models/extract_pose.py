@@ -851,6 +851,14 @@ def timeline_tracks(frames: list[dict], period: float,
     return tracks
 
 
+def clip_period(speed: float) -> float:
+    """Seconds per pass of a clip at `speed`, as `clip_timeline` lays it out: a
+    speed-0 clip is a hold of frame 0, given the same 1 s `clip_timeline` gives
+    its one-frame timeline. FinnWars authors upper-body states at speed 0
+    (2026-11-29), which divided by zero here and stopped the kit-pose pass."""
+    return 1.0 if speed == 0 else round(1.0 / abs(speed), 4)
+
+
 def resolve_gait(machine: animstates.StateMachine, meshes: ArchivePool,
                  skeleton: ske_mod.Skeleton, weapon: str,
                  lower_state: str, upper_family: str,
@@ -885,8 +893,8 @@ def resolve_gait(machine: animstates.StateMachine, meshes: ArchivePool,
         "upperSpeed": upper_ref.speed,
         "lowerFrames": lower.frames,
         "upperFrames": upper.frames,
-        "lowerPeriod": round(1.0 / abs(lower_ref.speed), 4),
-        "upperPeriod": round(1.0 / abs(upper_ref.speed), 4),
+        "lowerPeriod": clip_period(lower_ref.speed),
+        "upperPeriod": clip_period(upper_ref.speed),
     }
     if load_frames:
         entry["lower"] = clip_timeline(lower, lower_ref.speed, skeleton)

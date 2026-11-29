@@ -3814,6 +3814,57 @@ def _vehicle_soldier_spawn_report(info: LevelInfo, objects, game,
     return out
 
 
+def static_spawner_held(library, name: str) -> tuple[str, dict] | None:
+    """What a static placement of an `ObjectSpawner` puts in the world when
+    the round starts: `(held template, extras.spawner stamp)`, or None.
+
+    FinnWars places its boulders, log walls and anti-tank obstacles as bare
+    spawners in `StaticObjects.con` (`Object.create siirtolohkare2`, a spawner
+    holding `siirtolohkare2_PCO`, 73 on Cold_Bullet alone), so each can be
+    destroyed and respawn. The engine spawns the held object at round start
+    unless the spawner says `spawnDelayAtStart 1`: the Casemate recording
+    `bk5xrteput` shows `createObject siirtolohkare2_PCO` at t=20.8. Before
+    2026-11-29 the bake listed these under `objects.skipped` and drew none.
+    The held object is chosen as a level spawn's is (team 2, then team 1).
+    """
+    if library is None:
+        return None
+    tpl = library.objects.get(name.lower())
+    if tpl is None or not tpl.is_spawner or tpl.spawner_delay_at_start:
+        return None
+    held = tpl.spawn_vehicle_name()
+    if not held or held.lower() == name.lower():
+        return None
+    stamp = {"name": tpl.name}
+    if tpl.spawner_min_spawn_delay is not None:
+        stamp["minSpawnDelay"] = tpl.spawner_min_spawn_delay
+    if tpl.spawner_max_spawn_delay is not None:
+        stamp["maxSpawnDelay"] = tpl.spawner_max_spawn_delay
+    return held, stamp
+
+
+def _place_static(assembler: Assembler, builder, inst, report,
+                  seen_fail: set[str]) -> int | None:
+    """A `StaticObjects.con` (or mode script) placement: its own template, or,
+    when that is a bare `ObjectSpawner`, the object it holds at round start
+    (`static_spawner_held`), stamped with the spawner it came from."""
+    node = _place_template(assembler, builder, inst.template, inst, report,
+                           seen_fail)
+    if node is not None:
+        return node
+    held = static_spawner_held(getattr(assembler, "library", None), inst.template)
+    if held is None:
+        return None
+    node = _place_template(assembler, builder, held[0], inst, report, seen_fail)
+    if node is None:
+        return None
+    placed = builder.node(node)
+    extras = dict(placed.extras) if isinstance(placed.extras, dict) else {}
+    extras["spawner"] = held[1]
+    placed.extras = extras
+    return node
+
+
 def _place_template(assembler: Assembler, builder, name: str, inst, report,
                      seen_fail: set[str]) -> int | None:
     key = name.lower()
@@ -4052,8 +4103,7 @@ def build_scene(files, info: LevelInfo, heightmap, assembler: Assembler | None,
         # and ship radar in it stands still.
         assembler.begin_animations()
         for inst in info.static_objects:
-            node = _place_template(
-                assembler, builder, inst.template, inst, report, seen_fail)
+            node = _place_static(assembler, builder, inst, report, seen_fail)
             if node is None:
                 if inst.template not in object_report["skipped"]:
                     object_report["skipped"].append(inst.template)
@@ -4069,8 +4119,7 @@ def build_scene(files, info: LevelInfo, heightmap, assembler: Assembler | None,
         mode_statics, cut_covers = cut_cover_modes(
             info, heightmap, assembler, union_mode_statics(info, assembler.library))
         for inst, modes in mode_statics:
-            node = _place_template(
-                assembler, builder, inst.template, inst, report, seen_fail)
+            node = _place_static(assembler, builder, inst, report, seen_fail)
             if node is None:
                 if inst.template not in object_report["skipped"]:
                     object_report["skipped"].append(inst.template)
@@ -4103,6 +4152,16 @@ def build_scene(files, info: LevelInfo, heightmap, assembler: Assembler | None,
         for inst, vehicle, spec, modes, windows in union_object_spawns(info):
             node = _place_template(
                 assembler, builder, vehicle, inst, report, spawn_fail)
+            if node is None:
+                # A pad whose object is itself a spawner (FinnWars' Hanko
+                # Peninsula: `siirtolohkare2_spawner` holds `siirtolohkare2`,
+                # the spawner that holds the boulder `siirtolohkare2_PCO`):
+                # the inner spawner stands its object up in turn.
+                inner = static_spawner_held(
+                    getattr(assembler, "library", None), vehicle)
+                if inner is not None:
+                    node = _place_template(
+                        assembler, builder, inner[0], inst, report, spawn_fail)
             if node is None:
                 if vehicle not in object_report["skipped"]:
                     object_report["skipped"].append(vehicle)

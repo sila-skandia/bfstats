@@ -111,6 +111,8 @@ MODS: dict[str, ModConfig] = {m.id: m for m in (
     ModConfig("gcmod", "GCMOD"),
     ModConfig("interstate", "interstate"),
     ModConfig("pirates", "Pirates"),
+    ModConfig("finnwars", "FinnWars",
+              note="1.92d (finnwarsmod.fi); chain FinnWars -> bf1942; 72 levels; registered 2026-11-29"),
     ModConfig("xpack1", "XPack1"),
     ModConfig("xpack2", "XPack2", level_variants=True,
               note="Raid on Agheila re-declares Willy as the SAS jeep (rear M1919A4 seat)"),

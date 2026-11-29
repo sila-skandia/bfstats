@@ -746,5 +746,15 @@ class PackInfluencesTests(unittest.TestCase):
         self.assertAlmostEqual(0.2 / 0.9, weights[0])
 
 
+class ClipPeriodTest(unittest.TestCase):
+    def test_speed_zero_clip_is_a_one_second_hold(self):
+        """FinnWars authors upper-body states at speed 0; the period is the 1 s
+        hold `clip_timeline` gives them, not a division by zero (2026-11-29)."""
+        import extract_pose
+        self.assertEqual(extract_pose.clip_period(0), 1.0)
+        self.assertEqual(extract_pose.clip_period(-2.0), 0.5)
+        self.assertEqual(extract_pose.clip_period(0.3), 3.3333)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -312,7 +312,10 @@ export function headerGeometryBox(node, collisionMeshes) {
   if (!collisionMeshes || !geometry) return null;
   const key = String(geometry).toLowerCase();
   const file = collisionMeshes.geometries?.[key] ?? key;
-  const box = collisionMeshes.meshes?.[file]?.bbox;
+  // A geometry with no collision layer of its own is not a `meshes` entry;
+  // its header box is kept in `headerBoxes` by template name (FinnWars' skis,
+  // whose drawn hull is `scale 0.0001` and whose box is the file's, SM-13).
+  const box = collisionMeshes.meshes?.[file]?.bbox ?? collisionMeshes.headerBoxes?.[key];
   if (!box) return null;
   const size = [box[1][0] - box[0][0], box[1][1] - box[0][1], box[1][2] - box[0][2]];
   return size.every(v => v > 0) ? size : null;

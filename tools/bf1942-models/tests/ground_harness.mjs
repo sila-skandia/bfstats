@@ -2337,6 +2337,11 @@ function nestedWilly({ size = [1.734, 1.523, 3.636], mass = 2500, drag = 1.5,
     { cockpit: false, groundHeight: () => 0, collisionMeshes });
   results.ownChassis.header = describe(withCompanion(companion));
   results.ownChassis.headerUnknown = describe(withCompanion({ geometries: {}, meshes: {} }));
+  // A geometry with no collision of its own keeps its header box under
+  // `headerBoxes` (FinnWars' skis: `Kubelwagen_Hull_M1` is `TestiBoxi` at
+  // scale 0.0001, and its box is the file's, SM-13), and the drive reads it.
+  results.ownChassis.headerOnly = describe(withCompanion({ geometries: {}, meshes: {},
+    headerBoxes: { willy_hull_m1: [[-1.0, 0.0, -2.0], [1.0, 0.1, 2.0]] } }));
   results.ownChassis.headerWater = HullWater.of(nestedWilly(), { waterLevel: 0, collisionMeshes: companion })
     .size.map(v => round(v, 4));
 }

@@ -26,6 +26,9 @@ those trees that joined a collision group (`collect_collision_groups`): a body
 looks its part up by the collision node's `sourceTemplate`. A fifth,
 `"mobility": {<lowercase template name>: 0|1}`, says which of those parts write
 `hasMobilePhysics 1` (`collect_part_mobility`): only those meet the sea.
+`"headerBoxes": {<lowercase GeometryTemplate name>: bbox}` holds the `.sm`
+header box of each geometry that has no collision layer, for the drag and
+inertia box (`viewer/ship-spec.js` `headerGeometryBox`).
 
 Coordinates match the glb bit for bit: Z negated and triangle winding flipped
 the way `bf42/gltf.py::add_mesh` converts Refractor's left-handed space to
@@ -647,7 +650,7 @@ def build_collision_meshes(meshes: ArchivePool, mesh_files: dict[str, str],
                            ) -> tuple[dict[str, dict], dict]:
     out: dict[str, dict] = {}
     stats = {"resolved": 0, "missing": [], "parse_errors": [],
-             "no_collision": 0, "layers": 0, "faces": 0}
+             "no_collision": 0, "layers": 0, "faces": 0, "header_boxes": {}}
     for lower_name, mesh_file in sorted(mesh_files.items()):
         entry = meshes.resolve_ext(f"standardMesh/{mesh_file}", (".sm",))
         if not entry:
@@ -661,6 +664,10 @@ def build_collision_meshes(meshes: ArchivePool, mesh_files: dict[str, str],
         stats["resolved"] += 1
         if not mesh.collision_layers:
             stats["no_collision"] += 1
+            # Its header box is still the box a root's drag and inertia read
+            # when this is the geometry `findLodGeometry` finds (COL-14), and
+            # `GeometryTemplate.scale` leaves that box the file's (SM-13).
+            stats["header_boxes"][lower_name] = _bbox_viewer(mesh)
             continue
         layers = collision_layers_for(mesh)
         # Vertices, not faces, are what decides whether this mesh is worth
@@ -671,6 +678,7 @@ def build_collision_meshes(meshes: ArchivePool, mesh_files: dict[str, str],
         # the Sherman's suspension.
         if not any(layer["v"] for layer in layers):
             stats["no_collision"] += 1
+            stats["header_boxes"][lower_name] = _bbox_viewer(mesh)
             continue
         out[lower_name] = {"bbox": _bbox_viewer(mesh), "layers": layers}
         stats["layers"] += len(layers)
@@ -718,6 +726,17 @@ def main() -> int:
         stats["layers"] += sum(len(m["layers"]) for m in extra_meshes.values())
         stats["faces"] += sum(len(layer["fm"]) for m in extra_meshes.values() for layer in m["layers"])
     document = {"meshes": collision_meshes, "geometries": aliases}
+    # A geometry with no collision of its own keeps only its header box, keyed
+    # by the GeometryTemplate name: FinnWars hides a car hull under its skis
+    # (`Kubelwagen_Hull_M1`, file `TestiBoxi`, `scale 0.0001`), and that box is
+    # the skis' drag and inertia box in the engine (`viewer/ship-spec.js`
+    # `headerGeometryBox`). Not a `meshes` entry: every reader of those takes
+    # its `layers[0]`.
+    header_boxes = {name: stats["header_boxes"][mesh]
+                    for name, mesh in sorted(collect_geometry_aliases(library).items())
+                    if mesh in stats["header_boxes"] and mesh not in collision_meshes}
+    if header_boxes:
+        document["headerBoxes"] = header_boxes
     if scales:
         document["scales"] = scales
     if groups:

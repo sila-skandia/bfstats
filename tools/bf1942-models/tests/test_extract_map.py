@@ -18,6 +18,7 @@ from bf42.level import (LevelInfo, decode_heightmap, find_level_archives,
 from bf42.con import ObjectLibrary
 from bf42.rfa import ArchivePool
 from bf42.terrain import default_patches
+import extract_map  # noqa: E402
 from extract_map import build_scene, level_assembler
 
 
@@ -104,6 +105,51 @@ class LevelAssemblerTests(unittest.TestCase):
                                     lightmaps={})
         self.assertTrue(assembler.lod_chains)
         self.assertTrue(assembler.include_collision)
+
+
+class StaticSpawnerHeldTests(unittest.TestCase):
+    """A bare `ObjectSpawner` placed as a static stands its object up at round
+    start (FinnWars' boulders and anti-tank obstacles, 2026-11-29)."""
+
+    CON = """
+ObjectTemplate.create PlayerControlObject rock_PCO
+ObjectTemplate.geometry rock
+ObjectTemplate.create ObjectSpawner rock
+ObjectTemplate.setObjectTemplate 1 rock_PCO
+ObjectTemplate.setObjectTemplate 2 rock_PCO
+ObjectTemplate.holdObject 1
+ObjectTemplate.minSpawnDelay 600
+ObjectTemplate.maxSpawnDelay 600
+ObjectTemplate.create ObjectSpawner late_rock
+ObjectTemplate.setObjectTemplate 2 rock_PCO
+ObjectTemplate.SpawnDelayAtStart 1
+ObjectTemplate.create ObjectSpawner rock_pad
+ObjectTemplate.setObjectTemplate 1 rock
+"""
+
+    def library(self):
+        lib = ObjectLibrary()
+        lib.add_con("objects/rock/Objects.con", self.CON)
+        return lib
+
+    def test_a_static_spawner_places_its_held_object_with_its_window(self):
+        held = extract_map.static_spawner_held(self.library(), "Rock")
+        self.assertEqual(held, ("rock_PCO", {"name": "rock", "minSpawnDelay": 600.0,
+                                             "maxSpawnDelay": 600.0}))
+
+    def test_a_spawner_that_waits_at_start_places_nothing(self):
+        self.assertIsNone(extract_map.static_spawner_held(self.library(), "late_rock"))
+
+    def test_a_template_that_is_not_a_spawner_is_left_alone(self):
+        self.assertIsNone(extract_map.static_spawner_held(self.library(), "rock_PCO"))
+        self.assertIsNone(extract_map.static_spawner_held(self.library(), "nothing"))
+        self.assertIsNone(extract_map.static_spawner_held(None, "rock"))
+
+    def test_a_pad_that_holds_a_spawner_resolves_through_it(self):
+        lib = self.library()
+        inner = extract_map.static_spawner_held(lib, "rock_pad")
+        self.assertEqual(inner[0], "rock")
+        self.assertEqual(extract_map.static_spawner_held(lib, inner[0])[0], "rock_PCO")
 
 
 if __name__ == "__main__":

@@ -66,6 +66,7 @@ MOD_NAMES = {
     "gcmod": ("Galactic Conquest", "GC"),
     "bf1918": ("Battlefield 1918", "BF1918"),
     "interstate": ("Interstate '82", "I82"),
+    "finnwars": ("FinnWars", "FinnWars"),
     "xpack1": ("The Road to Rome", "RtR"),
     "xpack2": ("Secret Weapons of WWII", "SWoWWII"),
     "community": ("Community Maps", "Community"),
@@ -112,6 +113,9 @@ MOD_INFO = {
              "to all those oppressed by the Empire."),
     "bf1918": ("3.4b", "https://www.moddb.com/mods/battlefield-1918", None),
     "interstate": ("1.8", "http://www.bf1982.com", "Shoot or Race"),
+    # FinnWars' own init.con (`game.setCustomGameVersion 1.92d`, ...Url, ...Info).
+    "finnwars": ("1.92d", "https://finnwarsmod.fi",
+                 "Brings Winter War, Continuation War and the Lapland War to BF42"),
     "xpack1": ("1.6", "http://www.battlefield1942.com", None),
     "xpack2": ("1.6", "http://www.battlefield1942.com", None),
     # Not a mod: maps the community made for the stock game, so the version
