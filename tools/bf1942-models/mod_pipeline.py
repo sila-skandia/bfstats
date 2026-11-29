@@ -212,6 +212,12 @@ STEPS: tuple[Step, ...] = (
        outputs=(("{models}/models.json", 1), ("{models}/*.glb", "models")),
        disk_guard=True, touches_models=True,
        fixes="missing templates; a subset re-run would strip thumbs (see ThumbGuard)"),
+    _s("ctf_props", "Capture the Flag pole and flag cloths, in the mod's own flag atlas",
+       cmds=(("python3", "extract_ctf_props.py", "--mod", "{id}"),),
+       outputs=(("{models}/FlagPole.glb", 1), ("{models}/FlagPole.glb.gz", 1)),
+       after=("models",), touches_models=True,
+       fixes="a CTF level flew vanilla's flags (DC Final's Al Nas: the Soviet flag "
+             "where DesertCombat's atlas has the Iraqi one)"),
     _s("level_variants", "A level's re-declaration of a chain vehicle, as its own model variant",
        cmds=(("python3", "extract_level_variants.py", "--mod", "{M}", "--all-levels",
               "--out", "{scratch}", "--install", "{models}"),),
@@ -630,7 +636,8 @@ def _level_all_flags(ctx: Context) -> list[str]:
 # `tests/test_mod_pipeline.py` checks the set against the scripts' own parsers.
 GAME_DIR_FLAGS: dict[str, str] = {
     **{name + ".py": "--game-dir" for name in (
-        "extract_all", "extract_level_variants", "extract_maps_all", "patch_flag_cloth",
+        "extract_all", "extract_ctf_props", "extract_level_variants", "extract_maps_all",
+        "patch_flag_cloth",
         "extract_kits", "extract_loadouts", "extract_pose", "extract_effects",
         "extract_weapon_sounds", "extract_soldier_sounds", "extract_collision_meshes",
         "extract_part_mobility", "extract_tree_billboards", "extract_bot_names",

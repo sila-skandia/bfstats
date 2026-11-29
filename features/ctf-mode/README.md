@@ -121,17 +121,30 @@ its carrier's Willys at 205 s, the British one at home on its pole.
 
 ## Assets the trees need
 
-These are not in the live trees yet. The page runs without them, but draws no
-flag meshes, and the HUD and map fall back as described.
-
-1. The flag models, in each models tree (vanilla and every mod tree that
-   plays CTF):
-   `extract_models.py --mod <M> FlagPole AnimatedGeFlag AnimatedUsFlag AnimatedUkFlag AnimatedJapFlag AnimatedSoFlag AnimatedCanFlag`
-   - Road to Rome's tree (and Secret Weapons', which inherits its levels)
-     also needs `AnimatedItFlag AnimatedFrFlag`, from XPack1's
-     `objects/Items/MoreFlags`.
-   - Mind the subset run rewriting `models.json`.
-   - Their textures are already in the shared store.
+1. The flag models, in each models tree: `FlagPole` and the
+   `Animated<Nation>Flag` bundles, exported from the mod's own chain by
+   `tools/bf1942-models/extract_ctf_props.py --mod <id>` (`--all` for every
+   registered tree, `--all --check` to list a tree with none). It is the
+   `ctf_props` step of `mod_pipeline.py`, after `models`. It exports into
+   scratch and copies the files in, because a subset run of
+   `extract_models.py` rewrites the tree's `models.json`.
+   - **Why the mod's own copy matters (2026-11-29).** Every cloth samples one
+     atlas, `texture/flags_o`, and a mod repaints it. DesertCombat's has the
+     Iraqi flag in the Soviet, German and Japanese slots and a modern US flag
+     in the American and British ones; DC Final mounts DesertCombat and ships
+     none of its own. dc_final's tree had no props, so Al Nas's two bases
+     (`SObase` team 2 flying `SovietFlag`, `GEbase` team 1 flying
+     `GermanFlag`, both vanilla templates DC never redefines) fell through to
+     vanilla's tree and drew the hammer and sickle and the Balkenkreuz. The
+     game draws the Iraqi flag on both, the US base included, and so does the
+     page now (replay `z7jsnppvvf`, headless: `__ctf().models` names
+     `models/mods/dc_final/*`). desertcombat's tree had them, but as the raw
+     authoring sheets from before the cloth posing fix; re-exported.
+   - Published 2026-11-29 to fh, fhsw, fhsweurope, eod, desertcombat,
+     dc_final, bf1918, gcmod, finnwars, xpack1 and xpack2. A chain that
+     declares no bundle of a nation (bf1918 has no `AnimatedSoFlag`, the
+     Italian and French ones are Road to Rome's) gets none, and the page
+     takes vanilla's. Vanilla's own tree was already complete and posed.
 2. The CTF verbs in the chat strings:
    `extract_radio.py --mod <M> --layout-only --out <tree>/_shared/hud`.
    English is the fallback, and it is what every installed mod says anyway.
