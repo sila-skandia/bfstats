@@ -77,8 +77,12 @@ outside, from Strasbourg's own `Texture/spitfire_a.dds`, and the vanilla tan
 wing root inside its cockpit (T-0012.3). The pass reads the level's archive
 from the install and its scene, rigs and soldiers from the local tree
 (`expected_level_skins`), so it runs where the level was baked, with the
-archive still in the levels folder. Strasbourg's archive is no longer on the
-machine that holds this checkout; its row waits on it.
+archive still in the levels folder. Strasbourg's row was built on 2026-11-29
+from its archive through an overlay of the install (the archive linked into a
+copy of the levels folder, `--game-dir` at the copy) over a header-only stage
+of the live vanilla tree, which reproduced the live Berlin, Caen, Battle of
+Britain and El Alamein rows exactly: six entries, its own `spitfire_a` and
+Pak40 set. The other 76 levels have none yet.
 
 A `_003.rfa` beside the level is a patch archive. The game, and the bake, read
 it over the base archive (Strasbourg's replaces Conquest's spawners).
