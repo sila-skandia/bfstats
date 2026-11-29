@@ -299,17 +299,19 @@ class BfMapTests(unittest.TestCase):
 
     # ---- the state machine -------------------------------------------------
 
-    def test_the_widget_opens_settled_at_level_zero(self) -> None:
+    def test_the_widget_opens_settled_at_the_middle_level(self) -> None:
+        # Retail's default: BfMenu+0xf4 is seeded with 1 at 0x0045e9ea
+        # (T-0014.1), so a new game shows 0.287 of the map, not 0.659.
         s = self.results["state"]["initial"]
-        self.assertEqual(0, s["level"])
-        self.assertAlmostEqual(0.5, s["eased"], places=9)
-        self.assertAlmostEqual(2.3 ** -0.5, s["span"], places=9)
+        self.assertEqual(1, s["level"])
+        self.assertAlmostEqual(1.5, s["eased"], places=9)
+        self.assertAlmostEqual(2.3 ** -1.5, s["span"], places=9)
         self.assertTrue(s["static"])
 
     def test_three_n_presses_wrap_the_counter(self) -> None:
         levels = self.results["state"]["cycleLevels"]
-        # Start at 0, then 1, 2, and back to 0.
-        self.assertEqual([0, 1, 2, 0], levels)
+        # Start at 1, then 2, wrap to 0, and back to 1.
+        self.assertEqual([1, 2, 0, 1], levels)
 
     def test_the_settled_spans_step_by_the_base(self) -> None:
         spans = self.results["state"]["settled"]
