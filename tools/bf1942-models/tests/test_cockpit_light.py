@@ -113,6 +113,15 @@ class CockpitLightTests(unittest.TestCase):
         self.assertFalse(depth["faded"], "a textureFade plane is not touched")
         self.assertFalse(self.results["depthStale"], "no list: left as loaded")
 
+    def test_a_hull_exterior_writes_depth_unless_the_level_lists_it(self) -> None:
+        # T-0012.2: the Pak40's double-sided blended barrel drew its back faces
+        # over its front ones; DL-8 holds for a hull's outside too.
+        depth = self.results["hullDepth"]
+        self.assertTrue(depth["barrel"])
+        self.assertFalse(depth["listed"], "a block that declares depthWrite false")
+        self.assertFalse(depth["additive"])
+        self.assertFalse(self.results["hullDepthStale"], "a scene.json with no list")
+
     def test_material_diffuse_scales_the_sun_only(self) -> None:
         # Ledger DL-9: the `.rs` word is the material's Diffuse, the Ambient
         # stays white. One program for every colour (a uniform).

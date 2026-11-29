@@ -238,7 +238,9 @@ export function createRemoteRenderer(ctx) {
     const explosion = manifest.explosion ? await gaitBundle(manifest.explosion) : [];
     // The hand signs a shout plays (`gaits/handsign.gait.glb`, `hand-sign.js`).
     const signs = manifest.handsign ? await gaitBundle(manifest.handsign) : [];
-    return [...lower, ...upper, ...die, ...swim, ...explosion, ...signs];
+    // The ladder's states (`gaits/climb.gait.glb`, `ladder-climb.js`).
+    const climb = manifest.climb ? await gaitBundle(manifest.climb) : [];
+    return [...lower, ...upper, ...die, ...swim, ...explosion, ...signs, ...climb];
   }
 
   function posePair(soldier, weapon) {

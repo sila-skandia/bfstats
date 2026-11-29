@@ -176,6 +176,33 @@ const mesh = (material, name = 'part') => { const m = new THREE.Mesh(new THREE.B
   results.depthStale = root2.children[0].material.depthWrite;
 }
 
+// 1g. A hull's exterior takes the same rule (T-0012.2): the Pak40's barrel is
+// `transparent true; twosided true;` with no depthWrite line, and drew its back
+// faces over its front ones while the loader's `depthWrite false` stood.
+{
+  const scene = { ...AGHEILA, depthWriteOff: ['b17_fus_m1_material1'] };
+  const shading = pass(scene);
+  const root = new THREE.Group();
+  const barrel = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  barrel.name = 'PAK40_barrel_m1_Material0';
+  const glass = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false });
+  glass.name = 'B17_fus_m1_Material1';
+  const glow = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false });
+  glow.userData = { additive: true };
+  glow.name = 'glow';
+  for (const m of [barrel, glass, glow]) root.add(mesh(m));
+  shading.bindDynamicShading(root);
+  const [a, b, c2] = root.children.map(m => m.material);
+  results.hullDepth = { barrel: a.depthWrite, listed: b.depthWrite, additive: c2.depthWrite };
+  const stale = pass(AGHEILA);
+  const root2 = new THREE.Group();
+  const m2 = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false });
+  m2.name = 'PAK40_barrel_m1_Material0';
+  root2.add(mesh(m2));
+  stale.bindDynamicShading(root2);
+  results.hullDepthStale = root2.children[0].material.depthWrite;
+}
+
 // 1d. Iwo Jima: a different level, a different floor.
 {
   const shading = pass(IWO);

@@ -1415,15 +1415,16 @@ export function createBotVisuals(page) {
     return soldier?.swimClips?.(false) ?? null;
   }
 
-  /** The whole-body pair a blast or the parachute holds `bot`'s soldier in
-   *  this tick, `{ lower, upper }` by the engine's state names, or null: a
+  /** The whole-body pair a blast, the parachute or a ladder holds `bot`'s
+   *  soldier in this tick, `{ lower, upper }` by the engine's state names, or null: a
    *  replayed man's recorded states, else the page's own -- his body's
    *  `Knockback` (`knockback.js`, the flight a blast threw him into, the
-   *  survive landing and the get-up), then his `Parachute`. */
+   *  survive landing and the get-up), then his `Parachute`, then the ladder
+   *  he climbs (`climbClips`, a replayed man's recorded climb states). */
   function heldPairOf(bot) {
     const soldier = page.world?.player(bot.playerId)?.soldier;
     return soldier?.explosionClips?.(false) ?? soldier?.body?.knockback?.clips?.()
-      ?? soldier?.chute?.clips?.(false) ?? null;
+      ?? soldier?.chute?.clips?.(false) ?? soldier?.climbClips?.() ?? null;
   }
 
   /** What the rig plays for a held pair, when it can: the lower state's own

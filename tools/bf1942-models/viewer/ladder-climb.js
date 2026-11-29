@@ -106,6 +106,20 @@ export const LADDER_EXIT_PUSH = -100;
  *  `-1 -0.5` down). */
 export const LADDER_STATE_SPEED = 0.7;
 
+/**
+ * Whether a recorded lower state is one of the ladder's
+ * (`AnimationStatesClimb.con`: `Lb_ClimbLadder1`, `1B`, `2`, `2B`, the two
+ * idles, `End1`, `End2`, `Exit`), the states the grab enters and the climb
+ * steps through. Every one declares `c_AsmHideWeapon`, `c_AsmIsClimbing` and
+ * `c_AsmLockFreeLook`, and every one keeps vanilla's name in every mod seen
+ * (`remote-gait.js` `lowerBase`). The renderer holds a climber's legs and
+ * torso in the recorded states by name, from `gaits/climb.gait.glb`
+ * (`extract_pose.py` `CLIMB_STATES`), his weapon stowed.
+ */
+export function isClimbState(lower) {
+  return typeof lower === 'string' && /^Lb_ClimbLadder/i.test(lower);
+}
+
 /** The climb rate, m/s, both ways, at the full ramp, running: the standing row
  *  of `directionalSpeed` (6 forward, 4 not) times `LADDER_STATE_SPEED`, which
  *  `handlePlayerInput` sets as the velocity along the ladder's up axis
