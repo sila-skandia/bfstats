@@ -44,6 +44,7 @@ import {
 } from './rocket-pack.js';
 import { RocketFlames, orientRocketPack, packNodeOf } from './rocket-flame.js';
 import { walkVisibleOnly } from './shown-walk.js';
+import { isClimbState } from './ladder-climb.js';
 
 /** The pose glb's root carries a baked half turn a vehicle's does not
  *  (README §12, measured 180.00 degrees off at two spawn instants); the
@@ -360,6 +361,9 @@ export class ReplaySoldiers {
         // the swim; and his chute, in the shape the page's own soldier
         // carries it (parachute.js `Parachute`: `open`, `clips`).
         explosionClips: () => (held.kind === 'explosion' ? held.pair : null),
+        // On a ladder (`ladder-climb.js` `isClimbState`): his recorded
+        // climb states, his weapon stowed.
+        climbClips: () => (held.kind === 'climb' ? held.pair : null),
         chute: {
           get open() { return held.kind === 'parachute' && held.chuteOpen; },
           clips: () => (held.kind === 'parachute' ? held.pair : null),
@@ -1199,6 +1203,17 @@ export class ReplaySoldiers {
     const now = !explosionFamily(body?.lower) && EXPLOSION_AIRBORNE.has(ahead?.lower) ? ahead : body;
     const lower = now?.lower;
     if (!lower) return;
+    // A climber (T-0012.1): the ladder's states hold both halves as the
+    // recording has them, `Lb_ClimbLadder1` and `2` stepping the rungs up,
+    // `1B` and `2B` down, the idles while he holds still; every lower one
+    // declares `c_AsmHideWeapon`, so the weapon is away for the whole climb.
+    if (isClimbState(lower)) {
+      held.kind = 'climb';
+      held.pair.lower = lower;
+      held.pair.upper = now.upper ?? null;
+      held.pair.stowed = true;
+      return;
+    }
     const rocketeering = ROCKETEERING_LOWER.has(lower);
     const kind = explosionFamily(lower) ? 'explosion'
       : PARACHUTE_LOWER.has(lower) || rocketeering ? 'parachute' : null;

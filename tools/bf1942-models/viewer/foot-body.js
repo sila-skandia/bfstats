@@ -212,8 +212,12 @@ export function createFootBody(page) {
     // `gaits/handsign.gait.glb`; a tree baked before it has no key and its
     // soldiers shout with their arms still.
     const signs = await footBundle(manifest.handsign);
+    // The ladder's states (`gaits/climb.gait.glb`, `ladder-climb.js`
+    // `isClimbState`), weapon-free like the swim's; a tree baked before it has
+    // no key, and a climber is drawn standing.
+    const climb = await footBundle(manifest.climb);
     const blast = await blastLoad;
-    return [...lower, ...upper, ...chute, ...swim, ...die, ...hit, ...signs, ...blast];
+    return [...lower, ...upper, ...chute, ...swim, ...die, ...hit, ...signs, ...climb, ...blast];
   }
 
   /** The death bundle's clips (`gaits/die.gait.glb`), for a body that is not
