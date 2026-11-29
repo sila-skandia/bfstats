@@ -294,6 +294,47 @@ results.morph = [[0.7, 0.05], [0.7, 0.1], [0.7, 0.3], [0.5, 0.3], [4, 0.05], [10
 }
 
 
+// --- a magazine change his torso never recorded (T-0011.1) ---------------------
+// The server's count says the magazine went in (`am`: the loaded magazine up,
+// the reserve down) and the torso never entered a reload: 8 of 23 refills on
+// 5txd9vj8ap, the FG42 at 5:37 and 5:47. The change began `reloadTime` before
+// the refill, and the arms play their reload from there. A refill a recorded
+// reload covers is that reload's; a depot's fills the reserve and is none.
+{
+  const am = (t, mag, reserve, spares, item = 3) => line({ k: 'am', t, o: [[50, mag, reserve, spares, item]] });
+  const one = extra => recording.parseRecording([
+    line({ k: 'h', v: 5, start: '', hz: 10 }),
+    line({ k: 'anim', t: 0, states }),
+    line({ k: 'e', t: 1, e: 'createObject', tid: 1727, netId: 50, tmpl: 'GermanSoldier', pos: [0, 1, 0], rot: [0, 0, 0] }),
+    line({ k: 'e', t: 1, e: 'createPlayer', pid: 3, name: 'medic', team: 1, ai: 0, vehNetId: 50 }),
+    line({ k: 'e', t: 1, e: 'control', pid: 3, netId: 50 }),
+    line({ k: 'o', t: 1, id: 50, gid: 1, tmpl: 'GermanSoldier', tid: 1727, team: 1, maxhp: 30 }),
+    line({ k: 's', t: 1, o: [[50, 0, 2, 0, 0, 0, 0, 1]] }),
+    st(1, 0, 5), st(2, 0, 6), am(2, 32, 96, 3), am(3, 10, 96, 3), ...extra,
+    line({ k: 'end', t: 30 }),
+  ].join('\n'));
+  // The reload time is the weapon's magazine block's (the HUD's weapon glb),
+  // not the arms rig's data, which has none.
+  const baseOf = (r, reloadTime) => vm.armsTrack(r, r.lives.find(l => l.nid === 50), 'MP40',
+    { ...rigOf(mp40), data: { roundOfFire: 9 }, reloadTime })
+    .base.map(b => [r3(b.start), b.hidden ? 'hidden' : b.family]);
+  const mag = 4;
+  results.unrecorded = {
+    // Standing at 2 s; the magazine in at 9 s: the change began at 5 s.
+    standing: baseOf(one([am(9, 32, 64, 2)]), mag),
+    // Lying from 4 s: the lying reload.
+    lying: baseOf(one([st(4, 3, 11), am(9, 32, 64, 2)]), mag),
+    // A run taken inside the clip takes the arms once it ends.
+    ran: baseOf(one([st(6, 1, 9), am(9, 32, 64, 2)]), mag),
+    // His torso recorded this one.
+    recorded: baseOf(one([st(5, 0, 8), st(7, 0, 6), am(9, 32, 64, 2)]), mag),
+    // A depot filled the reserve.
+    depot: baseOf(one([am(9, 32, 160, 5)]), mag),
+    // No magazine block (not loaded, or a weapon without one): nothing.
+    noTime: baseOf(one([am(9, 32, 64, 2)]), null),
+  };
+}
+
 // --- a stab is a clip of its own over the aim (the 2026-11-28 Hellendoorn report) --
 // A Secret Weapons knife stabs on the alternate fire: the hub `Ub_AltFire<W>`
 // then one of five swings named for the commando knife's grip, lying or not

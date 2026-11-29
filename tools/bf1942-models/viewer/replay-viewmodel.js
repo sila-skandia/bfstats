@@ -249,7 +249,8 @@ function lastAt(list, t, key = 'start') {
  * own length. `throws`, `[{ start }]`, are when a thrown weapon left his
  * hand, for the `hideDuringFireTime` the weapon is out of it.
  */
-export function armsTrack(rec, life, weapon, { has, clip, data = null, weapons = stateWeapons(rec) }) {
+export function armsTrack(rec, life, weapon, { has, clip, data = null, weapons = stateWeapons(rec),
+                                                reloadTime = null }) {
   const created = life.created ?? -Infinity;
   const destroyed = life.destroyed ?? Infinity;
   const records = (rec.stances?.get(life.nid) ?? []).filter(e => e.t >= created && e.t < destroyed);
@@ -311,6 +312,21 @@ export function armsTrack(rec, life, weapon, { has, clip, data = null, weapons =
       family = want;
       hidden = hide;
     }
+  }
+
+  // The magazine changes the server's count shows and his torso never
+  // recorded (`unrecordedReloads`), each the arms' own reload clip from where
+  // it began, and back to what the arms held once it is done.
+  for (const r of unrecordedReloads(rec, life, records, weapons, wanted, reloadTime)) {
+    const family = resolveFamily(r.prone ? 'proneReload' : 'reload', 0, has);
+    if (!family) continue;
+    const i = lastAt(base, r.t);
+    const was = base[i] ?? null;
+    if (!was || was.hidden || RELOAD_FAMILIES.has(was.family)) continue;
+    base.splice(i + 1, 0, { start: r.t, family, hidden: false });
+    const end = r.t + (clip(family)?.duration ?? 0);
+    const next = base[i + 2];
+    if (!next || next.start > end) base.splice(i + 2, 0, { start: end, family: was.family, hidden: was.hidden });
   }
 
   holdReloads(base, clip);
@@ -419,6 +435,58 @@ function countVariants(has, family) {
   let n = 0;
   while (has(`${family}${n + 1}`)) n += 1;
   return Math.max(1, n);
+}
+
+/** How far before a magazine change's start a recorded reload state still
+ *  counts as its own: the recorder writes a state up to a sample late. */
+const RELOAD_STATE_SLACK = 0.5;
+
+/**
+ * The magazine changes `life` made with `wanted` that his recorded torso never
+ * shows: `[{ t, prone }]`, `t` where each began. The server's count (`am`,
+ * `rec.ammo`) has the loaded magazine rise while the rounds left in reserve
+ * fall, on the tick the reload's timer ran out (`FireArms::ReloadFinished`,
+ * FA-21), so the change began `reloadTime` before it: 351.09 s to 355.69 s for
+ * the Gewehr42's recorded reload on 5txd9vj8ap, its `reloadTime 4.6`. Half the
+ * refills of 5txd9vj8ap (8 of 23) and of wj6jp56xzw (8 of 16) carry no reload
+ * state from their start to the refill, lying, crouched and running alike;
+ * the arms followed the torso and played none (T-0011.1, the FG42 at 5:37 and
+ * 5:47 of 5txd9vj8ap: empty at 336.86 s and full at 341.69 s, 22 left at
+ * 343.13 s and full at 348.10 s). His own client's arms reload whenever the
+ * weapon does. A refill out of a depot fills the reserve rather than
+ * drawing on it, and a weapon change changes the item: neither is one.
+ */
+export function unrecordedReloads(rec, life, records, weapons, wanted, reloadTime) {
+  if (!(reloadTime > 0)) return [];
+  const list = rec.ammo?.get(life.nid) ?? [];
+  const created = life.created ?? -Infinity;
+  const destroyed = life.destroyed ?? Infinity;
+  const nameOf = e => rec.animStates?.[e?.upper]?.name ?? '';
+  const out = [];
+  for (let i = 1; i < list.length; i++) {
+    const before = list[i - 1];
+    const after = list[i];
+    if (after.t < created || after.t >= destroyed || after.item !== before.item) continue;
+    if (!(after.mag > before.mag) || !(after.reserve < before.reserve)) continue;
+    const start = after.t - reloadTime;
+    if (start < created) continue;
+    // The weapon in his hands at the refill, by the last state that names one.
+    let held = null;
+    for (let k = lastAt(records, after.t, 't'); k >= 0 && held === null; k--) {
+      held = armsStateOf(nameOf(records[k]), weapons)?.weapon ?? null;
+    }
+    if (lower(held) !== wanted) continue;
+    const from = lastAt(records, start - RELOAD_STATE_SLACK, 't');
+    let recorded = false;
+    for (let k = Math.max(0, from); k < records.length && records[k].t <= after.t; k++) {
+      if (/reload|boltoperate/i.test(nameOf(records[k]))) { recorded = true; break; }
+    }
+    if (recorded) continue;
+    const at = records[lastAt(records, start, 't')];
+    const flags = rec.animStates?.[at?.lower]?.flags ?? 0;
+    out.push({ t: start, prone: Boolean(flags & ANIM_FLAGS.LYING) });
+  }
+  return out;
 }
 
 /** The arms' reloads, which run their own clip whatever the body does. */
@@ -683,16 +751,22 @@ export class ReplayViewmodel {
     return info;
   }
 
-  /** `life`'s arms track on `entry`'s rig, built once. */
+  /** `life`'s arms track on `entry`'s rig, built once. The weapon's own
+   *  magazine block (`ReplayHud.weaponData`: the models tree's weapon glb,
+   *  not the arms rig's, which carries no `reloadTime`) dates the magazine
+   *  changes his torso never recorded (`unrecordedReloads`); a track built
+   *  while it is still loading is not kept. */
   trackOf(entry, life, weapon) {
     let track = entry.tracks.get(life);
     if (!track) {
+      const held = this.player.hud?.weaponData?.(weapon);
       track = armsTrack(this.player.rec, life, weapon, {
         has: entry.has ?? (() => false),
         clip: family => this.clipOf(entry, family),
         data: entry.data,
+        reloadTime: held?.magazine?.reloadTime ?? null,
       });
-      entry.tracks.set(life, track);
+      if (held !== undefined) entry.tracks.set(life, track);
     }
     return track;
   }
