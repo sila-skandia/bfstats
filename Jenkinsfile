@@ -37,13 +37,18 @@ pipeline {
           checkout scm
           
           def changedFiles = []
+          def purgeRejectedOrtonaShort = false
           for (int i = 0; i < currentBuild.changeSets.size(); i++) {
               def entries = currentBuild.changeSets[i].items
               for (int j = 0; j < entries.length; j++) {
                   def entry = entries[j]
                   changedFiles.addAll(entry.affectedPaths)
+                  if (entry.msg == 'Remove the rejected Ortona Unreal short') {
+                      purgeRejectedOrtonaShort = true
+                  }
               }
           }
+          env.PURGE_REJECTED_ORTONA_SHORT = purgeRejectedOrtonaShort ? 'true' : 'false'
 
           // Do not diff against GIT_PREVIOUS_SUCCESSFUL_COMMIT. A timed-out
           // Recreate leaves that pointer stale, so pollSCM would rebuild api/
@@ -405,7 +410,43 @@ pipeline {
                       kubectl -n bf42-stats rollout restart deployment/bfstats-mesh
                       kubectl -n bf42-stats rollout status deployment/bfstats-mesh --timeout=120s
 
-                      # No purge. Every file the image serves goes out with
+                      if [ "$PURGE_REJECTED_ORTONA_SHORT" = "true" ]; then
+                        set +x
+                        payload='{"files":[
+                          "https://play.bfstats.io/stats/shorts/ze7n7f329e.mp4?v=196872544",
+                          "https://play.bfstats.io/stats/shorts/ze7n7f329e.jpg?v=368211",
+                          "https://play.bfstats.io/stats/shorts/ze7n7f329e.mp4",
+                          "https://play.bfstats.io/stats/shorts/ze7n7f329e.jpg",
+                          "https://bfstats.io/stats/shorts/ze7n7f329e.mp4?v=196872544",
+                          "https://bfstats.io/stats/shorts/ze7n7f329e.jpg?v=368211",
+                          "https://bfstats.io/stats/shorts/ze7n7f329e.mp4",
+                          "https://bfstats.io/stats/shorts/ze7n7f329e.jpg",
+                          "https://replay.bfstats.io/stats/shorts/ze7n7f329e.mp4?v=196872544",
+                          "https://replay.bfstats.io/stats/shorts/ze7n7f329e.jpg?v=368211",
+                          "https://replay.bfstats.io/stats/shorts/ze7n7f329e.mp4",
+                          "https://replay.bfstats.io/stats/shorts/ze7n7f329e.jpg",
+                          "https://replay.bfstats.io/s/ze7n7f329e",
+                          "https://bfstats.io/replay/s/ze7n7f329e"
+                        ]}'
+                        purge_url="https://api.cloudflare.com/client/v4/zones/${CF_ZONE_ID}/purge_cache"
+                        echo "Purging the rejected Ortona Short's exact URLs..."
+                        if command -v curl >/dev/null 2>&1; then
+                          response=$(curl -fsS --max-time 30 -X POST "$purge_url" \
+                            -H "Authorization: Bearer ${CF_API_TOKEN}" \
+                            -H "Content-Type: application/json" --data "$payload")
+                        else
+                          response=$(wget -qO- --timeout=30 \
+                            --header="Authorization: Bearer ${CF_API_TOKEN}" \
+                            --header="Content-Type: application/json" \
+                            --post-data="$payload" "$purge_url")
+                        fi
+                        case "$(printf '%s' "$response" | tr -d '[:space:]')" in
+                          *'"success":true'*) echo "Cloudflare purged the rejected Ortona Short." ;;
+                          *) echo "Cloudflare did not confirm the Ortona purge." >&2; exit 1 ;;
+                        esac
+                      fi
+
+                      # Viewer assets need no purge. Every file the image serves goes out with
                       # CDN-Cache-Control "max-age=0, must-revalidate"
                       # (mesh/nginx.conf), so the edge asks nginx whether its
                       # copy is current instead of handing it out, and a deploy
