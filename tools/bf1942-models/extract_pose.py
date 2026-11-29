@@ -377,6 +377,35 @@ HIT_STATES: tuple[str, ...] = (
 )
 HIT_ASSET = "hit"
 
+# The ladder's body states (`animations/AnimationStatesClimb.con`; the grab,
+# the climb and the let-go are ledger LADDER-1..5). The grab enters
+# `Lb_ClimbLadder1` / `Ub_ClimbLadder1` (`handleClimbAction` `0x08281835` /
+# `0x08281871`), and the machine steps the rungs from there: a climb up is
+# `Lb_ClimbLadder1` and `2` (3.8, once) handing to each other through the
+# idles, a climb down their `1B` / `2B` (the other clip at -4.6), and a man
+# who holds still on the rungs `Lb_ClimbLadderIdle1` / `2` (1.0, a loop).
+# Weapon-independent: every clip is under `animations/3P_NoWeapon/`, and every
+# lower state declares `c_AsmHideWeapon` (with `c_AsmIsClimbing` and
+# `c_AsmLockFreeLook`), so the weapon is stowed through the whole climb. The
+# top's `End1` / `End2` / `Exit` and the torso's `Start1` are declared and
+# baked, though no code enters them (LADDER-3, "dormant"). Recording
+# wj6jp56xzw (Strasbourg, 2026-11-28) carries 163 climb entries for one man,
+# `Lb_ClimbLadder1` and `2` alternating every 0.3 s up a ladder, `1B` / `2B`
+# down it; until this bundle the replay drew him standing (T-0012.1).
+CLIMB_STATES: tuple[str, ...] = (
+    "Lb_ClimbLadder1", "Ub_ClimbLadder1",
+    "Lb_ClimbLadder1B", "Ub_ClimbLadder1B",
+    "Lb_ClimbLadder2", "Ub_ClimbLadder2",
+    "Lb_ClimbLadder2B", "Ub_ClimbLadder2B",
+    "Lb_ClimbLadderIdle1", "Ub_ClimbLadderIdle1",
+    "Lb_ClimbLadderIdle2", "Ub_ClimbLadderIdle2",
+    "Lb_ClimbLadderEnd1", "Ub_ClimbLadderEnd1",
+    "Lb_ClimbLadderEnd2", "Ub_ClimbLadderEnd2",
+    "Lb_ClimbLadderExit", "Ub_ClimbLadderExit",
+    "Ub_ClimbLadderStart1",
+)
+CLIMB_ASSET = "climb"
+
 # The stance transitions: the lower-body one-shots between standing, crouching
 # and lying, baked into `gaits/lower.gait.glb` beside the gaits under the
 # engine's own state names.
@@ -1712,6 +1741,58 @@ def write_explosion_assets(machine: animstates.StateMachine,
         return {"body": None}
     body = export_explosion_clips(machine, meshes, skeleton, out)
     write_gaits_manifest(out, {"explosion": body["asset"]})
+    return {"body": body}
+
+
+def export_climb_clips(machine: animstates.StateMachine,
+                       meshes: ArchivePool, skeleton: ske_mod.Skeleton,
+                       out: Path) -> dict:
+    """`gaits/climb.gait.glb`: the ladder's body states (`CLIMB_STATES`).
+
+    The explosion bundle's shape: one clip per state, named after it, each
+    state's `flags` as the script declares them, and `hidesWeapon` when
+    every lower state stows the weapon (all nine do in vanilla). The
+    renderer holds a climber's two halves in the states by name
+    (`viewer/replay-bodies.js` `heldState`, `SoldierActions.followHeld`).
+    """
+    clips, meta, absent, errors = _bake_named_states(
+        machine, meshes, skeleton, CLIMB_STATES)
+    for name, entry in meta.items():
+        entry["flags"] = list(machine.state(name).flags)
+    result: dict = {"clips": meta, "absent": absent, "errors": errors,
+                    "asset": None}
+    if not clips:
+        return result
+    lower = [entry for name, entry in meta.items() if name.startswith("Lb_")]
+    hides = bool(lower) and all(
+        "c_asmhideweapon" in {flag.lower() for flag in entry["flags"]}
+        for entry in lower)
+    _write_clip_bundle(
+        skeleton, clips, out / GAIT_ASSET_DIR / f"{CLIMB_ASSET}.gait.glb",
+        {"climb": meta, "absent": absent, "skeleton": skeleton.source,
+         "hidesWeapon": hides})
+    result["asset"] = f"{GAIT_ASSET_DIR}/{CLIMB_ASSET}.gait.glb"
+    return result
+
+
+def write_climb_assets(machine: animstates.StateMachine,
+                       meshes: ArchivePool,
+                       library: con_mod.ObjectLibrary,
+                       soldiers: list[str], out: Path) -> dict:
+    """The climb bundle, merged into `gaits/gaits.json` under one key,
+    `climb`, the way `write_explosion_assets` merges `explosion`."""
+    skeleton = None
+    for soldier in soldiers:
+        template = library.object(soldier)
+        if template is None or not template.skeleton:
+            continue
+        skeleton = read_skeleton(meshes, template.skeleton)
+        if skeleton is not None:
+            break
+    if skeleton is None:
+        return {"body": None}
+    body = export_climb_clips(machine, meshes, skeleton, out)
+    write_gaits_manifest(out, {"climb": body["asset"]})
     return {"body": body}
 
 
@@ -4408,8 +4489,8 @@ def main() -> int:
     ap.add_argument("--shared-assets", action="store_true",
                     help="write every shared companion file and nothing else: the "
                          "lower bundle, one bundle per grip, the parachute body "
-                         "clips, the canopy, the swim, death and explosion "
-                         "clips. The pose .glb files and "
+                         "clips, the canopy, the swim, death, explosion "
+                         "and climb clips. The pose .glb files and "
                          "poses-matrix.json are not touched, which makes this "
                          "the whole re-extraction a change to the shared "
                          "timelines needs.")
@@ -4445,6 +4526,11 @@ def main() -> int:
                          "blast throws (gaits/explosion.gait.glb), and merge "
                          "that one key into gaits/gaits.json. Weapon- and "
                          "soldier-independent, so this is the whole of it.")
+    ap.add_argument("--climb", action="store_true",
+                    help="write only the ladder's body clips "
+                         "(gaits/climb.gait.glb) and merge that one key into "
+                         "gaits/gaits.json. Weapon- and soldier-independent, "
+                         "so this is the whole of it.")
     ap.add_argument("--faces", action="store_true",
                     help="write only faces/: each soldier's animated head, "
                          "the face states' clips and faces/faces.json. "
@@ -4540,12 +4626,14 @@ def main() -> int:
     if not args.matrix and not args.kit_poses and not args.seat_poses \
             and not args.parachute and not args.swim and not args.die \
             and not args.explosion and not args.hit and not args.handsign \
+            and not args.climb \
             and not args.faces \
             and not args.shared_assets and not args.gaits_only and (
             not args.pairs or len(args.pairs) % 2):
         ap.error("give soldier/weapon pairs, or --matrix, or --kit-poses, "
                  "or --seat-poses, or --parachute, or --swim, or --die, "
-                 "or --explosion, or --hit, or --shared-assets, or --gaits-only")
+                 "or --explosion, or --hit, or --climb, or --shared-assets, "
+                 "or --gaits-only")
     if (args.kits is None) != (args.maps is None) or (args.kits and not args.kit_poses):
         ap.error("--kits and --maps go together, with --kit-poses")
     if args.loadouts is not None and (args.kits is None or not args.loadouts.exists()):
@@ -4627,6 +4715,9 @@ def main() -> int:
         blast_body = report_body("explosion", blast["body"])
         hit = write_hit_assets(machine, meshes, library, soldiers, args.out)
         hit_body = report_body("hit", hit["body"])
+        climb = write_climb_assets(machine, meshes, library, soldiers,
+                                   args.out)
+        climb_body = report_body("climb", climb["body"])
         # A mod that deletes the hand signs bakes none; data, not a failure.
         report_body("hand sign", write_handsign_assets(
             machine, meshes, library, soldiers, args.out)["body"])
@@ -4636,7 +4727,8 @@ def main() -> int:
                      and swim_body.get("asset")
                      and die_body.get("asset")
                      and blast_body.get("asset")
-                     and hit_body.get("asset")) else 1
+                     and hit_body.get("asset")
+                     and climb_body.get("asset")) else 1
 
     if args.gaits_only:
         args.out.mkdir(parents=True, exist_ok=True)
@@ -4700,6 +4792,12 @@ def main() -> int:
         summary = write_hit_assets(machine, meshes, library,
                                    soldier_templates(library), args.out)
         return 0 if report_body("hit", summary["body"]).get("asset") else 1
+
+    if args.climb:
+        args.out.mkdir(parents=True, exist_ok=True)
+        summary = write_climb_assets(machine, meshes, library,
+                                     soldier_templates(library), args.out)
+        return 0 if report_body("climb", summary["body"]).get("asset") else 1
 
     if args.explosion:
         args.out.mkdir(parents=True, exist_ok=True)
