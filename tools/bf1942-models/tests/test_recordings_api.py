@@ -180,6 +180,18 @@ class RecordingsApiTests(unittest.TestCase):
         # A roll's round opens where the roll starts, not five seconds before.
         self.assertEqual(roll["watchAt"], [312.4, 407.8])
 
+    def test_a_short_takes_reactions_and_comments(self) -> None:
+        social = self.results["shortSocial"]
+        self.assertEqual(social["labels"], ["Comment", "1", "12", "Comment", "3", "2"])
+        # The name last posted as, else the one this browser plays as, else the first.
+        self.assertEqual(social["names"], ["Rut", "Rut", "skandia", None, None])
+        self.assertEqual(social["asked"], [
+            "https://bfstats.io/stats/shorts/shortslug1/reactions",
+            "https://bfstats.io/stats/shorts/shortslug1/comments?page=1&pageSize=20",
+            "https://bfstats.io/stats/shorts/shortslug1/comments?page=3&pageSize=10",
+        ])
+        self.assertEqual(social["refused"], [401, 401, 401])
+
     def test_a_shorts_kill_is_said_with_its_names_decoded(self) -> None:
         shorts = self.results["shorts"]
         # A cp1251 name the server stored read as cp1252 is decoded for display.

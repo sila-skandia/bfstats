@@ -1249,6 +1249,51 @@ range (16-235).
   only; it plays video inline only from its own upload or a few providers
   (YouTube and the like). A Short shared to Reddit is uploaded as a video file.
 
+## Reactions and comments (2026-11-29)
+
+Asked for by the owner: "allow leaving an emoji reaction, and making a comment"
+on the Shorts. Built on the pattern a recording's comments already use
+(features/replay-feed, "Likes and reactions"), so a player sees the same
+reactions and the same way of posting on both.
+
+- **Reactions are to the Short itself**, of the kinds a recording's comments
+  take (`RecordingReactions`: like, love, haha, wow, fire, rip), drawn as the
+  same vector glyphs (`comment-reactions.js` `reactionBar`; no emoji
+  characters, per the codebase rule). One row per account and kind
+  (`ReplayShortReactions`, keyed Short, user, kind); an account may give
+  several kinds. `GET /stats/shorts/<slug>/reactions` (public),
+  `PUT`/`DELETE .../reactions/<kind>` (signed in) answer the list with the
+  viewer's own marked.
+- **Comments** are plain text up to 1000 characters, posted as one of the
+  account's linked in-game names (`ReplayShortComments`), newest first a page
+  at a time: `GET /stats/shorts/<slug>/comments`, `POST` (signed in, a linked
+  name), `DELETE .../comments/<id>` for the author, the creator who shared the
+  Short from the studio, or an admin. The Short keeps a `CommentCount`, which
+  every `ShortDto` carries.
+- They share the recordings' rate limits (`recordings-comments`,
+  `recordings-reactions`) and are logged to Seq as `short_comment` and
+  `short_reaction` (features/replay-usage-metrics).
+- A pruned Short takes nothing new; a deleted one takes its rows with it
+  (cascade). **Retention keeps a Short somebody reacted to or commented on**:
+  that is a watch, whatever the view count says.
+- Erasing an account takes its Short comments (and their counts) and
+  reactions; the account export lists them (`short` comments, reactions with
+  the Short's title).
+- **The player** (`play/short-social.js`, wired in `play/replay-shorts.js`):
+  under each Short's words, the reaction bar and a Comments button with the
+  count. The button opens a sheet that follows the Short on screen: from the
+  bottom on a phone, down the right side on a wide screen, where the Short,
+  its arrows and its top buttons move over for it. Enter posts, Shift+Enter is
+  a new line; Escape shuts the sheet before the player; the wheel and the
+  player's keys leave the sheet alone. Signed out, a click signs in (on this
+  site, off to the sign-in page and back to the Short); an account with no
+  linked name links one there, as the replay feed does. The stats pages open
+  Shorts in this player, so they have it too.
+- Checked headless against a local API (Chrome, 1440x900 and a 390x844
+  phone): react, take back, post, remove, follow to the next Short. A local
+  API needs `Cors__SiteOrigins=http://localhost:5273` for the viewer's own
+  origin to sign in (`/stats/recordings/me` is on the site policy).
+
 ## What already exists
 
 | Need | Already in the viewer |

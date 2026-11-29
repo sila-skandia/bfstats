@@ -483,6 +483,7 @@ try
         builder.Configuration.GetSection(api.Shorts.ShortsOptions.Section));
     builder.Services.AddSingleton<api.Shorts.ShortStorage>();
     builder.Services.AddScoped<api.Shorts.IShortService, api.Shorts.ShortService>();
+    builder.Services.AddScoped<api.Shorts.IShortSocialService, api.Shorts.ShortSocialService>();
     builder.Services.AddSingleton<api.Shorts.IVideoFlattener, api.Shorts.Mp4Flattener>();
     builder.Services.AddSingleton<api.Shorts.ShortTranscoder>();
     builder.Services.AddSingleton<api.Shorts.IShortTranscoder>(sp => sp.GetRequiredService<api.Shorts.ShortTranscoder>());

@@ -38,6 +38,8 @@ ReplayUsage {ReplayAction} slug={ReplaySlug} viewer={ReplayViewerId} signedIn={R
 | `short_link_open` | A Short's share link (`/replay/s/<slug>`) is opened | |
 | `short_view` | A Short starts playing | |
 | `short_share` | A signed-in creator shares a Short from the studio | `studio` |
+| `short_comment` | A comment is posted on a Short | |
+| `short_reaction` | A reaction is given to a Short (taking one back is not logged) | the reaction's kind |
 
 What each property is for:
 

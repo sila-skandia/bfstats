@@ -414,6 +414,19 @@ export function createRecordingsApi(api) {
     removeShort: slug => request(`/stats/shorts/${encodeURIComponent(slug)}`, { method: 'DELETE', auth: true }),
     /** A Short watched for a couple of seconds: `{ views }`. */
     viewShort: slug => request(`/stats/shorts/${encodeURIComponent(slug)}/views`, { method: 'POST' }),
+    /** A Short's reactions (features/replay-shorts, "Reactions and comments"):
+     *  `[{ kind, count, mine }]`, the kinds comment-reactions.js draws. */
+    shortReactions: (slug, { signal } = {}) => request(`/stats/shorts/${encodeURIComponent(slug)}/reactions`, { signal }),
+    /** Gives (`give`) or takes back a reaction to a Short; answers its reactions. */
+    reactShort: (slug, kind, give = true) =>
+      request(`/stats/shorts/${encodeURIComponent(slug)}/reactions/${encodeURIComponent(kind)}`, { method: give ? 'PUT' : 'DELETE', auth: true }),
+    /** A page of a Short's comments, newest first: `{ items, totalCount, page, totalPages }`. */
+    shortComments: (slug, { page = 1, pageSize = 20, signal } = {}) =>
+      request(`/stats/shorts/${encodeURIComponent(slug)}/comments?page=${page}&pageSize=${pageSize}`, { signal }),
+    commentShort: (slug, content, authorName) =>
+      request(`/stats/shorts/${encodeURIComponent(slug)}/comments`, { method: 'POST', json: { content, authorName }, auth: true }),
+    removeShortComment: (slug, id) =>
+      request(`/stats/shorts/${encodeURIComponent(slug)}/comments/${id}`, { method: 'DELETE', auth: true }),
 
     /** A recording's file, absolute for this API. */
     fileUrl: path => (path && base && !/^https?:/i.test(path) ? `${base}${path}` : path),

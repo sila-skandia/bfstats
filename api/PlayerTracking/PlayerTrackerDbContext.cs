@@ -86,6 +86,8 @@ public class PlayerTrackerDbContext : DbContext
     public DbSet<ReplayShort> ReplayShorts { get; set; }
     public DbSet<ReplayShortPlayer> ReplayShortPlayers { get; set; }
     public DbSet<ReplayShortView> ReplayShortViews { get; set; }
+    public DbSet<ReplayShortReaction> ReplayShortReactions { get; set; }
+    public DbSet<ReplayShortComment> ReplayShortComments { get; set; }
     public DbSet<RecordingTally> RecordingTallies { get; set; }
 
     // BF1942 profiles stored on the account (features/game-profiles)
@@ -1689,6 +1691,42 @@ public class PlayerTrackerDbContext : DbContext
                 .WithMany(x => x.Players)
                 .HasForeignKey(x => x.ShortId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // A Short's reactions and comments (features/replay-shorts, "Reactions and comments"):
+        // gone with the Short. A reaction is one row per account and kind, keyed from the Short,
+        // which is how the player reads them; a comment is read a page at a time, newest first.
+        modelBuilder.Entity<ReplayShortReaction>(reaction =>
+        {
+            reaction.HasKey(r => new { r.ShortId, r.UserId, r.Kind });
+            reaction.HasIndex(r => r.UserId);
+            reaction.Property(r => r.Kind).HasMaxLength(16);
+            reaction.Property(r => r.CreatedAt).HasConversion(v => FormatInstant(v), v => ParseInstant(v));
+            reaction.HasOne(r => r.Short)
+                .WithMany()
+                .HasForeignKey(r => r.ShortId)
+                .OnDelete(DeleteBehavior.Cascade);
+            reaction.HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ReplayShortComment>(comment =>
+        {
+            comment.HasKey(c => c.Id);
+            comment.HasIndex(c => new { c.ShortId, c.Id });
+            comment.HasIndex(c => c.AuthorUserId);
+            comment.Property(c => c.AuthorName).HasMaxLength(64);
+            comment.Property(c => c.CreatedAt).HasConversion(v => FormatInstant(v), v => ParseInstant(v));
+            comment.HasOne(c => c.Short)
+                .WithMany()
+                .HasForeignKey(c => c.ShortId)
+                .OnDelete(DeleteBehavior.Cascade);
+            comment.HasOne(c => c.Author)
+                .WithMany()
+                .HasForeignKey(c => c.AuthorUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ReplayShortView>(view =>

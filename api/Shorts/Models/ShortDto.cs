@@ -32,7 +32,9 @@ public sealed record ShortDto(
     // The small copy the share link names, null when there is none (features/action-roll).
     string? LinkVideoUrl = null,
     // Its recording's game (features/bfv-through-bfstats): which site's player it opens in.
-    string Game = api.Recordings.RecordingGames.Bf1942)
+    string Game = api.Recordings.RecordingGames.Bf1942,
+    // How many comments it has (features/replay-shorts, "Reactions and comments").
+    int CommentCount = 0)
 {
     /// <summary>The video's and the poster's links carry their sizes as a version (<c>?v=</c>):
     /// they are served for a year, and one replaced (a new poster, a video flattened) is a new
@@ -44,5 +46,6 @@ public sealed record ShortDto(
         s.HdVideoBytes > 0 ? $"/stats/shorts/{s.Slug}.hd.mp4?v={s.HdVideoBytes}" : null,
         ShortKinds.IsLandscape(s.Kind),
         s.LinkVideoBytes > 0 ? $"/stats/shorts/{s.Slug}.link.mp4?v={s.LinkVideoBytes}" : null,
-        s.Game);
+        s.Game,
+        s.CommentCount);
 }

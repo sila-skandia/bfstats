@@ -777,6 +777,8 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     api: async () => { await start(); return state.api; },
     // A roll's card names its level as the feed does.
     levelTitle: (mod, level) => artFor(mod, level).then(art => art.title),
+    // Whom a comment on a Short goes up as, by default.
+    playerName,
   });
 
   // --- the API and who is signed in --------------------------------------------

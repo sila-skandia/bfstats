@@ -36,6 +36,8 @@ public static class ReplayUsage
     public const string ShortLink = "short_link_open";
     public const string ShortView = "short_view";
     public const string ShortShare = "short_share";
+    public const string ShortComment = "short_comment";
+    public const string ShortReaction = "short_reaction";
 
     /// <summary>Logs one action. Never throws and never blocks: a metric must not fail a request.</summary>
     /// <param name="http">The request the action came in on.</param>

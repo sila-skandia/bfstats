@@ -136,6 +136,20 @@ public class AccountService(
                 r.Kind, r.Comment.Recording.Title, r.Comment.AuthorName, r.Comment.Content, r.CreatedAt.ToDateTimeUtc()))
             .ToListAsync(cancellationToken);
 
+        var shortComments = await context.ReplayShortComments.AsNoTracking()
+            .Where(c => c.AuthorUserId == userId)
+            .Select(c => new AccountExportComment(
+                "short", c.Short.Title, c.AuthorName, c.Content,
+                c.CreatedAt.ToDateTimeUtc(), c.CreatedAt.ToDateTimeUtc()))
+            .ToListAsync(cancellationToken);
+
+        // A reaction to a Short is to the clip itself: its title, and no comment.
+        var shortReactions = await context.ReplayShortReactions.AsNoTracking()
+            .Where(r => r.UserId == userId)
+            .OrderBy(r => r.ShortId)
+            .Select(r => new AccountExportReaction(r.Kind, r.Short.Title, "", "", r.CreatedAt.ToDateTimeUtc()))
+            .ToListAsync(cancellationToken);
+
         var recordings = await context.Recordings.AsNoTracking()
             .Where(r => r.UploaderUserId == userId)
             .Select(r => new AccountExportRecording(r.Slug, r.Title, r.UploaderName, r.CreatedAt.ToDateTimeUtc()))
@@ -169,12 +183,12 @@ public class AccountService(
             FavouriteServers: favourites,
             Buddies: buddies,
             Sessions: sessions,
-            Comments: [.. playerComments, .. serverComments, .. tournamentComments, .. matchComments, .. recordingComments],
+            Comments: [.. playerComments, .. serverComments, .. tournamentComments, .. matchComments, .. recordingComments, .. shortComments],
             Tournaments: tournaments,
             TournamentTeamMemberships: memberships,
             SharedRecordings: recordings,
             GameProfiles: gameProfiles,
-            CommentReactions: commentReactions);
+            CommentReactions: [.. commentReactions, .. shortReactions]);
     }
 
     public async Task<AccountDeletionSummary?> DeleteAsync(int userId, CancellationToken cancellationToken = default)
@@ -253,6 +267,19 @@ public class AccountService(
         var reactionsRemoved = await context.RecordingCommentReactions.Where(r => r.UserId == userId)
             .ExecuteDeleteAsync(cancellationToken);
 
+        // Their comments and reactions on Shorts (features/replay-shorts, "Reactions and
+        // comments"), each comment taking its Short's count down.
+        var shortComments = await context.ReplayShortComments.Where(c => c.AuthorUserId == userId).ToListAsync(cancellationToken);
+        foreach (var onShort in shortComments.GroupBy(c => c.ShortId))
+        {
+            var count = onShort.Count();
+            await context.ReplayShorts.Where(s => s.Id == onShort.Key)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.CommentCount, s => Math.Max(0, s.CommentCount - count)), cancellationToken);
+        }
+        context.ReplayShortComments.RemoveRange(shortComments);
+        reactionsRemoved += await context.ReplayShortReactions.Where(r => r.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
+
         // Tournament rosters are public competition records. The roster line
         // keeps the in-game name that played; only the account link is severed.
         var memberships = await context.TournamentTeamPlayers.Where(ttp => ttp.UserId == userId).ToListAsync(cancellationToken);
@@ -317,7 +344,7 @@ public class AccountService(
             BuddiesRemoved: buddies.Count,
             SessionsRevoked: sessions.Count,
             CommentsRemoved: playerComments.Count + serverComments.Count + tournamentComments.Count + matchComments.Count
-                + recordingComments.Count,
+                + recordingComments.Count + shortComments.Count,
             TeamRegistrationsUnlinked: memberships.Count + ledTeams.Count,
             TournamentsAnonymised: tournaments.Count,
             TournamentPostsAnonymised: posts.Count,

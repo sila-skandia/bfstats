@@ -316,6 +316,33 @@ results.shorts = {
   })(),
 };
 
+// Reactions and comments on a Short (play/short-social.js): the Comments
+// button's word, whom a comment goes up as, and what the client asks for.
+const social = await imp('play/short-social.js');
+results.shortSocial = {
+  labels: [0, 1, 12, null, '3', 2.7].map(social.commentsLabel),
+  names: [
+    social.postingName(['skandia', 'Rut'], { preferred: 'rut' }),
+    social.postingName(['skandia', 'Rut'], { preferred: 'gone', playing: 'RUT' }),
+    social.postingName(['skandia', 'Rut'], {}),
+    social.postingName([], { preferred: 'skandia' }),
+    social.postingName(null),
+  ],
+  asked: await (async () => {
+    const before = asked.length;
+    await client.shortReactions('shortslug1');
+    await client.shortComments('shortslug1');
+    await client.shortComments('shortslug1', { page: 3, pageSize: 10 });
+    return asked.splice(before);
+  })(),
+  // A signed-out visitor's write is refused in the page, before any request.
+  refused: await Promise.all([
+    client.reactShort('shortslug1', 'fire').then(() => 'sent', e => e.status),
+    client.commentShort('shortslug1', 'gg', 'skandia').then(() => 'sent', e => e.status),
+    client.removeShortComment('shortslug1', 4).then(() => 'sent', e => e.status),
+  ]),
+};
+
 // Sharing a studio clip as a Short (replay-share.js): 9:16, MP4, a shared round.
 const share = await imp('replay-share.js');
 results.share = [

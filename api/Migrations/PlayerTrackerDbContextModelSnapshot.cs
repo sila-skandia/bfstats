@@ -2770,6 +2770,9 @@ namespace api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("CommentCount")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("CreatedAt")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2887,6 +2890,40 @@ namespace api.Migrations
                     b.ToTable("ReplayShorts");
                 });
 
+            modelBuilder.Entity("api.Shorts.Models.ReplayShortComment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AuthorUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ShortId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorUserId");
+
+                    b.HasIndex("ShortId", "Id");
+
+                    b.ToTable("ReplayShortComments");
+                });
+
             modelBuilder.Entity("api.Shorts.Models.ReplayShortPlayer", b =>
                 {
                     b.Property<long>("Id")
@@ -2912,6 +2949,29 @@ namespace api.Migrations
                     b.HasIndex("Name", "ShortId");
 
                     b.ToTable("ReplayShortPlayers");
+                });
+
+            modelBuilder.Entity("api.Shorts.Models.ReplayShortReaction", b =>
+                {
+                    b.Property<int>("ShortId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ShortId", "UserId", "Kind");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ReplayShortReactions");
                 });
 
             modelBuilder.Entity("api.Shorts.Models.ReplayShortView", b =>
@@ -3544,6 +3604,25 @@ namespace api.Migrations
                     b.Navigation("Recording");
                 });
 
+            modelBuilder.Entity("api.Shorts.Models.ReplayShortComment", b =>
+                {
+                    b.HasOne("api.PlayerTracking.User", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("api.Shorts.Models.ReplayShort", "Short")
+                        .WithMany()
+                        .HasForeignKey("ShortId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Author");
+
+                    b.Navigation("Short");
+                });
+
             modelBuilder.Entity("api.Shorts.Models.ReplayShortPlayer", b =>
                 {
                     b.HasOne("api.Shorts.Models.ReplayShort", "Short")
@@ -3553,6 +3632,25 @@ namespace api.Migrations
                         .IsRequired();
 
                     b.Navigation("Short");
+                });
+
+            modelBuilder.Entity("api.Shorts.Models.ReplayShortReaction", b =>
+                {
+                    b.HasOne("api.Shorts.Models.ReplayShort", "Short")
+                        .WithMany()
+                        .HasForeignKey("ShortId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("api.PlayerTracking.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Short");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("api.Shorts.Models.ReplayShortView", b =>

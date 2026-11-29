@@ -57,6 +57,10 @@ public class ReplayShort
 
     public int Views { get; set; }
 
+    /// <summary>Its comments, kept as recordings keep theirs, so a page of Shorts need not count
+    /// them (features/replay-shorts, "Reactions and comments").</summary>
+    public int CommentCount { get; set; }
+
     /// <summary>When retention took it down for want of views (<c>POST /stats/shorts/prune</c>),
     /// null while it is live. A pruned row is a tombstone: its files are gone and its sizes 0,
     /// every read leaves it out, but <c>/stats/shorts/keys</c> still names its key, so the

@@ -187,7 +187,9 @@ public sealed class ShortService(
         // studio, theirs to take down, not the render job's to tidy away.
         var stale = await db.ReplayShorts
             .Where(s => s.PrunedAt == null && s.CreatedAtMs <= cutoff && s.Views <= limits.RetentionMaxViews
-                && s.CreatorUserId == null && (game == null || s.Game == game))
+                && s.CreatorUserId == null && (game == null || s.Game == game)
+                // One somebody commented on or reacted to was watched, whatever its count says.
+                && s.CommentCount == 0 && !db.ReplayShortReactions.Any(r => r.ShortId == s.Id))
             .OrderBy(s => s.CreatedAtMs)
             .ToListAsync(ct);
         var taken = new List<PrunedShortDto>(stale.Count);

@@ -16,6 +16,7 @@ import { ago, clock, count, shortShareHref, watchHref } from '../recordings-api.
 import { VIEWER_ROOT } from '../viewer-root.js';
 import { decodePlayerName } from '../vehicle-players.js';
 import { createShortLoader, endBootShortLoader } from './short-loader.js';
+import { createShortSocial } from './short-social.js';
 
 const PAGE_SIZE = 24;
 const DAYS = 7;
@@ -572,7 +573,7 @@ function rememberPlayer(name) {
  * @param {(mod: string, level: string) => Promise<string>} [options.levelTitle]
  *        a level's title as the feed says it, for a roll's card
  */
-export function createShorts({ api: apiOf, root = '../', levelTitle = null }) {
+export function createShorts({ api: apiOf, root = '../', levelTitle = null, playerName = () => '' }) {
   if (!document.getElementById('rs-shorts-style')) {
     const style = el('style');
     style.id = 'rs-shorts-style';
@@ -968,6 +969,8 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null }) {
     counter.setAttribute('aria-hidden', 'true');
     overlay.append(track, top, nav, counter);
     document.body.append(overlay);
+    // Reactions and comments (features/replay-shorts, "Reactions and comments").
+    const social = createShortSocial({ api: () => state.api, overlay, toast: text => toast(text), playing: playerName });
 
     let list = [];          // the Shorts the player moves through
     let slides = [];
@@ -1238,7 +1241,8 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null }) {
       const labels = el('div', 'rs-labels');
       labels.append(badge(short.kind));
       if (UNREAL_SHORTS.has(short.slug)) labels.append(unrealBadge());
-      info.append(labels, el('h2', '', short.title), ...(by ? [by] : []), ...(where ? [where] : []), kill, sub, watch);
+      info.append(labels, el('h2', '', short.title), ...(by ? [by] : []), ...(where ? [where] : []), kill, sub,
+        social.bar(short), watch);
       screen.append(paused, info);
       node.append(screen);
       // A click on the picture pauses and plays; the info's links are their own.
@@ -1345,6 +1349,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null }) {
       if (!isPlaying(s.video)) showWait(s, 250);
       linkWatch(s);
       syncTakeDown(s);
+      social.follow(s.short);
       renderQuality(s);
       wake();
       // The next one loads while this one plays; the one before stays ready.
@@ -1365,6 +1370,8 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null }) {
     let wheelFrom = 0;
     overlay.addEventListener('wheel', e => {
       if (overlay.hidden) return;
+      // The comments scroll as a list does.
+      if (e.target.closest?.('.rs-sheet')) return;
       e.preventDefault();
       const now = performance.now();
       const quiet = now - wheelLast > 180;
@@ -1401,8 +1408,9 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null }) {
       if (overlay.hidden || e.target.closest?.('.rs-remaster-dialog')) return;
       wake();
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '');
-      if (e.key === 'Escape') shut();
-      else if (typing) return;
+      // Escape shuts the comments first, then the player.
+      if (e.key === 'Escape') { if (!social.close()) shut(); }
+      else if (typing || e.target.closest?.('.rs-sheet')) return;
       else if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'j') go(active + 1);
       else if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'k') go(active - 1);
       else if (e.key === 'm') setSound(!sound);
@@ -1458,6 +1466,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null }) {
       }
       counted = new Set();
       slides.forEach(disarm);
+      social.reset();
       slides = list.map(slide);
       track.replaceChildren(...slides.map(s => s.node));
       active = -1;
@@ -1493,6 +1502,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null }) {
       overlay.hidden = true;
       announce(false);
       hideWait();
+      social.reset();
       slides.forEach(disarm);
       slides = [];
       renderQuality(null);
