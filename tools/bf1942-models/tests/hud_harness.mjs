@@ -718,6 +718,21 @@ results.soldierArt = {
   noPack: footPage({ soldiers: null })['Soldier/SoldierIcon'],
   unknownSoldier: footPage({ soldiers: { ussoldier: MARINE.usmarinesoldier } })['Soldier/SoldierIcon'],
 };
+// The lookup the replay's HUD is handed (map.html `replayHudArt`, T-0014.2):
+// the same template art for any side and stance, the nation set without it.
+{
+  const s = soldierPage();
+  Object.assign(s.page, {
+    currentDir: 'eagles_nest', deployTeamId: 2, loadouts: { kits: {} },
+    kitLoadout: team => ({ kit: null, primary: null, soldier: team === 1 ? 'GermanEliteSoldier' : 'USSoldier' }),
+    teamNation: team => (team === 1 ? 'ger' : 'us'),
+    hudPack: { soldiers: { germanelitesoldier: {
+      standing: 'Soldier/icon_EliteGer_soldier_standing.dds', crouch: 'Soldier/icon_EliteGer_soldier_crouching.dds',
+      prone: 'Soldier/icon_EliteGer_soldier_lying.dds', nation: 'ger' } } },
+  });
+  results.soldierArt.replayElite = s.hud.stanceIcon(1, 'prone');
+  results.soldierArt.replayOther = s.hud.stanceIcon(2, 'crouch');
+}
 const pick = v => ({
   scopeIcon: v['CrossHair/ScopeIcon'], sightIcon: v['CrossHair/SightIcon'],
   sniperSight: v['CrossHair/SniperSight'], scopeIndex: v['CrossHair/ScopeIndex'],

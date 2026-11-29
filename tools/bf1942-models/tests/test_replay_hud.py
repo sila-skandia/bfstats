@@ -139,6 +139,8 @@ class ReplayFirstPersonTests(unittest.TestCase):
         feed = self.results["feed"]
         foot = feed["foot"]
         self.assertEqual(foot["icon"], "Soldier/Icon_us_soldier_crouching.tga")
+        # The page's template lookup is asked, with his team and stance.
+        self.assertEqual(feed["templateIcon"], "Soldier/icon_EliteGer_soldier_2_crouch.dds")
         self.assertTrue(foot["shown"])
         self.assertEqual(foot["hp"], [18, 30], "his recorded hit points")
         self.assertEqual(foot["bar"], "healthbar_empty_US_Assault")

@@ -4965,6 +4965,7 @@ function rewarmAfterRestore() {
 /** The sprite lookups a replay's first-person HUD shares with the page's:
  *  his side's stance icon, his kit's health bar, a seat's ammo bar. */
 const replayHudArt = {
+  stanceIcon: (team, stance) => soldierHud.stanceIcon(team, stance),
   stanceNation: team => soldierHud.stanceNation(team),
   kitHealthArt: (team, kit) => (kit ? soldierHud.kitHealthArt(team, null, kit) : null),
   ammoBarCode: name => vehicleHud.ammoBarCode(name),
