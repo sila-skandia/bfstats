@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { heldNation, soldierArt, teamNation as teamNationRule, ticketFlagKey } from './nation.js';
 import {
-  BfMap, mapRect, pinPlayerMarker, coverRect, surfaceArtMatrix, surfacePoint, zoomTarget,
+  BfMap, mapRect, pinPlayerMarker, coverRect, surfaceArtMatrix, surfacePoint,
 } from './bfmap.js';
 import { createCanvasFit } from './map-canvas-fit.js';
 import { artContentRect, artToSurface, fullMapWindow, surfaceToArt, WHOLE_ART } from './map-art-frame.js';
@@ -901,18 +901,8 @@ export function createMapSurfaces(page) {
     // alpha (0x008d6290), eased with the same fraction.
     minimapBox.style.opacity = z ? (1 - 0.2 * z).toFixed(3) : '';
     mapSurfaces.minimapDisk = small;
-    // The disk opens one zoom level in (0.287 of the map across its 96 px
-    // rather than the closed level's 0.659): at a quarter of the retail
-    // widget's width that level's window is a cluster of flags round an
-    // arrow, and the phone has no N. Once, on the first small layout, and
-    // only if nobody has stepped the zoom; N still steps it from there.
-    if (small && !mapSurfaces.diskZoomSet) {
-      mapSurfaces.diskZoomSet = true;
-      if (bfmap.zoomLevel === 0) {
-        bfmap.zoomLevel = 1;
-        bfmap.zoomEased = zoomTarget(1);
-      }
-    }
+    // The disk shows the default middle level (0.287 of the map across its
+    // 96 px) like the desktop widget; the phone has no N to step it.
     mapSurfaces.minimapSyncKey = key;
   }
 

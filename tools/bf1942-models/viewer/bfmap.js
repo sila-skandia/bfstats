@@ -124,6 +124,10 @@ export const ZOOM_EASE_RATE = 6;
 /** The three zoom levels; `N` wraps 0 -> 1 -> 2 -> 0. */
 export const ZOOM_LEVELS = 3;
 
+/** The level a new game starts at: 1, the middle (`BfMenu+0xf4`, seeded at
+ *  0x0045e9ea). */
+export const DEFAULT_ZOOM_LEVEL = 1;
+
 /** `BfMap__animate` stops easing `+0x44` and stores `+0x48` outright once the
  *  two are this close (the float at 0x008c409c). */
 export const ZOOM_SNAP = 0.01;
@@ -318,11 +322,19 @@ export function coverRect(u0, v0, span, size, rot) {
  */
 export class BfMap {
   constructor(options = {}) {
-    this.zoomLevel = 0;
-    // Start settled at level 0 rather than at the constructor's 0 and easing
-    // up (a viewer choice): a zoom drift on every page load would read as a
-    // glitch, and the game's own first frames are behind a loading screen.
-    this.zoomEased = zoomTarget(0);
+    // The middle of the three levels (0.287 of the map across), retail's
+    // default: the counter is `BfMenu+0xf4`, which the menu's setup
+    // FUN_0045e900 seeds with 1 (`movl $0x1, 0xf4(%esi)` at 0x0045e9ea; the
+    // Mac build's `BfMenu::BfMenu` writes the same 1 into the `+0xe4` that
+    // `toggleMapZoomLevel` steps), and the HUD frame hands it to the level
+    // setter every frame (0x006ada1a -> 0x00467830). `BfMap`'s own ctor seeds
+    // level 1's clamp bounds to match. Until 2026-11-29 this was 0, the most
+    // zoomed-out level (T-0014.1).
+    this.zoomLevel = DEFAULT_ZOOM_LEVEL;
+    // Start settled rather than at `BfMap`'s zeroed +0x44 and easing up (a
+    // viewer choice): a zoom drift on every page load would read as a glitch,
+    // and the game's own first frames are behind a loading screen.
+    this.zoomEased = zoomTarget(DEFAULT_ZOOM_LEVEL);
     // The shipped default is static (north-up): every stock profile sets
     // `game.setStaticMinimap 1`.
     this.isStatic = options.isStatic !== false;
