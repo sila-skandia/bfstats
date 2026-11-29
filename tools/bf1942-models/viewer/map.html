@@ -3344,6 +3344,8 @@ const captureRings = createCaptureRings(bag(
     get LOCAL_PLAYER() { return LOCAL_PLAYER; },
     get teamTint() { return mapSurfaces.MINIMAP_TEAM_TINT; },
     replayCapture: () => replayController?.captureInput?.() ?? null,
+    // Rings only in ObjectiveMode (capture-rings.js `ringsApply`, T-0015.3).
+    gameplayMode: () => level.extras?.gameplayMode ?? '',
   },
 ));
 hudFeed.gameHud?.overlays?.push(captureRings.hudOverlay);
@@ -4426,6 +4428,7 @@ replayController = createReplayController({
   // page's own addition): the battle map rings a point the server's timers
   // say is moving (replay-capture.js).
   captureRingArt: (sprite, team) => captureRings.ringImage(sprite, team),
+  captureRingsShown: () => captureRings.shown(),
   setTickets: (team1, team2) => {
     if (level.extras) level.extras.tickets = { ...level.extras.tickets, team1, team2 };
   },

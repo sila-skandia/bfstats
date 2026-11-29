@@ -60,7 +60,8 @@ const out = {
 // replay gives.
 const flags = [];
 let input = null;
-const rings = createCaptureRings({ flags, replayCapture: () => input });
+let mode = 'ObjectiveMode';
+const rings = createCaptureRings({ flags, replayCapture: () => input, gameplayMode: () => mode });
 input = { t: 31.5, playersAt: () => [], timerNames: ['ALLIES_village'],
           progressOf: name => (name === 'ALLIES_village' ? at(31.5) : null) };
 rings.tick();
@@ -68,5 +69,19 @@ out.pageTimers = { source: rings.source(), ring: rings.ringFor('ALLIES_village')
 input = { t: 31.5, playersAt: () => [] };
 rings.tick();
 out.pageEstimate = { source: rings.source(), ring: rings.ringFor('ALLIES_village') };
+
+
+// The same timers in Conquest (and the other modes): no ring, no repaint key,
+// on the minimap, the HUD or the battle map (T-0015.3); back in ObjectiveMode
+// they are unchanged.
+input = { t: 31.5, playersAt: () => [], timerNames: ['ALLIES_village'],
+          progressOf: name => (name === 'ALLIES_village' ? at(31.5) : null) };
+const modes = {};
+for (const m of ['ObjectiveMode', 'Conquest', 'CoOp', 'Ctf', '']) {
+  mode = m;
+  rings.tick();
+  modes[m || 'unset'] = { shown: rings.shown(), ring: rings.ringFor('ALLIES_village'), key: rings.key() };
+}
+out.modes = modes;
 
 console.log(JSON.stringify(out));

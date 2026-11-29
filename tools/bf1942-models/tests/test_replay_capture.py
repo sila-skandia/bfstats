@@ -79,6 +79,20 @@ class ReplayCaptureTests(unittest.TestCase):
         self.assertEqual(e["source"], "replay")
         self.assertIsNone(e["ring"])
 
+    def test_only_objective_mode_draws_the_objective_rings(self) -> None:
+        # T-0015.3: a Conquest flag shows its state only (owner, neutral,
+        # taker's), no Objective000..100 ring on the minimap, HUD or battle
+        # map; ObjectiveMode is unchanged.
+        m = self.r["modes"]
+        on = m["ObjectiveMode"]
+        self.assertTrue(on["shown"])
+        self.assertEqual(on["ring"]["sprite"], "objective000")
+        self.assertEqual(on["key"], "ALLIES_village:1:objective000;")
+        for mode in ("Conquest", "CoOp", "Ctf", "unset"):
+            self.assertFalse(m[mode]["shown"], mode)
+            self.assertIsNone(m[mode]["ring"], mode)
+            self.assertEqual(m[mode]["key"], "", mode)
+
 
 if __name__ == "__main__":
     unittest.main()

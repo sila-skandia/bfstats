@@ -43,7 +43,7 @@ const client = {
 let frameT = null;
 const rings = createCaptureRings({
   flags, roomJoined: true, roomClient: client, LOCAL_PLAYER: 0, now: () => frameT * 1000,
-  replayCapture: () => null, capturePosition: () => null, sprite: () => null,
+  replayCapture: () => null, gameplayMode: () => 'ObjectiveMode', capturePosition: () => null, sprite: () => null,
 });
 
 const words = [];

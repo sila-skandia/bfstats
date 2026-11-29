@@ -163,3 +163,16 @@ stepping `objective012 -> 025 -> 050 -> 062` over 6 s (a 10 s take).
   clock on its client. There the estimate does not run and no ring shows.
 - The page does not ring ObjectiveMode's objectives, which retail does
   (OBJ-7). It would take `objectives.js` completion and the same frames.
+
+## Objective mode only (T-0015.3, 2026-11-29)
+
+The ring art is ObjectiveMode's: in Secret Weapons' and Battle of Britain's
+Objective levels the same frames mark what to destroy, and drawn on a Conquest
+flag they read as one. The owner's call: a Conquest flag shows its state only
+(owner, neutral, taker's). `capture-rings.js` `ringsApply(level.extras.
+gameplayMode)` gates `ringFor` (so the minimap, the HUD overlay and the repaint
+key) and `replay-battlemap.js` `drawCaptureRing` (via `ctx.captureRingsShown`),
+live and replayed. Every other mode draws no ring. Pinned by
+`test_replay_capture.py` `test_only_objective_mode_draws_the_objective_rings`.
+The server timers are still read in a replay (`replay.js` `captureInput`), for a
+later replay-only countdown over the flag.

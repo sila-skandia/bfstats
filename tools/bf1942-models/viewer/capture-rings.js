@@ -52,6 +52,15 @@ export const RING_SPRITES = ['000', '012', '025', '037', '050', '062', '075', '0
  *  up and left of it. The page's surfaces draw it this much down and right. */
 export const RING_ART_BIAS = 0.5 / 32;
 
+/** Whether a level's gameplay layer (`extras.gameplayMode`) is ObjectiveMode,
+ *  the only mode whose map draws the `Objective000..100` frames (OBJ-7). A
+ *  Conquest flag (and Co-op, CTF, TDM) shows only its state, owner -> neutral
+ *  -> taker's (owner's call, T-0015.3): the ring art marks the things to
+ *  destroy in ObjectiveMode, and drawn on a flag it read as one. */
+export function ringsApply(mode) {
+  return /objective/i.test(String(mode ?? ''));
+}
+
 /** The frame for a fraction in [0, 1], rounded the way the client picks an
  *  objective's: `trunc(x * 8 + 0.5)`. */
 export function ringSprite(fraction) {
@@ -325,9 +334,13 @@ export function createCaptureRings(page) {
     return pointFlags().find(f => f.controlPointName === name) ?? null;
   }
 
+  /** Rings are drawn only in ObjectiveMode, live or replayed. */
+  const shown = () => ringsApply(page.gameplayMode?.());
+
   /** The ring a control point (by its scene name) shows, or null:
    *  `{ sprite, team, fraction, kind }`. */
   function ringFor(name) {
+    if (!shown()) return null;
     let p = null;
     if (source === 'solo') {
       const flag = flagByName(name);
@@ -422,6 +435,7 @@ export function createCaptureRings(page) {
   return {
     tick,
     ringFor,
+    shown,
     ringImage,
     hudRing,
     hudOverlay,

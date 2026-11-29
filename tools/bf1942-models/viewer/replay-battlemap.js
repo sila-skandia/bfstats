@@ -846,9 +846,10 @@ export class ReplayBattleMap {
    *  timers (`cpt`, replay-capture.js), the frame the minimap would draw
    *  (`Objective000..100`, capture-rings.js `ringSprite`) in the side's map
    *  colour; a page without the HUD pack's frames draws the same nine steps
-   *  as an arc. A client's file has no timers, and gets no ring here. */
+   *  as an arc. A client's file has no timers, and gets no ring here; nor does any
+   *  level that is not ObjectiveMode (capture-rings.js `ringsApply`). */
   drawCaptureRing(g, rec, p, t, x, y) {
-    if (!rec.cpTimers) return;
+    if (!rec.cpTimers || !this.ctx.captureRingsShown?.()) return;
     const point = rec.controlPoints.get(p.id);
     const ring = point ? captureProgressAt(point, t) : null;
     if (!ring) return;
