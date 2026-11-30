@@ -9,16 +9,18 @@
 // 0x08237a90 (BFSoldierNetworkable::predict 0x08222e50 is the same scheme),
 // in its default mode (NetworkManager::globalPredictionMode 1, set at
 // NetworkManager::NetworkManager 0x0842b570):
-//   * every object is drawn at now - interpolationTime, 100 ms
-//     (NetworkManager+0x44 = 0x64, console `interpolationTime`), between the
-//     two received samples that embrace that time (findEmbracingIndices);
+//   * every object is drawn at now - interpolationTime (NetworkManager+0x44,
+//     console `interpolationTime`), between the two received samples that
+//     embrace that time (findEmbracingIndices). The constructor's 100 ms is
+//     what a local host keeps; a joined client's is `createAutoPing`'s;
 //   * a pair further apart than 500 ms is not interpolated;
 //   * past the newest sample it extrapolates along the velocity of the last
 //     two (their displacement over their own gap), by that velocity times the
-//     elapsed time, for at most extrapolationTime, 1200 ms
-//     (NetworkManager+0x48 = 0x4b0, console `extrapolationTime` -- the CAP,
-//     and the divisor's fallback for a zero gap, never a divisor of the
-//     velocity), and then holds the newest.
+//     elapsed time, for at most extrapolationTime (NetworkManager+0x48,
+//     console `extrapolationTime` -- the CAP, and the divisor's fallback for
+//     a zero gap, never a divisor of the velocity), and then holds the
+//     newest. 1200 ms from the constructor; a joined client's is set with
+//     interpolationTime, to the same value.
 // The ring is 16 samples, the engine's own (+0x54's 0x90-byte records): a
 // 100 ms delay needs only a few, but a stalled tab's backlog arrives as one
 // burst, and a 4-deep ring dropped the very samples the lookback then asked
@@ -30,6 +32,62 @@ export const SERVER_TICK_HZ = 30;
 export const RENDER_LOOKBACK_S = 0.100;
 export const TRACK_MAX_GAP = 0.500;
 export const EXTRAPOLATION_S = 1.200;
+
+// A joined client's interpolationTime and extrapolationTime (ledger P-12).
+// `GameClient::setConnectionType` (BF1942.exe 0x00490270) copies the
+// connection row's 200 and 200 ms (0x00957e68, filled at 0x0084b110), and
+// `ClientConnection::handlePacketStatusNotification` (0x00499f90) then
+// replaces both, while `game.useAutoPingAdjust` (0x00957f3c) is on, its
+// default: after every 8 batches of 32 delivered packets (0x0049a2df) each
+// becomes
+//
+//   trunc(1000 x seconds per packet received)                 0x0049a310
+//   + trunc(1000 x mean(unacknowledged actions) / simFps)     0x0049a33a
+//
+// the actions counted once a batch (0x0049a2b0). The client's clock (P-6)
+// already runs the unacknowledged actions ahead of the newest block, so the
+// second term takes that back and a remote is drawn about one packet gap
+// behind the newest block at any ping. That is the place the server rewinds
+// a soldier to for the shot (`BFSoldier::getLatencyPosition`, min(ping,
+// 0.2 s) + 0.1 s).
+//
+// A page has no packet acknowledgements of its own: it takes retail's 256
+// delivered packets as 256 words of its 30 a second and counts a block as a
+// packet. Retail measures its first window from a zero clock, which inflates
+// that one result; this starts it at the first block. A result over
+// AUTO_PING_MAX_S (a window across a stalled load) is cut to it, ours.
+export const CONNECTION_INTERPOLATION_S = 0.200;
+export const AUTO_PING_BATCH_S = 32 / SERVER_TICK_HZ;
+export const AUTO_PING_BATCHES = 8;
+export const AUTO_PING_MAX_S = 1.0;
+export function createAutoPing() {
+  let seconds = CONNECTION_INTERPOLATION_S;
+  let from = null, batchAt = null, blocks = 0, batches = 0, actions = 0, lastTick = null;
+  return {
+    get seconds() { return seconds; },
+    /** A ghost block of server tick `tick` arrived at `now` seconds. */
+    block(tick, now) {
+      if (!Number.isFinite(now) || tick === lastTick) return;
+      lastTick = tick;
+      if (from == null) { from = now; batchAt = now; return; }
+      blocks += 1;
+    },
+    /** An ack at `now` seconds left `pending` words unacknowledged. */
+    ack(pending, now) {
+      if (batchAt == null || !Number.isFinite(now) || now - batchAt < AUTO_PING_BATCH_S) return;
+      batchAt = Math.max(batchAt + AUTO_PING_BATCH_S, now - AUTO_PING_BATCH_S);
+      actions += Math.max(0, pending);
+      batches += 1;
+      if (batches < AUTO_PING_BATCHES) return;
+      if (blocks > 0) {
+        const gap = Math.trunc((now - from) / blocks * 1000);
+        const lead = Math.trunc(actions / batches / SERVER_TICK_HZ * 1000);
+        seconds = Math.min(AUTO_PING_MAX_S, (gap + lead) / 1000);
+      }
+      from = now; blocks = 0; batches = 0; actions = 0;
+    },
+  };
+}
 
 // The clock the retail client draws remotes by. GameClient::predictAll
 // (BF1942.exe 0x00491f00) calls every networkable's predict with
@@ -44,7 +102,7 @@ export const EXTRAPOLATION_S = 1.200;
 // plus the actions in flight. The samples it draws from are stamped with
 // their block's tick (GhostManager::readData 1000 x +0x84 on the server
 // build, +0x78 on the client), so remotes are drawn interpolationTime behind
-// the tick a shot fired now is run at, whatever the ping.
+// the tick a shot fired now is run at.
 //
 // clientClockLead is that clock less the page's mapped server time, seconds,
 // at an ack: `tick` the block that ran word `acked`, `sent` the newest word

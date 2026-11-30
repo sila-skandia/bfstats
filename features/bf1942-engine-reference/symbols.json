@@ -1348,21 +1348,21 @@
   },
   {
    "address": "0x00489cb0",
-   "name": "GameClient__getGhostFactor",
+   "name": "GameServer__calculateObjectPriority",
    "kind": "function",
    "subsystem": "game",
    "confidence": "verified",
    "source": "verdict-2026-09-20-netcode",
-   "note": "Name descriptive, not recovered. Per-entity distance/velocity factor (flying) on the ghost-apply path 0x0048a130 -> 0x00489ed0 -> here -> 0x00498ce0 (read live, P-2). See subsystems/netcode.md"
+   "note": "(2026-11-30) The local host's GameServer code, not the client's ghost apply (P-2 as corrected): constants 1/1600 and 0.3 match BF1942_w32ded.exe 0x00455e30, reached from 0x00456050. Was GameClient__getGhostFactor. Name descriptive, not recovered. Per-entity distance/velocity factor (flying) on the ghost-apply path 0x0048a130 -> 0x00489ed0 -> here -> 0x00498ce0 (read live, P-2). See subsystems/netcode.md"
   },
   {
    "address": "0x00489ed0",
-   "name": "GameClient__applyGhostState",
+   "name": "GameServer__getRelevantObjects",
    "kind": "function",
    "subsystem": "game",
    "confidence": "verified",
    "source": "verdict-2026-09-20-netcode",
-   "note": "Name descriptive, not recovered. The ghost state-applier called from GameClient__updateGhostManager 0x0048a130 (read live, P-2). See subsystems/netcode.md"
+   "note": "(2026-11-30) The local host's GameServer code, not the client's ghost apply (P-2 as corrected): constants 1/1600 and 0.3 match BF1942_w32ded.exe 0x00455e30, reached from 0x00456050. Was GameClient__applyGhostState. Name descriptive, not recovered. The ghost state-applier called from GameClient__updateGhostManager 0x0048a130 (read live, P-2). See subsystems/netcode.md"
   },
   {
    "address": "0x0048a130",
@@ -1384,12 +1384,12 @@
   },
   {
    "address": "0x0048c520",
-   "name": "GameClient__processGameStateAndSendPackets",
+   "name": "GameServer__processGameStateAndSendPackets",
    "kind": "function",
    "subsystem": "game",
    "confidence": "verified",
    "source": "verdict-2026-09-20-netcode",
-   "note": "Name descriptive, not recovered. Client twin of server 0x08139420 (R-1/P-2): two-timer structure, ghost interval conn+0x18 = 0x3dcccccd written at 0x48c5c5 (0.1f at 0x8c53cc), rate fild [esi+0xc], [esi+0x14] period vs 0.0 at 0x8c41ac. See subsystems/netcode.md"
+   "note": "(2026-11-30) The local host's GameServer code, not the client's ghost apply (P-2 as corrected): constants 1/1600 and 0.3 match BF1942_w32ded.exe 0x00455e30, reached from 0x00456050. Was GameClient__processGameStateAndSendPackets. Name descriptive, not recovered. Client twin of server 0x08139420 (R-1/P-2): two-timer structure, ghost interval conn+0x18 = 0x3dcccccd written at 0x48c5c5 (0.1f at 0x8c53cc), rate fild [esi+0xc], [esi+0x14] period vs 0.0 at 0x8c41ac. See subsystems/netcode.md"
   },
   {
    "address": "0x0048fca0",
@@ -1417,6 +1417,15 @@
    "confidence": "working",
    "source": "bf42plus",
    "note": "bf42plus section: Patched Locations (for reference)"
+  },
+  {
+   "address": "0x00490270",
+   "name": "GameClient__setConnectionType",
+   "kind": "function",
+   "subsystem": "netcode",
+   "confidence": "verified",
+   "source": "auto-ping-2026-11-30",
+   "note": "Ledger P-12, NET-26"
   },
   {
    "address": "0x004904f0",
@@ -1714,6 +1723,15 @@
    "confidence": "working",
    "source": "bf42plus",
    "note": "bf42plus section: Game Functions (decompiled processEvent cases)"
+  },
+  {
+   "address": "0x00499f90",
+   "name": "ClientConnection__handlePacketStatusNotification",
+   "kind": "function",
+   "subsystem": "netcode",
+   "confidence": "verified",
+   "source": "auto-ping-2026-11-30",
+   "note": "Ledger P-12: auto ping adjust and the server ping store"
   },
   {
    "address": "0x0049ce70",
@@ -8500,6 +8518,24 @@
    "confidence": "working",
    "source": "bf42plus",
    "note": "bf42plus section: Global Data Pointers"
+  },
+  {
+   "address": "0x00957e68",
+   "name": "g_connectionTypes",
+   "kind": "data",
+   "subsystem": "netcode",
+   "confidence": "verified",
+   "source": "auto-ping-2026-11-30",
+   "note": "Ledger NET-26: 6 rows of 24 bytes, filled at 0x0084b110"
+  },
+  {
+   "address": "0x00957f3c",
+   "name": "m_useAutoPingAdjust",
+   "kind": "data",
+   "subsystem": "netcode",
+   "confidence": "verified",
+   "source": "auto-ping-2026-11-30",
+   "note": "Ledger P-12: game.useAutoPingAdjust, 1 in .data"
   },
   {
    "address": "0x009581b4",

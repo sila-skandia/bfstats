@@ -218,6 +218,16 @@ and the live BFSoldier fields they come from.
 LAN client draws every object it does not control 0.12 s behind the server,
 and its own predicted control object on time.
 
+**How long `interpolationTime` is (P-12, read 2026-11-30).** Not 100 ms on a
+joined client. The connection type sets it and `extrapolationTime` to 200 ms,
+and after every 256 delivered packets the client sets both to the mean gap
+between packets plus its mean count of unacknowledged actions, 33 ms each. The
+clock below runs those actions ahead of the newest block, so the two cancel: a
+remote is drawn about one packet gap behind the newest block whatever the
+ping. The server rewinds a soldier on foot to the same place for the shot,
+`min(ping, 0.2 s) + 0.1 s` (P-13). Where this section and section 6 say 100 ms
+and 1.2 s they give the constructor's values, which the room client still uses.
+
 **What "now" is when it does (P-6, read 2026-10-23).** `predict` draws at its
 argument less `interpolationTime`, and the argument is the client's own game
 time (`GameClient::predictAll` `0x00491f00`, `1000 x 0x009a2160`). That time

@@ -386,10 +386,11 @@ confirmed:
     ticks. `BFSoldierTemplate::latency` is **0.1** (`0x0872ede4`); its console
     word is `collisionLatency`, and no vanilla `.con` sets it.
   - The rewind applies only on the server, only to a soldier on foot (no
-    parent at `+0x50`), and only when the shooter passes a test (IPlayer
-    vt+0x54, unread).
-  - `BFPlayer+0x94` is taken to be the ping in ms (inferred).
-  - The 0.1 s matches the client's 100 ms draw delay.
+    parent at `+0x50`), and only when the shooter is a remote player
+    (`getIsRemote`, vt+0x54; ledger P-13, 2026-11-30).
+  - `BFPlayer+0x94` is the ping in ms (ledger P-13).
+  - ~~The 0.1 s matches the client's 100 ms draw delay.~~ The client's draw
+    delay grows with its ping (ledger P-12); the rewind as a whole matches it.
   - One reader. What the capsule test does with the rewound position is
     unread.
   - **Measured in a live round (2026-11-26).** q8uwcxrjcg (Berlin, two

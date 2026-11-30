@@ -218,13 +218,16 @@ the address it was read from must still say it.
 - Template names: 62% live coverage; the nameless remainder is the same gap
   the lnxded recorder has ("statics' templates reached through a
   differently-laid-out class", README "Not done yet").
-- `GameServer::updateGhostManager` / `getRelevantObjects` /
-  `calculateObjectPriority` counterparts in w32ded (anchor: the `20.0f`
-  ghost pad at 0x53374 or the GameServer vtable): wanted for stage 2
-  (events), not for the object sampler.
+- ~~`GameServer::updateGhostManager` / `getRelevantObjects` /
+  `calculateObjectPriority` counterparts in w32ded~~ (2026-11-30)
+  `0x004562b0`, `0x00456050`, `0x00455e30`, named by a third party's PDB of this
+  exe and checked by their constants: `updateGhostManager` adds 20.0
+  (`0x006e6c64`, at `0x004562fd`), `calculateObjectPriority` uses 1/1600
+  (`0x006e6c5c`) and 0.3 (`0x006e6c58`).
 - Event switch (lnxded `handleGameEventManagerEvent` 0x08135cb0, 20 event
   cases): w32ded counterpart unknown; anchor = "createPlayer in Game are not
   in use any more" string or the GameServer vtable.
+  Lead (2026-11-30, the same PDB, not yet read): `0x0045a4c0`.
 
 ## Stage-3 cross-match, pass 2 (2026-10-02, resumed session)
 

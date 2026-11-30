@@ -91,6 +91,7 @@ import {
   TRACK_SAMPLES, SERVER_TICK_HZ, RENDER_LOOKBACK_S, TRACK_MAX_GAP, EXTRAPOLATION_S,
   clientClockLead, LEAD_SHARE, LEAD_JUMP_S, LEAD_MAX_S, LEAD_RATE, followLead,
   clientClockShift, followShift, slewLead, nlerpQ, extrapolateQ, qMul, qConj, qPow,
+  createAutoPing,
 } from './ghost-draw.js';
 export {
   SERVER_TICK_HZ, RENDER_LOOKBACK_S, clientClockLead, LEAD_SHARE, LEAD_JUMP_S, LEAD_MAX_S,
@@ -1268,7 +1269,7 @@ export function createRelayState() {
     if (t >= h[h.length - 1].at) {
       const b = h[h.length - 1], a = h[h.length - 2];
       const gap = b.at - a.at, past = t - b.at;
-      if (!(gap > 0) || past > EXTRAPOLATION_S) return b;
+      if (!(gap > 0) || past > (st.extrapolationS ?? EXTRAPOLATION_S)) return b;
       // The last pair's velocity, whole: pos = newest + v * elapsed
       // (predict 0x08237a90's extrapolation arm: elapsed/gap times the pair's
       // displacement; extrapolationTime is only the CAP, and the divisor's
@@ -1392,7 +1393,7 @@ export function createRelayState() {
     if (t >= b.at) {
       const a = h[h.length - 2];
       const gap = b.at - a.at;
-      if (!(gap > 0) || t - b.at > EXTRAPOLATION_S) return b.q;
+      if (!(gap > 0) || t - b.at > (st.extrapolationS ?? EXTRAPOLATION_S)) return b.q;
       return extrapolateQ(a.q, b.q, (t - b.at) / gap);
     }
     if (t < h[0].at) return b.q;
@@ -1718,6 +1719,10 @@ export function createRelayState() {
  * The relay's frames are text (one JSON record each). Input goes back as the
  * room protocol's own binary frames, which the relay unwraps.
  */
+// `remoteClock`: 'retail', the client's clock less its auto-adjusted
+// interpolationTime (`createAutoPing`, ledger P-12); 'fixed', the same clock
+// less a constant 100 ms, the page's law until 2026-11-30; 'lookback', 100 ms
+// behind the newest sample. The last two are kept for an A/B.
 export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   const clock = now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   const out = {};
@@ -1866,6 +1871,7 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
     noteRosterDrop(rosterBefore, rec);
     noteJoinState(rec);
     if (rec.k === 's') followServerClock(clock() / 1000 - st.clock);
+    if ((rec.k === 's' || rec.k === 'ack') && Number.isInteger(rec.tick)) autoPing.block(rec.tick, clock() / 1000);
     if (rec.k === 'ack') followClientClock(rec);
     if ((rec.k === 'e' && rec.e === 'createPlayer') || rec.k === 'me') adoptSlot();
     // The local player's team is the server's, not the one he joined under:
@@ -1950,17 +1956,23 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   // control-object state resets it to that block's tick plus one tick per
   // action the server has not yet run (`clientClockShift`), so it names the
   // tick at which the server will run the word made now. Every remote is
-  // drawn one interpolationTime behind THAT clock, not behind the newest
-  // sample. Without it the page drew remotes a whole round trip further back
-  // than retail does, and the rounds it fired at a plane went behind it.
+  // drawn one interpolationTime behind THAT clock, and a joined client's
+  // interpolationTime holds the words in flight too (`createAutoPing`, ledger
+  // P-12): the drawn place is about one packet gap behind the newest block,
+  // where the server rewinds a soldier to for the shot (P-13). Hulls are not
+  // rewound, so a moving one is led by that much, as in retail.
   let shiftTarget = null;        // the filtered shift (followShift)
+  const autoPing = createAutoPing();
+  // interpolationTime as drawn.
+  let interpDrawn = remoteClock === 'retail' ? autoPing.seconds : RENDER_LOOKBACK_S;
   // The render clock's shift off the page clock, as drawn: slewed
   // (`slewLead`) so the filter's moves never step a drawn hull. As of page ms
   // `shiftAt`. Before the first ack it is the server clock's mapping alone
   // (the newest sample's time, the old lookback).
   let shiftDrawn = null, shiftAt = null;
   function followClientClock(rec) {
-    if (remoteClock !== 'retail') return;
+    if (remoteClock === 'lookback') return;
+    autoPing.ack(seq - rec.seq, clock() / 1000);
     const sample = clientClockShift({ tick: rec.tick, acked: rec.seq, sent: seq,
                                       pageNow: clock() / 1000 });
     const first = shiftTarget == null;
@@ -1969,18 +1981,28 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
     if (first && shiftTarget != null) shiftDrawn = null;
   }
   function renderShift(at) {
-    const target = remoteClock === 'retail' && shiftTarget != null ? shiftTarget : -clockOffset;
-    if (remoteClock !== 'retail') return target;
+    const target = remoteClock !== 'lookback' && shiftTarget != null ? shiftTarget : -clockOffset;
+    if (remoteClock === 'lookback') return target;
     if (shiftAt == null || at > shiftAt) {
-      shiftDrawn = slewLead(shiftDrawn, target, shiftAt == null ? 0 : (at - shiftAt) / 1000);
+      const dt = shiftAt == null ? 0 : (at - shiftAt) / 1000;
+      shiftDrawn = slewLead(shiftDrawn, target, dt);
+      // Retail steps once a window; the draw eases onto it at the clock's rate.
+      if (remoteClock === 'retail') {
+        const step = LEAD_RATE * Math.max(0, dt);
+        interpDrawn += Math.max(-step, Math.min(step, autoPing.seconds - interpDrawn));
+        st.extrapolationS = autoPing.seconds;
+      }
       shiftAt = at;
     }
     return shiftDrawn ?? target;
   }
   const sideTime = (at) => {
     if (at == null || clockOffset == null) return null;
-    return at / 1000 + renderShift(at) - RENDER_LOOKBACK_S;
+    const shift = renderShift(at);
+    return at / 1000 + shift - interpDrawn;
   };
+  /** The interpolationTime remotes are drawn with, seconds. */
+  out.interpolationTime = () => interpDrawn;
   /** How far ahead of the newest sample the remotes' clock runs, seconds
    *  (`clientClockLead`); 0 before the first ack. */
   out.renderLead = () => (shiftDrawn != null && clockOffset != null ? shiftDrawn + clockOffset : 0);
@@ -1997,7 +2019,7 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   // off the server's later track p90 0.48 m raw, 0.65 / 0.75 / 0.97 m.
   const SOLDIER_BLEND = { tau: 0.05 };
   function drawnXf(id, t, opts = undefined) {
-    if (remoteClock !== 'retail') return pure.xfAt(id, t);
+    if (remoteClock === 'lookback') return pure.xfAt(id, t);
     let b = blends.get(id);
     if (!b) { b = createRemoteBlend(opts); blends.set(id, b); }
     const h = st.track.get(id);
