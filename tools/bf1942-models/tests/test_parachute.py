@@ -173,30 +173,14 @@ class ParachuteTests(unittest.TestCase):
 
     # --- the descent -------------------------------------------------------
 
-    def test_the_glide_ratio_is_the_engines_and_needs_no_radius(self) -> None:
-        # Both terms divide by the same drag coefficient, so the ratio is
-        # parachuteSpeed : |g| whatever the bounding radius turns out to be.
-        cf = self.results["closedForm"]
-        self.assertAlmostEqual(30 / 14.73, cf["glideRatio"], places=6)
-        self.assertAlmostEqual(2.0367, cf["glideRatio"], places=4)
-
-    def test_the_scaled_drag_reproduces_the_engines_coefficient(self) -> None:
-        # The viewer carries SOLDIER_BOUNDING_RADIUS = 0.8 for the soldier's own
-        # inert drag; the parachute flies at PARACHUTE_DRAG_RADIUS instead, and
-        # only r^2 * drag reaches the integrator.
-        cf = self.results["closedForm"]
-        self.assertAlmostEqual(cf["enginePairK"], cf["viewerPairK"], places=9)
-
-    def test_a_chute_settles_at_six_metres_a_second(self) -> None:
-        # Terminal descent goes as 1/r^2 off PARACHUTE_DRAG_RADIUS, which is
-        # 1.8: inside the only bound PARA-6 still has (r < 3.126, the canopy
-        # must not close in mid-air) and set by play -- the owner reports the
-        # 2.5 this used to carry descends at about half retail's rate. The
-        # glide is the ratio away and needs no radius.
+    def test_a_chute_settles_at_the_servers_own_descent(self) -> None:
+        # PARA-6, settled 2026-12-01: the box law (PHY-22) over the hull his
+        # collision template hard-codes, drag 24. The owner's acknowledged
+        # canopy on Midway is 9.52 m/s down and 8.61 forward.
         for case in ("chute", "lowChute"):
             with self.subTest(case=case):
-                self.assertAlmostEqual(6.0297, self.results[case]["descent"], places=3)
-                self.assertAlmostEqual(12.2805, self.results[case]["glide"], places=3)
+                self.assertAlmostEqual(9.52, self.results[case]["descent"], places=2)
+                self.assertAlmostEqual(8.61, self.results[case]["glide"], places=2)
 
     def test_the_canopy_is_handed_a_zero_impact_speed(self) -> None:
         # BFSoldier::handleCollision 0x0827d3b0 overrides SimpleObject's and
@@ -229,7 +213,7 @@ class ParachuteTests(unittest.TestCase):
                 self.assertTrue(landing["underCanopy"])
                 self.assertEqual(0, landing["impactSpeed"])
                 # What the body actually did, which HP-14 would have billed.
-                self.assertAlmostEqual(13.681, landing["bodyImpactSpeed"], places=2)
+                self.assertAlmostEqual(12.837, landing["bodyImpactSpeed"], places=2)
 
     def test_a_nochute_kit_never_falls_free(self) -> None:
         # `ActiveKitPartTemplate::setOverrideAirMovementInhibitations`

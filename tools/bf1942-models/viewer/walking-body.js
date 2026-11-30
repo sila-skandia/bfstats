@@ -364,10 +364,7 @@ export class SoldierBody {
    * 24`) or `+0x44` (`ObjectTemplate.drag 1.0`) to
    * `PointPhysicsNode::setDrag` and does nothing else to the physics.
    *
-   * `drag` lets the caller pass the value already scaled for this body's
-   * bounding radius, which is what `parachute.js`'s `effectiveParachuteDrag`
-   * exists for: only `r^2 * drag` reaches the integrator, and the radius this
-   * viewer carries is not the engine's. Omitted, the shipped 24 is used.
+   * The drag is the engine's own 24 in the box law (`#updateNode`, PARA-6).
    */
   setParachute(on, drag = PARACHUTE_DRAG) {
     this.parachute = Boolean(on);
@@ -686,17 +683,15 @@ export class SoldierBody {
 
     // --- the engine's update ----------------------------------------------
     const wasGrounded = this.grounded;
-    if (this.swimming || this.parachute) {
-      // **Not the engine's**: a swimmer and a man under canopy still step the
-      // old point body (four sub-steps, the sphere drag with PHY-7's
-      // submersion scale, `parachute.js`'s drag), which their own ceilings and
-      // drags were tuned against (`swim.js` `SWIM_SPEED_CEILING_FACTOR`,
-      // `parachute.js` `effectiveParachuteDrag`). The engine's soldier is one
-      // PhysicsNode in both (PHY-34); neither has been measured on the lab.
+    if (this.swimming) {
+      // **Not the engine's**: a swimmer still steps the old point body (four
+      // sub-steps, the sphere drag with PHY-7's submersion scale), which his
+      // ceiling was tuned against (`swim.js` `SWIM_SPEED_CEILING_FACTOR`). The
+      // engine's soldier is one PhysicsNode here too (PHY-34).
       const fr = this.friction;
       body.addAcceleration(fr.x, fr.y, fr.z);
       fr.x = fr.y = fr.z = 0;
-      body.updatePhysics(dt, { underWater: this.swimming ? this.underWater : 0 });
+      body.updatePhysics(dt, { underWater: this.underWater });
     } else {
       this.#updateNode(dt);
     }

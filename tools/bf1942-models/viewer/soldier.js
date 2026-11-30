@@ -34,7 +34,7 @@ import {
   DIVE_SPEED_FACTOR, DIVE_DURATION, LIE_TO_STAND_DURATION, CHARACTER_HEIGHT,
 } from './physics.js';
 import {
-  Parachute, effectiveParachuteDrag, landingImpactSpeed,
+  Parachute, landingImpactSpeed,
   PARA_NONE, PARA_FALLING, PARA_OPEN, PARA_LANDED,
 } from './parachute.js';
 import { PACK_TICK, RocketPack, rocketeeringClip } from './rocket-pack.js';
@@ -488,8 +488,6 @@ export class Soldier {
     this.parachuteEvents = [];
     /** Footstep cadence events produced by movement, drained with `drainFootstepEvents()`. */
     this.footstepEvents = [];
-    /** The drag `parachute.js` asks for, pre-scaled for this body's radius. */
-    this._chuteDrag = effectiveParachuteDrag(this.body.body.boundingRadius);
     this._chuteForward = { x: 0, y: 0, z: 0 };
     this._chuteBodyForward = { x: 0, y: 0, z: 0 };
     // The kit's accelerating part (`rocket-pack.js`, XPack2's rocket pack).
@@ -1087,7 +1085,7 @@ export class Soldier {
     }
     const state = this.chute.state;
     const flying = state === PARA_FALLING || state === PARA_OPEN;
-    this.body.setParachute(this.chute.open, this._chuteDrag);
+    this.body.setParachute(this.chute.open);
     // No deviation here. HP-14 bills `F = getLastCollisionHeight() - y` and the
     // engine never lowers that field — `Armor::update` raises it to the current
     // `y` every tick the object is out of contact (`0x081730b0`-`0x081730e7`,

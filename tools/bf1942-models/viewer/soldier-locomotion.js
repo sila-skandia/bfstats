@@ -276,27 +276,23 @@ export const SOLDIER_DRAG = 1.0;
 
 /**
  * The soldier's box-drag areas, m^2, on his own right, up and forward rows.
- * **Fitted, not read.** The soldier is a `PhysicsNode`, not a
- * `PointPhysicsNode` (PHY-34: `PhysicsNode::updatePhysics` `0x082543d0` is the
- * update his node runs), so he drags by the box law, PHY-4 / PHY-22:
- * `updatePositionalDragAdvanced` `0x08252f50` adds
- * `row * (-drag * |v| / mass) * area * (v . row)` per row, the areas
- * `3.14 * 0.25` times the products of his geometry box's extents. That box was
- * not read; the areas are fitted from **retail air data** (2026-10-22): the lab
- * server's 30 Hz canopy, free-fall and bail-out windows and 98 human free falls
- * from client recordings give right 1.14 +-0.05, up 0.50 +-0.02, forward
- * 1.14 +-0.02 m^2 -- a 0.80 x 1.82 x 0.80 m box, `pi/4` times each pair of
- * extents -- and the box law fits them far better than any sphere does. A
- * Lancaster bail-out goes 48.7 -> 30.7 m/s in 1 s, where this law predicts
- * 30.8; the steady canopy is 8.98 m/s down and 8.02 forward, against the
- * bots' ~9.1 / 8.2. On the ground the drag barely matters (at a 6 m/s run it
- * is ~0.4 m/s^2, which the friction solve cancels against the command): the
- * move-law replay moves by about
- * a millimetre an ack between these and the old ground-only 1.3 / 0.3 / 1.3.
- * The vertical speed cap the same study saw (-31.9 m/s standing outside
+ * The soldier is a `PhysicsNode`, not a `PointPhysicsNode` (PHY-34:
+ * `PhysicsNode::updatePhysics` `0x082543d0` is the update his node runs), so
+ * he drags by the box law, PHY-4 / PHY-22: `updatePositionalDragAdvanced`
+ * `0x08252f50` adds `row * (-drag * |v| / mass) * area * (v . row)` per row,
+ * the areas `3.14 * 0.25` times the products of his geometry box's extents.
+ * The box is the hull his collision template hard-codes (PHY-10, AI-197:
+ * x and z +-0.4, y -1 to 0.8), 0.8 x 1.8 x 0.8 m. **Retail air data agrees**
+ * (2026-12-01): the owner's own acknowledged canopy on Midway is 9.52 m/s down
+ * and 8.61 forward, and four other players' on Market Garden 9.49 to 9.52 and
+ * 8.52 to 8.59; this law settles at 9.52 and 8.61. The 2026-10-22 fit it
+ * replaces was 1.14 / 0.50 / 1.14.
+ * The vertical speed cap the 2026-10-22 study saw (-31.9 m/s standing outside
  * `Lb_ParachuteFall`) is not modelled here; it is being read in the binary.
  */
-export const SOLDIER_DRAG_AREAS = Object.freeze({ right: 1.14, up: 0.50, forward: 1.14 });
+export const SOLDIER_DRAG_AREAS = Object.freeze({
+  right: 3.14 * 0.25 * 0.8 * 1.8, up: 3.14 * 0.25 * 0.8 * 0.8, forward: 3.14 * 0.25 * 0.8 * 1.8,
+});
 
 /**
  * `addFriction`'s soldier arm (PHY-2, `0x0825c5d2`): the per-tick tangential
