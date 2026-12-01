@@ -197,6 +197,16 @@ The trees carry it once re-baked (the `scene` layer,
 baked before has no joints and its belt stays rigid. The other mods' trees
 (dc_final 49 belts, desertcombat 45, eod 83, fhsw 1,561) are not re-baked.
 
+A rigid belt can share its mesh with a skinned one (2026-12-01): FHSW's T14
+wears the Tiger's ten-bone belt on eight bogies. That is valid glTF, where the
+skin is the node's, but three.js's loader makes every use of the mesh a
+SkinnedMesh and never binds the unskinned one, and `tagCull`'s box of it threw:
+the six FHSW Europe levels that place both tanks (Sector 318, East Docks, Kanto
+Plain, Sea Lion, Totalize, Westminster) loaded to a blank briefing over black.
+`viewer/glb-loader.js` `UnskinnedNodes` draws such a node as a plain Mesh, so
+no tree needs a re-bake (`tests/test_glb_loader.py`). A throw after the download
+is now said on the loading screen (`level-load.js` `show`).
+
 Tests: `tests/test_track_belts.py`.
 
 ## 3. `window.__vehicles`

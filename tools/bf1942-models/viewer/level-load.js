@@ -347,7 +347,22 @@ export function createLevel(page) {
     return artCandidates(entry.name, trees);
   }
 
+  /**
+   * Load `entry` and bind it. Whatever throws on the way, the fetches or the
+   * building after them, is said on the loading screen: a throw past the
+   * download used to leave the bar to run into an empty briefing over black.
+   */
   async function show(entry) {
+    const run = { fail: null };
+    try {
+      await showLevel(entry, run);
+    } catch (error) {
+      run.fail?.(`could not load ${entry.name}: ${error?.message ?? error}`);
+      throw error;
+    }
+  }
+
+  async function showLevel(entry, run) {
     level.worldReady = false;
     page.syncDeployReady();
     const timing = warmups.timing = { showStart: performance.now() };
@@ -378,6 +393,11 @@ export function createLevel(page) {
         if (!page.optPilot.checked && !page.openDeploy()) page.capture();
       },
     });
+    run.fail = message => {
+      if (tex.load === load) tex.load = null;
+      load.fail(message);
+      settleLevelWarmup(null);
+    };
     // The loading picture stays up until the level is built and warmed
     // (`progress.js` `hold`), not only until its bytes are in: the texture
     // queue can drain first, and the briefing then went up over 1.5 s of
@@ -435,23 +455,16 @@ export function createLevel(page) {
     // `proving-ground.js`) hands its report here and builds its scene below,
     // once this level's own model loader exists: no glb is fetched.
     const synthetic = entry.synthetic ?? null;
-    try {
-      report = synthetic
-        ? await synthetic.report()
-        : await fetch(`${page.MAPS_BASE}/${entry.report}${page.bust()}`).then(r => r.json());
-      load.finish('report');
-      if (!synthetic) {
-        gltf = await page.loader.loadAsync(
-          `${page.MAPS_BASE}/${entry.glb}${page.bust()}`,
-          e => load.bytes('scene', e.loaded, e.lengthComputable ? e.total : 0),
-        );
-        load.finish('scene');
-      }
-    } catch (error) {
-      if (tex.load === load) tex.load = null;
-      load.fail(`could not load ${entry.name}: ${error.message}`);
-      settleLevelWarmup(null);
-      throw error;
+    report = synthetic
+      ? await synthetic.report()
+      : await fetch(`${page.MAPS_BASE}/${entry.report}${page.bust()}`).then(r => r.json());
+    load.finish('report');
+    if (!synthetic) {
+      gltf = await page.loader.loadAsync(
+        `${page.MAPS_BASE}/${entry.glb}${page.bust()}`,
+        e => load.bytes('scene', e.loaded, e.lengthComputable ? e.total : 0),
+      );
+      load.finish('scene');
     }
     // Each placed node's index in `scene.glb`, the one name a room's server
     // and this page agree on for a hull or a static (`server/glb-scene.mjs`
@@ -508,16 +521,9 @@ export function createLevel(page) {
       return padGltf;
     };
     if (synthetic) {
-      try {
-        gltf = await synthetic.scene(loadPadModel, level.extras,
-          (done, total) => load.bytes('scene', done, total));
-        load.finish('scene');
-      } catch (error) {
-        if (tex.load === load) tex.load = null;
-        load.fail(`could not build ${entry.name}: ${error.message}`);
-        settleLevelWarmup(null);
-        throw error;
-      }
+      gltf = await synthetic.scene(loadPadModel, level.extras,
+        (done, total) => load.bytes('scene', done, total));
+      load.finish('scene');
     }
     await stage('the vehicles on their pads');
     await loadPadVariants(gltf.scene, level.extras, { load: loadPadModel });

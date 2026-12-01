@@ -1040,6 +1040,7 @@ export function createLoadOverlay(host, {
       end() {
         if (!live()) return;
         if (ending) return ending;
+        if (root.dataset.state === 'error') return;
         // A held step (`hold(promise, { step })`) stays open until its hold
         // settles, so the bar shows what is left instead of a full bar that
         // waits; every other step is done.
@@ -1085,7 +1086,9 @@ export function createLoadOverlay(host, {
           // world dump): the cap is for work that might never settle, and
           // this one says how it is going and can be left with Escape.
           ending = Promise.all([capped, ...uncappedHolds]).then(() => {
-            if (!live()) return undefined;
+            // A load that failed while it was held keeps its message: the
+            // briefing over a level that never came up was a blank screen.
+            if (!live() || root.dataset.state === 'error') return undefined;
             stopHoldStatus();
             fill();
             root.dataset.state = 'briefing';
