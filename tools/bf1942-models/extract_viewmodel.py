@@ -854,9 +854,8 @@ def clip_times(frames: int, speed: float, loop: bool) -> tuple[float, ...]:
 
 
 def clip_loops(ref: animstates.ClipRef) -> bool:
-    """`addAnimation ... <path> <speed> <loop>`: 1 / c_AsmLooping loop."""
-    flag = ref.looping.strip().lower()
-    return flag in ("1", "c_asmlooping", "true")
+    """`addAnimation ... <path> <speed> <loop>` (`animstates.ClipRef.loops`)."""
+    return ref.loops
 
 
 def weapon_block(template: con_mod.ObjectTemplate) -> dict | None:

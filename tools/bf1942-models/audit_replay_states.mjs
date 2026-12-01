@@ -35,6 +35,10 @@ import { GPU_ARGS } from './gpu_args.mjs';
 //                3 a second, has already reached the target's side draw a
 //                lean on that side. A tap too short for the ease to cross over
 //                from the other side never shows in the game either: excused.
+//   frozen       frames whose legs hold a moving gait's clip (`run.lower`) that
+//                has stopped: a clip baked as a one-shot plays one stride and
+//                clamps, and the body slides on in its last frame with every
+//                name still right. A stretch of 0.3 s or more is a miss.
 //   upper        each run of a recorded torso action (fire, alt fire, reload,
 //                bolt, hit flinch, weapon draw, jump) is an episode; drawn when
 //                any frame from its start to 0.3 s after its end draws that
@@ -110,7 +114,7 @@ export function upperKind(name) {
 // Pure: the recording (as parseRecording reads it), the viewer's own helpers,
 // and the frames the page drew, in; every check's tally and misses out.
 //
-// A frame is `{ t, pid, nid, drawn, lower, upper, kit, settle, w, lean }`: `drawn`
+// A frame is `{ t, pid, nid, drawn, lower, upper, kit, settle, w, lean, stopped }`: `drawn`
 // whether his body was loaded and visible, `settle` true inside the first
 // seconds after a seek, `w` the window (a seek starts a new one).
 
@@ -118,6 +122,8 @@ export const LEAD = 0.15;           // a gait cross-fades in before it counts
 export const UPPER_GRACE = 0.3;     // a one-shot the page enters on its event
 export const UNDRAWN_MISS = 0.5;
 export const KIT_MISS = 0.3;
+export const FROZEN_MISS = 0.3;
+const MOVING_CLIP = /^(walk|run|crouchwalk|crawl)\.lower$/;
 
 /** Contiguous runs of `key(frame)` per soldier life and window. Each run is
  *  `{ nid, pid, w, value, t0, t1, frames }`; a null key ends a run. */
@@ -208,6 +214,15 @@ export function auditFrames(rec, frames, h, opts = {}) {
     }
   }
 
+  // frozen: a moving gait's clip that has run out under him.
+  for (const run of runsOf(shown, f => (f.stopped && MOVING_CLIP.test(f.lower ?? '') ? f.lower : null))) {
+    if (run.t1 - run.t0 < FROZEN_MISS) continue;
+    count('frozen', run.value, 'episodes');
+    misses.push({ check: 'frozen', pid: run.pid, nid: run.nid, name: name(run.pid, run.t0),
+      t0: +run.t0.toFixed(2), t1: +run.t1.toFixed(2), recorded: run.frames[0].rec?.lower ?? null,
+      drawn: `${run.value} stopped` });
+  }
+
   // lean: each run of a strafe-lean target off the recorded state bits.
   if (h.strafeLeanTarget && h.strafeLeanAt && h.latestAt) {
     const leanKey = f => {
@@ -293,11 +308,17 @@ export function auditFrames(rec, frames, h, opts = {}) {
   }
   const kitLong = misses.filter(m => m.check === 'kit' && m.t1 - m.t0 > 1);
   const bodyLong = misses.filter(m => m.check === 'body.drawn' && m.t1 - m.t0 > 2);
+  const frozen = misses.filter(m => m.check === 'frozen');
   const first = list => list.reduce((a, b) => (b.t1 - b.t0 > a.t1 - a.t0 ? b : a));
   if (kitLong.length) {
     const m = first(kitLong);
     failures.push(`kit wrong for over 1 s ${kitLong.length} times; longest ${m.recorded} drawn as ${m.drawn}`
       + ` for ${(m.t1 - m.t0).toFixed(1)} s (${m.name} at ${m.t0})`);
+  }
+  if (frozen.length) {
+    const m = first(frozen);
+    failures.push(`legs frozen mid-gait ${frozen.length} times; longest ${(m.t1 - m.t0).toFixed(1)} s`
+      + ` (${m.drawn}, ${m.name} at ${m.t0})`);
   }
   if (bodyLong.length) {
     const m = first(bodyLong);
@@ -358,9 +379,12 @@ async function sampleInPage({ windows, speed, settle, budgetMs }) {
           const v = live.get(actor.playerId);
           // The strafe lean the renderer laid on him (`strafe-lean.js`), or
           // null on a page that draws none.
-          const lean = s.bodies?.botVisuals?.get(actor.playerId)?.strafeLean?.value ?? null;
+          const vis = s.bodies?.botVisuals?.get(actor.playerId);
+          const lean = vis?.strafeLean?.value ?? null;
+          // The legs' clip ran out: three pauses a one-shot at its end.
+          const stopped = vis?.rig?.halves?.lower?.action?.paused ? 1 : 0;
           frames.push([+r.time.toFixed(3), actor.pid, actor.lifeNid, v?.rig && v.visible ? 1 : 0,
-            v?.lower ?? null, v?.upper ?? null, v?.kit ?? null, settling ? 1 : 0, w, v?.weapon ?? null, lean]);
+            v?.lower ?? null, v?.upper ?? null, v?.kit ?? null, settling ? 1 : 0, w, v?.weapon ?? null, lean, stopped]);
         }
         const done = r.time >= b - 0.05 || !r.playing || performance.now() - t0 > budgetMs;
         if (done) res(); else requestAnimationFrame(tick);
@@ -571,8 +595,8 @@ async function main() {
         continue;
       }
       await page.close().catch(() => {});
-      const frames = sampled.frames.map(([t, pid, nid, drawn, lower, upper, kit, settle, win, weapon, lean]) =>
-        ({ t, pid, nid, drawn: !!drawn, lower, upper, kit, settle: !!settle, w: win, weapon, lean }));
+      const frames = sampled.frames.map(([t, pid, nid, drawn, lower, upper, kit, settle, win, weapon, lean, stopped]) =>
+        ({ t, pid, nid, drawn: !!drawn, lower, upper, kit, settle: !!settle, w: win, weapon, lean, stopped: !!stopped }));
       const states = (rec.animStates ?? []).filter(Boolean).length;
       if (!states) log(`${w.slug} has no "anim" state table: no recorded state can be read, so lower and upper judge nothing`);
       // The kits of soldiers alive before the recording began, as the page

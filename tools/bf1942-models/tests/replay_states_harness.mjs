@@ -120,6 +120,18 @@ results.runs = runsOf([
     misses: r.misses.filter(m => m.check === 'lower').map(m => [m.t0, m.recorded]) };
 }
 
+// A recorded run whose drawn clip stops after its first stride: the family is
+// right on every frame, and the legs are frozen from 0.6 s on.
+{
+  const rec = recordingOf({ states: [[0, 'Lb_RunForward', 'Ub_StandRelax']] });
+  const r = auditFrames(rec, framesOf(0, 3, t => ({ lower: 'run.lower', stopped: t > 0.6 })), h);
+  const still = auditFrames(rec, framesOf(0, 3, () => ({ lower: 'run.lower', stopped: false })), h);
+  const stand = auditFrames(recordingOf({ states: [[0, 'Lb_Stand', 'Ub_StandRelax']] }),
+    framesOf(0, 3, () => ({ stopped: true })), h);
+  results.frozen = { run: tallyOf(r, 'lower', 'Lb_RunForward'), failures: r.failures,
+    running: still.failures, standing: stand.failures };
+}
+
 // A bot at AI LOD 2 resting in Lb_Stand while his body runs: excused, and
 // from the frame his LOD drops to 0 the state is judged again.
 {

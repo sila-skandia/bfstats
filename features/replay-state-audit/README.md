@@ -140,3 +140,12 @@ Still open on Omaha:
 Meuse River Line, `xhf8sfkt7k` (FHSWEurope, 1800 s): nothing judged. The
 file has no `anim` state table (recorded before 2026-10-18), so no state can
 be read; the audit says so.
+
+Market Garden, `4kbr88qrbx` (FHSWEurope, 2167 s, 2026-12-01): the owner saw
+everyone glide, and this audit passed every lower state. The recording was
+right (96 % of the time spent moving was in a moving gait) and so was every
+drawn name; `run.lower` itself had stopped, baked as a one-shot off a loop word
+the exporter misread (ledger ANIM-29). The followed player's calf travelled
+1.3 m over 6 s and 36.9 m of running, and 13.5 m once fixed. **A drawn name is
+not a drawn motion**: the `frozen` check now reads whether the legs' clip is
+still playing.

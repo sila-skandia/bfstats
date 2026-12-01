@@ -83,13 +83,21 @@ class ClipRef:
     def loops(self) -> bool:
         """`addAnimation <path> <speed> <loop>`'s third word, as a bool.
 
-        The scripts write it three ways — a bare `1`, the console constant
-        `c_AsmLooping`, and (in mods) `true` — and a one-shot writes `0` or
-        `c_AsmPlayOnce`. It decides whether a baked clip's last keyframe wraps
-        back to frame 0 (`extract_pose.timeline_tracks`), so a `PlayOnce`
+        The scripts write it as a bare `1` or as a console constant,
+        `c_AsmLooping` or `c_AsmPlayLooping` (both 1, ANIM-18); a one-shot
+        writes `0` or `c_AsmPlayOnce`. The engine reads the word into a bool
+        with `istream >> bool`, which takes the number at the front of it
+        (ANIM-29): FHSW's 48 run and strafe clips say `1.6 1.6`, the rate
+        written twice, and loop. Read as a one-shot, every FHSW soldier ran
+        one stride and slid on in its last frame. It decides whether a baked
+        clip's last keyframe wraps back to frame 0 (`extract_pose.timeline_tracks`), so a `PlayOnce`
         parachute opening does not snap the canopy shut at the end of its pass.
         """
-        return self.looping.strip().lower() in ("1", "c_asmlooping", "true")
+        word = self.looping.strip().lower()
+        if word in ("c_asmlooping", "c_asmplaylooping", "true"):
+            return True
+        number = re.match(r"[+-]?\d+", word)
+        return number is not None and int(number.group()) != 0
 
 
 @dataclass

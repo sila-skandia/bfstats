@@ -48,6 +48,24 @@ AnimationStateMachine.copyState K98 v_arg1 No4 1.0 K98 1.0
 """
 
 
+class LoopWordTests(unittest.TestCase):
+    """`addAnimation`'s third word as the engine's `istream >> bool` takes it
+    (ANIM-29). FHSW writes the run's rate there (`1.6 1.6`)."""
+
+    def loops(self, word: str) -> bool:
+        return animstates.ClipRef("a.baf", 1.6, word).loops
+
+    def test_the_words_the_mods_write(self) -> None:
+        self.assertEqual(
+            {"1": True, "0": False, "c_AsmLooping": True, "c_AsmPlayLooping": True,
+             "c_AsmPlayOnce": False, "1.6": True, "": False},
+            {w: self.loops(w) for w in ("1", "0", "c_AsmLooping", "c_AsmPlayLooping",
+                                        "c_AsmPlayOnce", "1.6", "")})
+
+    def test_a_number_under_one_is_a_one_shot(self) -> None:
+        self.assertFalse(self.loops("0.5"))
+
+
 class CloneResolutionTests(unittest.TestCase):
     """The vanilla layout: only the Thompson's state is written longhand;
     every other weapon is a `copyState2` clone (name substituted into state

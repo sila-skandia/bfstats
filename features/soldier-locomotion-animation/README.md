@@ -1223,3 +1223,22 @@ howitzer 1.2 m away, and the page drew him standing with his arm down.
   `audit_replay_states.mjs --from 270 --to 295`: every lower state drawn; the
   page, played from 4:36 with Jan Paul followed, draws `run.lower` throughout
   and his legs stride in the frames.
+
+## FHSW's run stopped after one stride (2026-12-01)
+
+On an FHSW or FHSWEurope level a replayed soldier or a bot ran one stride and
+then slid, upright in the run's last frame. `lower.gait.glb` is baked from
+`Lb_RunForwardLowerNormal`, whose script line is `addAnimation
+<path> 1.6 1.6`: the rate in the loop word's place. The engine reads that word
+as a bool off the front of its text, so it loops (ledger ANIM-29);
+`ClipRef.loops` compared strings and said one-shot. The recorder and its
+`anim` table were right.
+
+- `animstates.py` `ClipRef.loops` takes the number at the front and
+  `c_AsmPlayLooping`; `extract_viewmodel.py` `clip_loops` is the same rule.
+- `bot-visuals.js` repeats a `.lower`/`.upper` clip whatever its bundle says
+  (the local and remote bodies always did).
+- `lower.gait.glb` re-baked in both trees (`--gaits-only`); `run.lower` is the
+  one clip that moved, 13 keys to 14. No other tree has a gait baked as a
+  one-shot (every `*.gait.glb` read).
+- `audit_replay_states.mjs` gained `frozen`.

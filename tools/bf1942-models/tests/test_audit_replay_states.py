@@ -109,6 +109,12 @@ class ReplayStateAuditTests(unittest.TestCase):
         self.assertEqual(b["settledMisses"], 0)
         self.assertGreaterEqual(b["settledWait"]["max"], 3)
 
+    def test_legs_stopped_mid_run_fail_though_the_gait_is_right(self) -> None:
+        f = self.r["frozen"]
+        self.assertEqual((f["run"]["episodes"], f["run"]["drawn"]), (1, 1))
+        self.assertEqual(len(f["failures"]), 1)
+        self.assertIn("legs frozen mid-gait 1 times", f["failures"][0])
+        self.assertEqual((f["running"], f["standing"]), ([], []))
 
     def test_the_strafe_lean_is_counted_against_the_state_bits(self) -> None:
         lean = self.r["lean"]

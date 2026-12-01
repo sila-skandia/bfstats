@@ -229,7 +229,11 @@ export function createBotVisuals(page) {
       // below), never mixed with the torso's clip.
       if (actions.has(clip.name) || isHandSignClip(clip.name)) continue;
       const a = mixer.clipAction(clip);
-      const loops = info(clip.name)?.loop ?? /\.(lower|upper)$/.test(clip.name);
+      // A gait or stance clip is held for as long as its family is wanted
+      // (`SoldierActions` `h.base` never ends one), so it repeats whatever its
+      // bundle says: FHSW's run was once baked as a one-shot, and everyone on
+      // foot slid on in its last frame.
+      const loops = /\.(lower|upper)$/.test(clip.name) || !!info(clip.name)?.loop;
       if (loops) a.setLoop(THREE.LoopRepeat, Infinity);
       else { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
       a.play();
