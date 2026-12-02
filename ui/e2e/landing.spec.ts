@@ -161,6 +161,9 @@ test.describe('Landing Page - Server Browser', () => {
     expect(parsed.density).toBe('compact');
     expect(parsed.sort).toBeUndefined();
 
+    // Close the popover first, as a visitor would: it hangs over the header row.
+    await page.keyboard.press('Escape');
+    await expect(colPopover).toBeHidden();
     await page.getByTestId('col-header-map').click();
     await expect(page.getByTestId('col-header-map').locator('.lb-sort-arrow')).toBeVisible();
     await page.reload();

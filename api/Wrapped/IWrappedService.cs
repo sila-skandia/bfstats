@@ -10,6 +10,12 @@ public interface IWrappedService
     Task<ServerWrappedResponseDto?> GetServerWrappedAsync(string serverGuid, int year = 2026, bool bypassCache = false);
 
     /// <summary>
+    /// The servers Server Wrapped is enabled for, so a page can link to a server's Wrapped
+    /// without first asking for the whole payload to learn whether it exists.
+    /// </summary>
+    Task<IReadOnlyList<WrappedServerDto>> GetWrappedServersAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// Background job method to compute and store Server Wrapped aggregates in the database cache.
     /// </summary>
     Task CrunchAllServersWrappedAsync(int year, CancellationToken ct);

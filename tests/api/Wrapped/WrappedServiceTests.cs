@@ -734,6 +734,22 @@ public class WrappedServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetWrappedServersAsync_ListsOnlyTheServersWrappedIsEnabledFor()
+    {
+        var allowed = _configuration.GetSection("ServerWrapped:AllowedGuids").Get<List<string>>()
+            ?? ["7b3a63-12e36b3-6dac2c-8c0a76c", "42b98b-61f0b93-183a06c-49be6b0"];
+        _dbContext.Servers.AddRange(
+            new GameServer { Guid = allowed[0], Name = "Has Wrapped", GameId = "bf1942", Timezone = "UTC" },
+            new GameServer { Guid = "not-on-the-list", Name = "No Wrapped", GameId = "bf1942", Timezone = "UTC" });
+        await _dbContext.SaveChangesAsync();
+
+        var servers = await _service.GetWrappedServersAsync();
+
+        Assert.Contains(servers, s => s.ServerGuid == allowed[0] && s.ServerName == "Has Wrapped");
+        Assert.DoesNotContain(servers, s => s.ServerGuid == "not-on-the-list");
+    }
+
+    [Fact]
     public async Task CrunchAllPlayersWrappedAsync_UncappedTopPlayerCount_CrunchesEveryPlayerOfTheYear()
     {
         // The admin job's "all players" option passes int.MaxValue; the limit must reach SQLite

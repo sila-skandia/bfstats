@@ -32,6 +32,7 @@ import MmServerRankDistribution from '@/components/v4/MmServerRankDistribution.v
 import MmServerActivityHeatmap from '@/components/v4/MmServerActivityHeatmap.vue'
 import { BfGameLoader } from '@/components/common'
 import { kdClass } from './mmTokens'
+import MmWrappedBanner from '@/components/v4/MmWrappedBanner.vue'
 import { communityForServer, communityPath } from '@/seo/featuredServers'
 
 const route = useRoute()
@@ -483,6 +484,13 @@ watch(activeTab, (t) => {
         </template>
       </div>
     </div>
+
+      <!-- Wrapped advert: the player's, then this server's when it has one (features/wrapped-advert) -->
+      <MmWrappedBanner
+        context="server"
+        :server-guid="details?.serverGuid"
+        :server-name="serverName"
+      />
 
       <!-- A scene from the game while the server loads -->
       <BfGameLoader

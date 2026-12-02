@@ -42,6 +42,19 @@
   --mm-kd-good:  #7d8849;          /* 2–3    — olive accent */
   --mm-kd-elite: #b4c060;          /* 3+     — lifted olive (elite glow) */
 
+  /* Festive — the seasonal Wrapped advert only (features/wrapped-advert).
+     Not a second palette for the site: nothing else should reach for these. */
+  --mm-festive-red: #c8322f;       /* ribbon, call to action */
+  --mm-festive-red-deep: #8e1f1f;  /* call-to-action gradient foot */
+  --mm-festive-gold: #f0c869;      /* fairy lights, edges, emphasis */
+  --mm-festive-gold-ink: #17120a;  /* text on gold */
+  --mm-festive-pine: #1f3a2c;      /* ribbon stripe, strip ground */
+  --mm-festive-snow: #f3f1e8;      /* snow, copy on the night ground */
+  --mm-festive-night: #080e0c;     /* banner ground and shade */
+  --mm-festive-shadow: #000000;    /* drop shadows */
+  --mm-festive-bulb-red: #ff5a4f;
+  --mm-festive-bulb-green: #7fd38a;
+
   --mm-font-display: 'Geist Variable', 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --mm-font-mono: 'Geist Mono Variable', 'Geist Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 

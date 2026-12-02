@@ -289,6 +289,7 @@ folder answers.
 | [map-loading-art](map-loading-art/README.md) | pipeline | How does a map's loading screen end up dimmed behind a stats page header, for every mod? |
 | [forum-signatures](forum-signatures/README.md) | build | How are the player and server forum signatures drawn from the mesh viewer's posed soldiers, tanks and aircraft, per mod? |
 | [wrapped-music](wrapped-music/README.md) | pipeline | Where does the Wrapped background music come from, and how do I add tracks? |
+| [wrapped-advert](wrapped-advert/README.md) | build | Where do the Christmas Wrapped banners show, when do they stop, and how was the Santa-hat logo made? |
 
 ### Performance
 

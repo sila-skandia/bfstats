@@ -29,6 +29,8 @@ import MmPlayerAchievementsSlideover from '@/components/v4/MmPlayerAchievementsS
 import MmServiceRecord from '@/components/v4/armoury/MmServiceRecord.vue'
 import { fetchPlayerCommunities, type PlayerCommunity } from '@/services/playerRelationshipsApi'
 import { kdClass, streakClass } from './mmTokens'
+import MmWrappedBanner from '@/components/v4/MmWrappedBanner.vue'
+import { WRAPPED_ADVERT_YEAR } from '@/composables/useWrappedAdvert'
 import { parseUtc, formatLocalTooltip } from '@/utils/timeUtils'
 
 const route = useRoute()
@@ -38,6 +40,13 @@ const rawName = computed(() => decodeURIComponent(route.params.playerName as str
 const displayName = computed(() => decodePlayerName(rawName.value))
 
 const stats = ref<PlayerTimeStatistics | null>(null)
+
+// A Wrapped only exists for a player who fought in its year, so the advert waits for the
+// stats to say so rather than sending an old name to an empty page.
+const playedInWrappedYear = computed(() => {
+  const last = stats.value?.lastPlayed ? parseUtc(stats.value.lastPlayed) : null
+  return !!last && !isNaN(last.getTime()) && last.getUTCFullYear() >= WRAPPED_ADVERT_YEAR
+})
 // `stats.insights.favoriteMaps` was a dead TS field — the C# PlayerInsights
 // model doesn't have a FavoriteMaps property. The real source is the
 // /stats/players/:name/map-stats endpoint, which the previous wiring of
@@ -764,6 +773,13 @@ const signatureServers = computed(() => {
           </button>
         </div>
       </div>
+
+      <!-- Wrapped advert, for a player with a year to unwrap (features/wrapped-advert) -->
+      <MmWrappedBanner
+        v-if="playedInWrappedYear"
+        context="player"
+        :player-name="rawName"
+      />
 
       <!-- A scene from the game while the player loads, as on a server's page -->
       <BfGameLoader

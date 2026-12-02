@@ -1,0 +1,40 @@
+{
+  "prompt": "vintage hand-painted military emblem illustration with inked outlines, a paperclip character with big googly eyes wearing a soft plush red Santa Claus hat, folds and painted shading in the red felt, thick fluffy white fur trim and a fluffy white pom-pom, bronze five-pointed star, olive laurel wreath, tank, fighter plane, rifle, muted olive drab palette with a rich red hat, plain dark background",
+  "negative_prompt": "text, letters, numbers, border, frame, photo, blur, flat colour",
+  "seed": 3102,
+  "width": 1024,
+  "height": 1024,
+  "denoising_strength": 0.7,
+  "strength": 0.7,
+  "endpoint": "http://127.0.0.1:7860/sdapi/v1/img2img",
+  "source": {
+    "path": "features/wrapped-advert/art/hat_gen_a.png",
+    "sha256": "ef5f196cfce9ea52613e94f2f2d4347e6160a78cdd614fa99fc5caf8d89984fe"
+  },
+  "seamless": false,
+  "seam_band": null,
+  "seam_axes": null,
+  "settings": {
+    "model": "krea_2_turbo_q8p.ckpt",
+    "sampler": "Euler A Trailing",
+    "guidance_scale": 1,
+    "shift": 3,
+    "seed_mode": "Scale Alike",
+    "loras": [],
+    "upscaler": null,
+    "hires_fix": false,
+    "tiled_diffusion": false,
+    "tiled_decoding": false,
+    "sharpness": 0,
+    "clip_skip": 1
+  },
+  "steps": 8,
+  "seconds": 11.2,
+  "files": {
+    "output": {
+      "path": "hat_gen_b.png",
+      "sha256": "344d47399b0e84fc4c2ba42eee04d278941a8c1b992d8cc89a5d64712e8515df"
+    }
+  },
+  "generated": "2026-12-03T06:59:09+1000"
+}

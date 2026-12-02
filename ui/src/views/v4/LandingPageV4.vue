@@ -19,6 +19,7 @@ import MmMapDossierModal from '@/components/v4/MmMapDossierModal.vue'
 import { BfGameLoader } from '@/components/common'
 import LandingColumnFilterPanel from './LandingColumnFilterPanel.vue'
 import { formatTimeRemaining, formatAgo, formatAgoShort, formatLocalTooltip, parseUtc } from '@/utils/timeUtils'
+import MmWrappedBanner from '@/components/v4/MmWrappedBanner.vue'
 import {
   ALL_COLUMNS,
   COLUMN_GROUPS,
@@ -917,6 +918,9 @@ const hasActiveColFilter = (key: string) => Boolean(colFilters.value[key]?.trim(
 
 <template>
   <div class="mm lb-container" :class="{ 'lb-container--fullscreen': isFullscreen }">
+    <!-- Wrapped advert (features/wrapped-advert) -->
+    <MmWrappedBanner v-if="!isFullscreen" context="landing" />
+
     <!-- meta top row -->
     <div class="mm-landing__top">
       <MmMapBackdrop v-if="busiest" :game-id="busiest.gameId" :map-name="busiest.mapName" />

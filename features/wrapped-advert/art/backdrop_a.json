@@ -1,0 +1,36 @@
+{
+  "prompt": "wide cinematic oil painting, Second World War winter battlefield at blue dusk, heavy snow falling, a Sherman tank parked on the right beside snow-covered pine trees, a string of warm glowing Christmas lights draped over the tank and the trees, distant searchlight beams and soft orange glow on the horizon, dark deep green and navy shadows, the left half is empty dark snowy field and sky, moody, atmospheric",
+  "negative_prompt": "text, letters, numbers, logo, people, faces, border, frame, bright daylight",
+  "seed": 3201,
+  "width": 1600,
+  "height": 512,
+  "strength": null,
+  "endpoint": "http://127.0.0.1:7860/sdapi/v1/txt2img",
+  "source": null,
+  "seamless": false,
+  "seam_band": null,
+  "seam_axes": null,
+  "settings": {
+    "model": "krea_2_turbo_q8p.ckpt",
+    "sampler": "Euler A Trailing",
+    "guidance_scale": 1,
+    "shift": 3,
+    "seed_mode": "Scale Alike",
+    "loras": [],
+    "upscaler": null,
+    "hires_fix": false,
+    "tiled_diffusion": false,
+    "tiled_decoding": false,
+    "sharpness": 0,
+    "clip_skip": 1
+  },
+  "steps": 8,
+  "seconds": 18.6,
+  "files": {
+    "output": {
+      "path": "backdrop_a.png",
+      "sha256": "c367e2ba6ddfd8b7c52fcdf269446e6b5178a86176359038d16ca7fd4baba176"
+    }
+  },
+  "generated": "2026-12-03T07:00:16+1000"
+}

@@ -29,6 +29,17 @@ public class WrappedController(
     }
 
     /// <summary>
+    /// Lists the servers that have a Server Wrapped, for the pages that advertise it.
+    /// </summary>
+    [HttpGet("servers")]
+    [ResponseCache(Duration = 300)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<WrappedServerDto>>> GetWrappedServers(CancellationToken ct)
+    {
+        return Ok(await wrappedService.GetWrappedServersAsync(ct));
+    }
+
+    /// <summary>
     /// Retrieves the Server Wrapped 2026 statistics for a given server.
     /// Access is restricted to users with the Support policy (Admin &amp; Support).
     /// </summary>

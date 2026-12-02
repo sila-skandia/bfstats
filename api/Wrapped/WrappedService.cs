@@ -149,6 +149,17 @@ public class WrappedService(
         return calculated;
     }
 
+    public async Task<IReadOnlyList<WrappedServerDto>> GetWrappedServersAsync(CancellationToken ct = default)
+    {
+        var allowedGuids = GetAllowedGuids();
+        return await dbContext.Servers
+            .AsNoTracking()
+            .Where(s => allowedGuids.Contains(s.Guid))
+            .OrderBy(s => s.Name)
+            .Select(s => new WrappedServerDto(s.Guid, s.Name))
+            .ToListAsync(ct);
+    }
+
     public async Task CrunchAllServersWrappedAsync(int year, CancellationToken ct)
     {
         // Explicit default parentContext creates a root activity with a fresh traceId so this
