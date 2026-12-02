@@ -540,6 +540,18 @@ try
     })
     .AddJwtBearer(options =>
     {
+        // A game token (features/game-sign-in) is not a JWT: the JWT handler leaves it alone
+        // rather than parse it, so it is never in a token-validation failure.
+        options.Events = new Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var header = context.Request.Headers.Authorization.ToString();
+                if (header.StartsWith("Bearer " + api.GameSignIn.GameSignInRules.TokenPrefix, StringComparison.OrdinalIgnoreCase))
+                    context.NoResult();
+                return Task.CompletedTask;
+            },
+        };
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -551,7 +563,11 @@ try
             ClockSkew = TimeSpan.FromSeconds(30),
             IssuerSigningKey = CreateRsaKey(privateKeyPem ?? throw new InvalidOperationException("JWT private key not configured. Set Jwt:PrivateKey (inline PEM) or Jwt:PrivateKeyPath (file path)."))
         };
-    });
+    })
+    // BF1942 Remastered's own tokens (features/game-sign-in): not the default scheme, so only
+    // the game's endpoints, which name it, accept one.
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, api.GameSignIn.GameTokenAuthenticationHandler>(
+        api.GameSignIn.GameTokenAuthenticationHandler.SchemeName, null);
     builder.Services.AddAuthorization(options =>
     {
         // Admin: role "Admin" in JWT, or escape hatch: the configured Auth:AdminEmail is always admin
@@ -568,6 +584,8 @@ try
         // Early access: an Early Adopter or an admin; Support is not let in (features/early-access-sidecar)
         options.AddPolicy(api.Authorization.AppRoles.EarlyAccessPolicy, policy =>
             policy.RequireAssertion(c => api.Authorization.AppRoles.HasEarlyAccess(c.User)));
+        // A game token's scopes (features/game-sign-in): each game endpoint names the one it needs.
+        api.GameSignIn.GameTokenAuthenticationHandler.AddPolicies(options);
     });
 
     // DI for auth services
@@ -576,6 +594,7 @@ try
     builder.Services.AddScoped<IAccountService, AccountService>();
     builder.Services.AddScoped<api.GameProfiles.IGameProfileService, api.GameProfiles.GameProfileService>();
     builder.Services.AddScoped<api.AppSignIn.IAppSignInService, api.AppSignIn.AppSignInService>();
+    builder.Services.AddScoped<api.GameSignIn.IGameSignInService, api.GameSignIn.GameSignInService>();
     builder.Services.AddSingleton<IPasswordHashService, PasswordHashService>();
     builder.Services.AddSingleton<IEmailHashService, EmailHashService>();
     // Password reset email (features/password-reset): Cloudflare Email Service when its
@@ -1084,6 +1103,23 @@ try
             RateLimitPartition.GetFixedWindowLimiter(
                 partitionKey: api.Recordings.ClientAddress.Of(httpContext),
                 factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
+        // The game's device-code sign-in (features/game-sign-in): starting one per address; polling
+        // per address, roomy enough for a few games behind one router at the 5 s interval (the
+        // per-code pace is the service's slow_down); the site's look-ups and decisions per account,
+        // which also bounds guessing a user code.
+        options.AddPolicy(api.GameSignIn.GameSignInController.StartLimit, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: api.Recordings.ClientAddress.Of(httpContext),
+                factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
+        options.AddPolicy(api.GameSignIn.GameSignInController.PollLimit, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: api.Recordings.ClientAddress.Of(httpContext),
+                factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(10) }));
+        options.AddPolicy(api.GameSignIn.GameSignInController.DecideLimit, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                    ?? api.Recordings.ClientAddress.Of(httpContext),
+                factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(10) }));
     });
 
     var host = builder.Build();
