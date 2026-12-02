@@ -734,6 +734,26 @@ public class WrappedServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CrunchAllPlayersWrappedAsync_UncappedTopPlayerCount_CrunchesEveryPlayerOfTheYear()
+    {
+        // The admin job's "all players" option passes int.MaxValue; the limit must reach SQLite
+        // intact and nobody may be left out for being quiet or off the allowlist.
+        _dbContext.Servers.Add(new GameServer { Guid = "test-server-guid", Name = "Busy", GameId = "bf1942", Timezone = "UTC" });
+        AddMonthlyStats("Heavy", rounds: 50, kills: 500, deaths: 100, playTime: 3000);
+        AddMonthlyStats("Light", rounds: 1, kills: 2, deaths: 4, playTime: 5);
+        _dbContext.PlayerServerStats.AddRange(
+            new PlayerServerStats { ServerGuid = "test-server-guid", PlayerName = "Heavy", Year = 2026, Week = 23, TotalRounds = 50, TotalKills = 500, TotalDeaths = 100, TotalScore = 5000, TotalPlayTimeMinutes = 3000 },
+            new PlayerServerStats { ServerGuid = "test-server-guid", PlayerName = "Light", Year = 2026, Week = 23, TotalRounds = 1, TotalKills = 2, TotalDeaths = 4, TotalScore = 10, TotalPlayTimeMinutes = 5 });
+        await _dbContext.SaveChangesAsync();
+
+        await _service.CrunchAllPlayersWrappedAsync(2026, CancellationToken.None, topPlayerCount: int.MaxValue);
+
+        var cached = await _dbContext.PlayerWrappedCaches.AsNoTracking().Select(c => c.PlayerName).ToListAsync();
+        Assert.Contains("Heavy", cached);
+        Assert.Contains("Light", cached);
+    }
+
+    [Fact]
     public async Task CrunchAllPlayersWrappedAsync_WithoutTopPlayerCount_StillUsesTheConfiguredAllowlist()
     {
         // The default path must be unchanged — topPlayerCount is additive, not a replacement.

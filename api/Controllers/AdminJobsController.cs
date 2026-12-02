@@ -245,11 +245,18 @@ public class AdminJobsController(
     /// Optional. Crunch the busiest N players of 2026 by total playtime instead of the configured
     /// allowlist — e.g. <c>?topPlayers=1000</c> to rehearse a full run at a manageable size.
     /// </param>
+    /// <param name="allPlayers">
+    /// Optional. Crunch every player with any 2026 activity, busiest first, so an interrupted run
+    /// has still covered the players most likely to be looked up. Wins over <paramref name="topPlayers"/>.
+    /// </param>
     [HttpPost("player-wrapped-crunch")]
-    public IActionResult TriggerPlayerWrappedCrunch([FromQuery] int? topPlayers = null)
+    public IActionResult TriggerPlayerWrappedCrunch([FromQuery] int? topPlayers = null, [FromQuery] bool allPlayers = false)
     {
+        // "Everyone" is the top-N selection with no cap: same ordering, same code path.
+        if (allPlayers) topPlayers = int.MaxValue;
+
         logger.LogInformation("Manual trigger: PlayerWrappedCrunch (fire-and-forget), topPlayers={TopPlayers}",
-            topPlayers?.ToString() ?? "allowlist");
+            allPlayers ? "all" : topPlayers?.ToString() ?? "allowlist");
 
         _ = Task.Run(async () =>
         {
@@ -268,7 +275,9 @@ public class AdminJobsController(
 
         return Accepted(new
         {
-            message = topPlayers is > 0
+            message = allPlayers
+                ? "Player Wrapped crunching job started in the background for every player with 2026 activity, busiest first."
+                : topPlayers is > 0
                 ? $"Player Wrapped crunching job started in the background for the top {topPlayers} players by playtime."
                 : "Player Wrapped crunching job started in the background."
         });

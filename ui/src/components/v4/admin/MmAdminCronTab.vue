@@ -156,7 +156,9 @@
             <span class="mm-admin-cron__name">Crunch Player Wrapped</span>
             <span class="mm-admin-cron__desc">
               {{
-                playerWrappedTopPlayers > 0
+                playerWrappedTopPlayers === ALL_PLAYERS
+                  ? 'Pre-computes and caches 2026 statistics for every player with 2026 activity, busiest first. A long run: expect hours.'
+                  : playerWrappedTopPlayers > 0
                   ? `Pre-computes and caches 2026 statistics for the ${playerWrappedTopPlayers.toLocaleString()} busiest players by playtime, on their most-played server.`
                   : 'Pre-computes and caches 2026 statistics for whitelisted players on allowed servers.'
               }}
@@ -170,6 +172,7 @@
               <option :value="250">Top 250</option>
               <option :value="1000">Top 1,000</option>
               <option :value="5000">Top 5,000</option>
+              <option :value="ALL_PLAYERS">All players</option>
             </select>
             <button
               type="button"
@@ -303,7 +306,8 @@ const jobError = ref<string | null>(null)
 const jobSuccess = ref<string | null>(null)
 const aggregateBackfillTier = ref(1)
 // 0 keeps the original behaviour (the configured allowlist); anything higher crunches that many
-// of the year's busiest players instead.
+// of the year's busiest players instead, and ALL_PLAYERS crunches everyone.
+const ALL_PLAYERS = -1
 const playerWrappedTopPlayers = ref(0)
 const neo4jSyncFromDate = ref('')
 const neo4jBackfillFromDate = ref('2026-01-01')
@@ -363,7 +367,10 @@ async function runJob(jobKey: string, _isBlocking: boolean) {
       fn = adminJobsService.triggerServerWrappedCrunch
       break
     case 'player-wrapped-crunch':
-      fn = () => adminJobsService.triggerPlayerWrappedCrunch(playerWrappedTopPlayers.value)
+      fn = () => adminJobsService.triggerPlayerWrappedCrunch(
+        playerWrappedTopPlayers.value,
+        playerWrappedTopPlayers.value === ALL_PLAYERS,
+      )
       break
     case 'profile-wrapped-crunch':
       fn = adminJobsService.triggerProfileWrappedCrunch

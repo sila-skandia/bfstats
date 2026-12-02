@@ -218,3 +218,12 @@ New tests:
 - `WrappedServiceTests.GetPlayerWrappedAsync_RanksAndPercentilesComeFromTheWholePopulation` —
   three seeded players with a known ordering, pinning every rank and percentile.
 - `WrappedServiceTests.GetPlayerWrappedAsync_RanksBestStreakAgainstEveryOtherPlayersStreaks`.
+
+## Crunching everyone (2026-12-03)
+
+`POST /stats/admin/jobs/player-wrapped-crunch?allPlayers=true`, or "All players" in the admin
+Cron tab's Crunch Player Wrapped selector. It is the top-N selection with no cap: every player
+with a `PlayerStatsMonthly` row for the year, busiest first, so an interrupted run has still
+covered the players most likely to be looked up. A player the run has not reached yet is still
+calculated on demand when their page is opened. Follow it in Seq by the
+"Player Wrapped crunch progress" lines.

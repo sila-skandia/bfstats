@@ -217,10 +217,11 @@ export function triggerServerWrappedCrunch(): Promise<{ message?: string; error?
  *
  * With no argument it uses the configured allowlist. Pass `topPlayers` to crunch the busiest N
  * players of the year by total playtime instead — used to rehearse a full run at a manageable
- * size. Progress and ms/player are logged to Seq as it goes.
+ * size, or `allPlayers` for everyone with activity in the year, busiest first. Progress and
+ * ms/player are logged to Seq as it goes.
  */
-export function triggerPlayerWrappedCrunch(topPlayers?: number): Promise<{ message?: string; error?: string }> {
-  const query = topPlayers && topPlayers > 0 ? `?topPlayers=${topPlayers}` : '';
+export function triggerPlayerWrappedCrunch(topPlayers?: number, allPlayers = false): Promise<{ message?: string; error?: string }> {
+  const query = allPlayers ? '?allPlayers=true' : topPlayers && topPlayers > 0 ? `?topPlayers=${topPlayers}` : '';
   return request(`/player-wrapped-crunch${query}`);
 }
 
