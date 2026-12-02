@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- The Wrapped 2026 announcement card for Discord. Render: see ../README.md, "Discord card". -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Geist; src: url(../../../ui/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2); font-weight: 100 900; }
+@font-face { font-family: GeistMono; src: url(../../../ui/node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2); font-weight: 100 900; }
+:root { --red:#c8322f; --red-deep:#8e1f1f; --gold:#f0c869; --pine:#1f3a2c; --snow:#f3f1e8; --night:#080e0c; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1600px; height: 900px; overflow: hidden; background: var(--night); color: var(--snow); font-family: Geist, sans-serif; }
+.card { position: relative; width: 1600px; height: 900px; border: 3px solid var(--gold); }
+.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 86% 50%; }
+.shade { position: absolute; inset: 0; background:
+  linear-gradient(90deg, rgba(8,14,12,.94) 0%, rgba(8,14,12,.82) 44%, rgba(8,14,12,.2) 78%, rgba(8,14,12,.05) 100%),
+  linear-gradient(0deg, rgba(8,14,12,.9) 0%, transparent 34%); }
+.ribbon { position: absolute; inset: 0 0 auto; height: 14px; background: repeating-linear-gradient(-45deg, var(--red) 0 30px, var(--snow) 30px 44px, var(--pine) 44px 74px, var(--snow) 74px 88px); }
+.lights { position: absolute; inset: 14px 0 auto; height: 50px; display: flex; justify-content: space-around; border-top: 2px solid #000; }
+.lights i { width: 15px; height: 22px; border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%; background: var(--c); box-shadow: 0 0 24px 6px color-mix(in srgb, var(--c) 75%, transparent); }
+.lights i:nth-child(3n+1) { --c:#ff5a4f; margin-top: 10px; } .lights i:nth-child(3n+2) { --c:#7fd38a; margin-top: 4px; } .lights i:nth-child(3n) { --c:var(--gold); margin-top: 14px; }
+.snow { position: absolute; inset: 0; background-image:
+  radial-gradient(3px 3px at 60px 90px, rgba(255,255,255,.85) 50%, transparent 51%),
+  radial-gradient(2px 2px at 210px 30px, rgba(255,255,255,.7) 50%, transparent 51%),
+  radial-gradient(4px 4px at 150px 230px, rgba(255,255,255,.8) 50%, transparent 51%),
+  radial-gradient(2px 2px at 280px 170px, rgba(255,255,255,.6) 50%, transparent 51%);
+  background-size: 320px 290px; }
+.body { position: absolute; inset: 96px 70px 0 70px; display: grid; grid-template-columns: 300px 1fr; gap: 0 44px; align-content: start; }
+.logo { width: 300px; margin-top: 6px; filter: drop-shadow(0 14px 30px rgba(0,0,0,.8)); }
+.kicker { display: flex; align-items: center; gap: 16px; font-family: GeistMono, monospace; font-size: 24px; letter-spacing: .16em; text-transform: uppercase; color: rgba(243,241,232,.8); margin-top: 20px; }
+.tag { background: var(--red); color: #fff; font-weight: 700; padding: 5px 14px; }
+.kicker b { color: var(--red); font-weight: 400; }
+h1 { font-size: 92px; line-height: 1.02; letter-spacing: -.02em; font-weight: 750; color: #fff; margin-top: 22px; max-width: 1000px; text-shadow: 0 4px 24px rgba(0,0,0,.8); }
+h1 span { color: var(--gold); }
+.sub { font-size: 31px; line-height: 1.35; margin-top: 22px; max-width: 900px; color: rgba(243,241,232,.9); text-shadow: 0 2px 10px #000; }
+.inside { position: absolute; left: 70px; right: 70px; bottom: 150px; display: flex; gap: 14px; }
+.inside div { flex: 1; padding: 16px 18px; border: 1px solid rgba(240,200,105,.55); background: rgba(8,14,12,.72); }
+.inside small { display: block; font-family: GeistMono, monospace; font-size: 15px; letter-spacing: .16em; color: var(--gold); text-transform: uppercase; }
+.inside strong { display: block; margin-top: 6px; font-size: 25px; font-weight: 650; color: #fff; white-space: nowrap; }
+.foot { position: absolute; left: 70px; right: 70px; bottom: 44px; display: flex; align-items: center; gap: 26px; }
+.cta { display: inline-block; padding: 18px 30px; background: linear-gradient(180deg, var(--red), var(--red-deep)); border: 2px solid rgba(240,200,105,.8); color: #fff; font-size: 34px; font-weight: 750; box-shadow: 0 12px 34px -8px rgba(200,50,47,.95); }
+.how { font-size: 27px; color: rgba(243,241,232,.88); text-shadow: 0 2px 8px #000; }
+</style>
+</head>
+<body>
+<div class="card">
+  <img class="bg" src="backdrop_a.png" alt="">
+  <div class="shade"></div>
+  <div class="snow"></div>
+  <div class="ribbon"></div>
+  <div class="lights"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="body">
+    <img class="logo" src="logo_santa_1024.png" alt="">
+    <div>
+      <p class="kicker"><span class="tag">New</span> Wrapped 2026 <b>/</b> Season's greetings from the front</p>
+      <h1>Your 2026 at the front, <span>unwrapped</span></h1>
+      <p class="sub">A year in review for every Battlefield 1942 player who fought this year.</p>
+    </div>
+  </div>
+  <div class="inside">
+    <div><small>01</small><strong>Your year in numbers</strong></div>
+    <div><small>02</small><strong>Favourite map</strong></div>
+    <div><small>03</small><strong>Medals and streaks</strong></div>
+    <div><small>04</small><strong>Best moments</strong></div>
+    <div><small>05</small><strong>Squad and rivals</strong></div>
+  </div>
+  <div class="foot">
+    <span class="cta">bfstats.io</span>
+    <span class="how">Type your player name into the banner and unwrap your year.</span>
+  </div>
+</div>
+</body>
+</html>

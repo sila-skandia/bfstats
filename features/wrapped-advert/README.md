@@ -58,3 +58,10 @@ sources, sidecars and seeds are in `art/`.
 
 - `ui/e2e/wrapped-banner.spec.ts` pins the browser clock inside and outside the season.
 - `WrappedServiceTests.GetWrappedServersAsync_ListsOnlyTheServersWrappedIsEnabledFor`.
+
+## Discord card
+
+`discord-card.png` (1600x900) is the announcement picture for posting in a Discord channel: the
+same backdrop, Santa-hat logo and palette as the banners, with the five things a Wrapped holds.
+It is drawn from `art/discord-card.html`; to redraw after an edit, open that file headless at
+1600x900 with the Playwright in `ui/node_modules` and screenshot the page.
