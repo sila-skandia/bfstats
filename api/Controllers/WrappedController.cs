@@ -34,9 +34,9 @@ public class WrappedController(
     [HttpGet("servers")]
     [ResponseCache(Duration = 300)]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<WrappedServerDto>>> GetWrappedServers(CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<WrappedServerDto>>> GetWrappedServers(CancellationToken ct, [FromQuery] int year = 2026)
     {
-        return Ok(await wrappedService.GetWrappedServersAsync(ct));
+        return Ok(await wrappedService.GetWrappedServersAsync(year, ct));
     }
 
     /// <summary>

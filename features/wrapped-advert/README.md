@@ -19,10 +19,11 @@ One component, `ui/src/components/v4/MmWrappedBanner.vue`, placed by each page w
   what was typed: names are stored case-sensitively, so what the search knows beats what was typed.
 - **A player's page** shows the banner only when the player's `lastPlayed` falls in the Wrapped
   year or later. An old name would land on an empty Wrapped.
-- **Server Wrapped is not for every server.** It is limited to `ServerWrapped:AllowedGuids`, so
-  the strip asks `GET /stats/wrapped/servers` (guid and name of each enabled server, cached five
-  minutes) instead of fetching a whole Wrapped to learn whether one exists. Enabling another
-  server in config makes its link appear with no UI change.
+- **Server Wrapped is not for every server.** The strip asks `GET /stats/wrapped/servers`
+  (cached five minutes) instead of fetching a whole Wrapped to learn whether one exists. It lists
+  the `ServerWrapped:AllowedGuids` allowlist, marked `featured`, plus every server an all-servers
+  crunch has stored a Wrapped for. The landing and player pages name only the featured few; a
+  server's own page links its Wrapped whichever way it got one.
 - **The landing page hides it in fullscreen table mode.**
 
 ## Season and dismissal

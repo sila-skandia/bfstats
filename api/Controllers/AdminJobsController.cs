@@ -215,10 +215,16 @@ public class AdminJobsController(
     /// <summary>
     /// Trigger manual Server Wrapped aggregate crunching for 2026 (fire-and-forget).
     /// </summary>
+    /// <param name="allServers">
+    /// Optional. Crunch every server with real 2026 activity, busiest first, instead of the
+    /// configured allowlist. A server crunched this way becomes readable and gets a link on
+    /// its own page.
+    /// </param>
     [HttpPost("server-wrapped-crunch")]
-    public IActionResult TriggerServerWrappedCrunch()
+    public IActionResult TriggerServerWrappedCrunch([FromQuery] bool allServers = false)
     {
-        logger.LogInformation("Manual trigger: ServerWrappedCrunch (fire-and-forget)");
+        logger.LogInformation("Manual trigger: ServerWrappedCrunch (fire-and-forget), servers={Selection}",
+            allServers ? "all" : "allowlist");
 
         _ = Task.Run(async () =>
         {
@@ -226,7 +232,7 @@ public class AdminJobsController(
             var service = scope.ServiceProvider.GetRequiredService<api.Wrapped.IWrappedService>();
             try
             {
-                await service.CrunchAllServersWrappedAsync(2026, System.Threading.CancellationToken.None);
+                await service.CrunchAllServersWrappedAsync(2026, System.Threading.CancellationToken.None, allServers);
                 logger.LogInformation("ServerWrappedCrunch completed successfully");
             }
             catch (Exception ex)
@@ -235,7 +241,12 @@ public class AdminJobsController(
             }
         });
 
-        return Accepted(new { message = "Server Wrapped crunching job started in the background." });
+        return Accepted(new
+        {
+            message = allServers
+                ? "Server Wrapped crunching job started in the background for every server with 2026 activity, busiest first."
+                : "Server Wrapped crunching job started in the background."
+        });
     }
 
     /// <summary>

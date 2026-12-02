@@ -108,8 +108,12 @@ public class WrappedService(
         activity?.SetTag("wrapped.year", year);
         activity?.SetTag("wrapped.bypass_cache", bypassCache);
 
+        // The allowlist is what may be calculated on demand. Any other server has a Wrapped only
+        // once an all-servers crunch has stored one, so a visitor can never trigger the heavy
+        // calculation for a server nobody chose to crunch.
         var allowedGuids = GetAllowedGuids();
-        if (!allowedGuids.Contains(serverGuid))
+        if (!allowedGuids.Contains(serverGuid)
+            && !await dbContext.ServerWrappedCaches.AsNoTracking().AnyAsync(c => c.ServerGuid == serverGuid && c.Year == year))
         {
             logger.LogWarning("Access blocked. Server Wrapped is not enabled for server GUID {ServerGuid}", serverGuid);
             activity?.SetTag("wrapped.result", "blocked");
@@ -149,18 +153,50 @@ public class WrappedService(
         return calculated;
     }
 
-    public async Task<IReadOnlyList<WrappedServerDto>> GetWrappedServersAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<WrappedServerDto>> GetWrappedServersAsync(int year = 2026, CancellationToken ct = default)
     {
         var allowedGuids = GetAllowedGuids();
+        var crunchedGuids = dbContext.ServerWrappedCaches.Where(c => c.Year == year).Select(c => c.ServerGuid);
         return await dbContext.Servers
             .AsNoTracking()
-            .Where(s => allowedGuids.Contains(s.Guid))
+            .Where(s => allowedGuids.Contains(s.Guid) || crunchedGuids.Contains(s.Guid))
             .OrderBy(s => s.Name)
-            .Select(s => new WrappedServerDto(s.Guid, s.Name))
+            .Select(s => new WrappedServerDto(s.Guid, s.Name, allowedGuids.Contains(s.Guid)))
             .ToListAsync(ct);
     }
 
-    public async Task CrunchAllServersWrappedAsync(int year, CancellationToken ct)
+    /// <summary>
+    /// A server needs this much combined playtime in the year to get a Wrapped from an
+    /// all-servers run. Below it there are no honours, rotation or busiest hours worth a page.
+    /// </summary>
+    internal const double MinServerPlayTimeMinutes = 600;
+
+    /// <summary>
+    /// Every server with real activity in the year, busiest first, so an interrupted run has
+    /// still covered the servers most likely to be opened. Playtime comes from PlayerServerStats,
+    /// which is already aggregated per player per week.
+    /// </summary>
+    private async Task<List<GameServer>> SelectActiveServersAsync(int year, CancellationToken ct)
+    {
+        var activeGuids = await dbContext.PlayerServerStats
+            .AsNoTracking()
+            .Where(pss => pss.Year == year)
+            .GroupBy(pss => pss.ServerGuid)
+            .Select(g => new { ServerGuid = g.Key, PlayTime = g.Sum(pss => pss.TotalPlayTimeMinutes) })
+            .Where(x => x.PlayTime >= MinServerPlayTimeMinutes)
+            .OrderByDescending(x => x.PlayTime)
+            .Select(x => x.ServerGuid)
+            .ToListAsync(ct);
+
+        var byGuid = await dbContext.Servers
+            .AsNoTracking()
+            .Where(s => activeGuids.Contains(s.Guid))
+            .ToDictionaryAsync(s => s.Guid, ct);
+
+        return [.. activeGuids.Where(byGuid.ContainsKey).Select(g => byGuid[g])];
+    }
+
+    public async Task CrunchAllServersWrappedAsync(int year, CancellationToken ct, bool allServers = false)
     {
         // Explicit default parentContext creates a root activity with a fresh traceId so this
         // crunch job (invoked either from the daily background service or an admin fire-and-forget
@@ -170,12 +206,18 @@ public class WrappedService(
         activity?.SetTag("wrapped.year", year);
 
         var allowedGuids = GetAllowedGuids();
-        var servers = await dbContext.Servers
-            .AsNoTracking()
-            .Where(s => allowedGuids.Contains(s.Guid))
-            .ToListAsync(ct);
+        var servers = allServers
+            ? await SelectActiveServersAsync(year, ct)
+            : await dbContext.Servers
+                .AsNoTracking()
+                .Where(s => allowedGuids.Contains(s.Guid))
+                .ToListAsync(ct);
+        activity?.SetTag("wrapped.all_servers", allServers);
         activity?.SetTag("wrapped.server_count", servers.Count);
-        logger.LogInformation("Starting pre-computation of Wrapped data for {Count} whitelisted servers for year {Year}", servers.Count, year);
+        logger.LogInformation("Starting pre-computation of Wrapped data for {Count} {Selection} servers for year {Year}",
+            servers.Count, allServers ? "active" : "whitelisted", year);
+
+        int completed = 0;
 
         int failures = 0;
         foreach (var server in servers)
@@ -205,6 +247,11 @@ public class WrappedService(
                 serverActivity?.SetStatus(ActivityStatusCode.Error, ex.Message);
                 logger.LogError(ex, "Failed to pre-compute wrapped data for server: {ServerName} ({Guid})", server.Name, server.Guid);
             }
+
+            // One line per server: an all-servers run is long enough to need "is it moving".
+            completed++;
+            logger.LogInformation("Server Wrapped crunch progress: {Done}/{Total} ({ServerName}, {Failures} failures)",
+                completed, servers.Count, server.Name, failures);
 
             await Task.Delay(50, ct);
         }

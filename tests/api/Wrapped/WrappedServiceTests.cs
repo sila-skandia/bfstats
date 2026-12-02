@@ -734,19 +734,58 @@ public class WrappedServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetWrappedServersAsync_ListsOnlyTheServersWrappedIsEnabledFor()
+    public async Task GetWrappedServersAsync_ListsTheAllowlistAsFeaturedAndCrunchedServersBesideIt()
     {
-        var allowed = _configuration.GetSection("ServerWrapped:AllowedGuids").Get<List<string>>()
-            ?? ["7b3a63-12e36b3-6dac2c-8c0a76c", "42b98b-61f0b93-183a06c-49be6b0"];
         _dbContext.Servers.AddRange(
-            new GameServer { Guid = allowed[0], Name = "Has Wrapped", GameId = "bf1942", Timezone = "UTC" },
-            new GameServer { Guid = "not-on-the-list", Name = "No Wrapped", GameId = "bf1942", Timezone = "UTC" });
+            new GameServer { Guid = "test-server-guid", Name = "Allowlisted", GameId = "bf1942", Timezone = "UTC" },
+            new GameServer { Guid = "crunched-guid", Name = "Crunched", GameId = "bf1942", Timezone = "UTC" },
+            new GameServer { Guid = "neither-guid", Name = "Neither", GameId = "bf1942", Timezone = "UTC" });
+        _dbContext.ServerWrappedCaches.Add(new ServerWrappedCache
+        {
+            ServerGuid = "crunched-guid", Year = 2026, JsonData = "{}", CalculatedAt = Instant.FromUtc(2026, 12, 3, 0, 0)
+        });
         await _dbContext.SaveChangesAsync();
 
-        var servers = await _service.GetWrappedServersAsync();
+        var servers = await _service.GetWrappedServersAsync(2026);
 
-        Assert.Contains(servers, s => s.ServerGuid == allowed[0] && s.ServerName == "Has Wrapped");
-        Assert.DoesNotContain(servers, s => s.ServerGuid == "not-on-the-list");
+        Assert.Contains(servers, s => s.ServerGuid == "test-server-guid" && s.Featured);
+        Assert.Contains(servers, s => s.ServerGuid == "crunched-guid" && !s.Featured);
+        Assert.DoesNotContain(servers, s => s.ServerGuid == "neither-guid");
+    }
+
+    [Fact]
+    public async Task CrunchAllServersWrappedAsync_AllServers_CrunchesActiveServersOffTheAllowlist()
+    {
+        _dbContext.Servers.AddRange(
+            new GameServer { Guid = "busy-guid", Name = "Busy", GameId = "bf1942", Timezone = "UTC" },
+            new GameServer { Guid = "dead-guid", Name = "Dead", GameId = "bf1942", Timezone = "UTC" });
+        _dbContext.PlayerServerStats.AddRange(
+            new PlayerServerStats { ServerGuid = "busy-guid", PlayerName = "A", Year = 2026, Week = 23, TotalRounds = 40, TotalPlayTimeMinutes = WrappedService.MinServerPlayTimeMinutes + 1 },
+            new PlayerServerStats { ServerGuid = "dead-guid", PlayerName = "A", Year = 2026, Week = 23, TotalRounds = 1, TotalPlayTimeMinutes = 5 });
+        await _dbContext.SaveChangesAsync();
+
+        await _service.CrunchAllServersWrappedAsync(2026, CancellationToken.None, allServers: true);
+
+        var cached = await _dbContext.ServerWrappedCaches.AsNoTracking().Select(c => c.ServerGuid).ToListAsync();
+        Assert.Contains("busy-guid", cached);
+        Assert.DoesNotContain("dead-guid", cached);
+
+        // Off the allowlist, but crunched: it can now be read, and the quiet one still cannot.
+        Assert.NotNull(await _service.GetServerWrappedAsync("busy-guid", 2026));
+        Assert.Null(await _service.GetServerWrappedAsync("dead-guid", 2026));
+    }
+
+    [Fact]
+    public async Task CrunchAllServersWrappedAsync_WithoutAllServers_StillUsesTheAllowlist()
+    {
+        _dbContext.Servers.Add(new GameServer { Guid = "busy-guid", Name = "Busy", GameId = "bf1942", Timezone = "UTC" });
+        _dbContext.PlayerServerStats.Add(
+            new PlayerServerStats { ServerGuid = "busy-guid", PlayerName = "A", Year = 2026, Week = 23, TotalRounds = 40, TotalPlayTimeMinutes = 9000 });
+        await _dbContext.SaveChangesAsync();
+
+        await _service.CrunchAllServersWrappedAsync(2026, CancellationToken.None);
+
+        Assert.Empty(await _dbContext.ServerWrappedCaches.AsNoTracking().ToListAsync());
     }
 
     [Fact]

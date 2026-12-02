@@ -53,9 +53,12 @@ onMounted(async () => {
   wrappedServers.value = await fetchWrappedServers()
 })
 
-/** On a server's page: this server, when it has a Wrapped. Elsewhere: every server that has one. */
+/**
+ * On a server's page: this server, when it has a Wrapped. Elsewhere: the featured few. An
+ * all-servers crunch gives dozens of servers a Wrapped, far too many to list by name.
+ */
 const serverLinks = computed<WrappedServer[]>(() => {
-  if (props.context !== 'server') return wrappedServers.value
+  if (props.context !== 'server') return wrappedServers.value.filter(s => s.featured)
   return wrappedServers.value.filter(s => s.serverGuid === props.serverGuid)
 })
 

@@ -10,15 +10,20 @@ public interface IWrappedService
     Task<ServerWrappedResponseDto?> GetServerWrappedAsync(string serverGuid, int year = 2026, bool bypassCache = false);
 
     /// <summary>
-    /// The servers Server Wrapped is enabled for, so a page can link to a server's Wrapped
-    /// without first asking for the whole payload to learn whether it exists.
+    /// The servers that have a Server Wrapped for the year (the allowlist, plus any server an
+    /// all-servers run has crunched), so a page can link to a server's Wrapped without first
+    /// asking for the whole payload to learn whether it exists.
     /// </summary>
-    Task<IReadOnlyList<WrappedServerDto>> GetWrappedServersAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<WrappedServerDto>> GetWrappedServersAsync(int year = 2026, CancellationToken ct = default);
 
     /// <summary>
     /// Background job method to compute and store Server Wrapped aggregates in the database cache.
     /// </summary>
-    Task CrunchAllServersWrappedAsync(int year, CancellationToken ct);
+    /// <param name="allServers">
+    /// When set, crunches every server with real activity in the year (busiest first) instead of
+    /// only the configured allowlist.
+    /// </param>
+    Task CrunchAllServersWrappedAsync(int year, CancellationToken ct, bool allServers = false);
 
     /// <summary>
     /// Gets pre-computed or computed-on-demand Wrapped statistics for a given player, server (or "global" for all servers), and year.

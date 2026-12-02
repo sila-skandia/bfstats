@@ -227,3 +227,15 @@ with a `PlayerStatsMonthly` row for the year, busiest first, so an interrupted r
 covered the players most likely to be looked up. A player the run has not reached yet is still
 calculated on demand when their page is opened. Follow it in Seq by the
 "Player Wrapped crunch progress" lines.
+
+## Server Wrapped for every server (2026-12-03)
+
+`POST /stats/admin/jobs/server-wrapped-crunch?allServers=true`, or "All servers" in the admin
+Cron tab's Crunch Server Wrapped selector. It crunches every server with at least ten combined
+player-hours in the year (`WrappedService.MinServerPlayTimeMinutes`), busiest first, one at a
+time, logging a "Server Wrapped crunch progress" line per server.
+
+The allowlist (`ServerWrapped:AllowedGuids`) still decides two things: which servers the daily
+5 AM job refreshes, and which may be calculated on demand. A server off the allowlist is readable
+only once a crunch has stored its Wrapped, so a visitor cannot trigger the calculation for it,
+and its numbers stay as they were at the last all-servers run until the next one.

@@ -13,6 +13,8 @@ export const isWrappedSeason = (now = Date.now()) => now >= SEASON_FROM && now <
 export interface WrappedServer {
   serverGuid: string
   serverName: string
+  /** On the configured allowlist: the few a page advertises by name. */
+  featured: boolean
 }
 
 // One request per page load, shared by every banner on it.

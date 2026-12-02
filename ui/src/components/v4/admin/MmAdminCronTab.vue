@@ -139,16 +139,29 @@
         <li class="mm-admin-cron__item">
           <div class="mm-admin-cron__body-text">
             <span class="mm-admin-cron__name">Crunch Server Wrapped</span>
-            <span class="mm-admin-cron__desc">Pre-computes and caches 2026 statistics for all servers. Fire-and-forget.</span>
+            <span class="mm-admin-cron__desc">
+              {{
+                serverWrappedAllServers
+                  ? 'Pre-computes and caches 2026 statistics for every server with real 2026 activity, busiest first. Each one gets a Server Wrapped link on its own page.'
+                  : 'Pre-computes and caches 2026 statistics for the allowlisted servers.'
+              }}
+              Fire-and-forget; progress is logged per server.
+            </span>
           </div>
-          <button
-            type="button"
-            class="mm-admin-btn mm-admin-btn--ghost mm-admin-btn--sm"
-            :disabled="jobRunning !== null"
-            @click="runJob('server-wrapped-crunch', false)"
-          >
-            Start
-          </button>
+          <div class="mm-admin-cron__actions">
+            <select v-model="serverWrappedAllServers" class="mm-admin-select mm-admin-cron__select">
+              <option :value="false">Allowlist</option>
+              <option :value="true">All servers</option>
+            </select>
+            <button
+              type="button"
+              class="mm-admin-btn mm-admin-btn--ghost mm-admin-btn--sm"
+              :disabled="jobRunning !== null"
+              @click="runJob('server-wrapped-crunch', false)"
+            >
+              Start
+            </button>
+          </div>
         </li>
 
         <li class="mm-admin-cron__item">
@@ -308,6 +321,8 @@ const aggregateBackfillTier = ref(1)
 // 0 keeps the original behaviour (the configured allowlist); anything higher crunches that many
 // of the year's busiest players instead, and ALL_PLAYERS crunches everyone.
 const ALL_PLAYERS = -1
+// false keeps the original behaviour (the configured allowlist).
+const serverWrappedAllServers = ref(false)
 const playerWrappedTopPlayers = ref(0)
 const neo4jSyncFromDate = ref('')
 const neo4jBackfillFromDate = ref('2026-01-01')
@@ -364,7 +379,7 @@ async function runJob(jobKey: string, _isBlocking: boolean) {
       fn = adminJobsService.triggerRunAll
       break
     case 'server-wrapped-crunch':
-      fn = adminJobsService.triggerServerWrappedCrunch
+      fn = () => adminJobsService.triggerServerWrappedCrunch(serverWrappedAllServers.value)
       break
     case 'player-wrapped-crunch':
       fn = () => adminJobsService.triggerPlayerWrappedCrunch(

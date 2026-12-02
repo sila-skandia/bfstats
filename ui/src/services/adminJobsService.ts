@@ -207,9 +207,14 @@ export function getNeo4jMigrationStatus(): Promise<{
   });
 }
 
-/** Fire-and-forget. Pre-computes Server Wrapped data for all servers. Returns 202 Accepted. */
-export function triggerServerWrappedCrunch(): Promise<{ message?: string; error?: string }> {
-  return request('/server-wrapped-crunch');
+/**
+ * Fire-and-forget. Pre-computes Server Wrapped data. Returns 202 Accepted.
+ *
+ * With no argument it crunches the configured allowlist. Pass `allServers` for every server
+ * with real activity in the year, busiest first.
+ */
+export function triggerServerWrappedCrunch(allServers = false): Promise<{ message?: string; error?: string }> {
+  return request(`/server-wrapped-crunch${allServers ? '?allServers=true' : ''}`);
 }
 
 /**
