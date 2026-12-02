@@ -15,6 +15,7 @@ import MmAddAliasModal from '@/components/v4/MmAddAliasModal.vue'
 import MmBaseModal from '@/components/v4/MmBaseModal.vue'
 import MmGameProfilesPanel from '@/components/v4/MmGameProfilesPanel.vue'
 import MmSignedInAppsPanel from '@/components/v4/MmSignedInAppsPanel.vue'
+import MmConnectedGamesPanel from '@/components/v4/MmConnectedGamesPanel.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -610,6 +611,8 @@ const handleDeleteAccount = async () => {
         style="margin-top: 24px"
         @count="signedInAppCount = $event"
       />
+      <!-- Connected games: BF1942 Remastered signed in with a code (features/game-sign-in) -->
+      <MmConnectedGamesPanel v-if="activeTab === 'apps'" style="margin-top: 32px" />
 
       <!-- Tournaments tab -->
       <section v-if="activeTab === 'tournaments'" style="margin-top: 24px">

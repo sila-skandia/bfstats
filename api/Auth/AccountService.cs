@@ -208,6 +208,9 @@ public class AccountService(
         // An app's unexchanged codes; its sign-ins are refresh tokens, in sessions above.
         var appCodes = await context.AppAuthorizationCodes.Where(x => x.UserId == userId).ToListAsync(cancellationToken);
         var resetLinks = await context.PasswordResetTokens.Where(x => x.UserId == userId).ToListAsync(cancellationToken);
+        // The game's sign-ins and the codes it approved (features/game-sign-in).
+        var gameTokens = await context.GameTokens.Where(x => x.UserId == userId).ToListAsync(cancellationToken);
+        var gameCodes = await context.GameDeviceCodes.Where(x => x.UserId == userId).ToListAsync(cancellationToken);
 
         context.UserPlayerNames.RemoveRange(aliases);
         context.GameProfiles.RemoveRange(gameProfiles);
@@ -216,6 +219,8 @@ public class AccountService(
         context.RefreshTokens.RemoveRange(sessions);
         context.AppAuthorizationCodes.RemoveRange(appCodes);
         context.PasswordResetTokens.RemoveRange(resetLinks);
+        context.GameTokens.RemoveRange(gameTokens);
+        context.GameDeviceCodes.RemoveRange(gameCodes);
 
         // Comments are the user's own words and carry the in-game alias they
         // posted under, so they go with the account rather than being reassigned

@@ -298,6 +298,16 @@ const routes: RouteRecordRaw[] = [
       }
     },
     {
+      // BF1942 Remastered asks to connect: the player approves its code (features/game-sign-in).
+      path: '/link',
+      name: 'game-link',
+      component: () => import('../views/v4/GameLinkV4.vue'),
+      meta: {
+        title: 'Connect BF1942 Remastered · bfstats.io',
+        description: 'Connect BF1942 Remastered on your computer to your bfstats.io account.'
+      }
+    },
+    {
       // An app on this computer signing in through the browser (features/app-sign-in).
       path: '/auth/app',
       name: 'auth-app',

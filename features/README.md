@@ -305,6 +305,7 @@ folder answers.
 | [asset-batch-downloads](asset-batch-downloads/README.md) | build | Why does opening a level take twenty seconds of downloads, and what asks for its assets at once? |
 | [loading-download-progress](loading-download-progress/README.md) | build | How does the loading screen show that files are still downloading while its bar waits? |
 | [app-sign-in](app-sign-in/README.md) | In progress | The relay app signs in to bfstats.io through the browser (PKCE, loopback redirect, an Allow page), so it can list and switch game profiles itself |
+| [game-sign-in](game-sign-in/README.md) | Done | BF1942 Remastered signs in with a device code (RFC 8628): /link on the site, a scoped game token, recording uploads from the game, Connected games on the dashboard |
 | [game-profiles](game-profiles/README.md) | In progress | BF1942 profiles (player name, control maps) imported once on the site's profile page and kept on the bfstats.io account, so the viewer and the relay use them on any machine |
 | [play-site-load-speed](play-site-load-speed/README.md) | build | Why did play.bfstats.io take seconds to show its menu and flash the mesh site, and how is its code cached? |
 

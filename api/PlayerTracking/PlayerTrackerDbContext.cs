@@ -93,6 +93,9 @@ public class PlayerTrackerDbContext : DbContext
     // BF1942 profiles stored on the account (features/game-profiles)
     public DbSet<GameProfile> GameProfiles { get; set; }
     public DbSet<api.AppSignIn.Models.AppAuthorizationCode> AppAuthorizationCodes { get; set; }
+    // BF1942 Remastered's device-code sign-in and its tokens (features/game-sign-in)
+    public DbSet<api.GameSignIn.Models.GameDeviceCode> GameDeviceCodes { get; set; }
+    public DbSet<api.GameSignIn.Models.GameToken> GameTokens { get; set; }
     // One-time password reset links (features/password-reset)
     public DbSet<api.Auth.Models.PasswordResetToken> PasswordResetTokens { get; set; }
 
@@ -1411,6 +1414,60 @@ public class PlayerTrackerDbContext : DbContext
         ConfigureShorts(modelBuilder);
         ConfigureGameProfiles(modelBuilder);
         ConfigureAppSignIn(modelBuilder);
+        ConfigureGameSignIn(modelBuilder);
+    }
+
+    /// <summary>The game's device-code sign-in and its tokens (features/game-sign-in). Only
+    /// hashes of the codes and tokens are stored; both go with the user.</summary>
+    private static void ConfigureGameSignIn(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<api.GameSignIn.Models.GameDeviceCode>(code =>
+        {
+            code.HasKey(c => c.Id);
+            code.HasIndex(c => c.DeviceCodeHash).IsUnique();
+            code.HasIndex(c => c.UserCodeHash).IsUnique();
+            code.HasIndex(c => c.UserId);
+            code.Property(c => c.DeviceCodeHash).HasMaxLength(64);
+            code.Property(c => c.UserCodeHash).HasMaxLength(64);
+            code.Property(c => c.Device).HasMaxLength(64);
+            code.Property(c => c.CreatedAt).HasConversion(v => FormatInstant(v), v => ParseInstant(v));
+            code.Property(c => c.ExpiresAt).HasConversion(v => FormatInstant(v), v => ParseInstant(v));
+            code.Property(c => c.LastPolledAt).HasConversion(
+                v => v.HasValue ? FormatInstant(v.Value) : null,
+                v => v != null ? ParseInstant(v) : null);
+            code.Property(c => c.ApprovedAt).HasConversion(
+                v => v.HasValue ? FormatInstant(v.Value) : null,
+                v => v != null ? ParseInstant(v) : null);
+            code.Property(c => c.DeniedAt).HasConversion(
+                v => v.HasValue ? FormatInstant(v.Value) : null,
+                v => v != null ? ParseInstant(v) : null);
+            code.Property(c => c.ClaimedAt).HasConversion(
+                v => v.HasValue ? FormatInstant(v.Value) : null,
+                v => v != null ? ParseInstant(v) : null);
+            code.HasOne(c => c.User)
+                .WithMany()
+                .HasForeignKey(c => c.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<api.GameSignIn.Models.GameToken>(token =>
+        {
+            token.HasKey(t => t.Id);
+            token.HasIndex(t => t.TokenHash).IsUnique();
+            token.HasIndex(t => t.UserId);
+            token.Property(t => t.TokenHash).HasMaxLength(64);
+            token.Property(t => t.Device).HasMaxLength(64);
+            token.Property(t => t.Scope).HasMaxLength(128);
+            token.Property(t => t.CreatedAt).HasConversion(v => FormatInstant(v), v => ParseInstant(v));
+            token.Property(t => t.LastUsedAt).HasConversion(v => FormatInstant(v), v => ParseInstant(v));
+            token.Property(t => t.RevokedAt).HasConversion(
+                v => v.HasValue ? FormatInstant(v.Value) : null,
+                v => v != null ? ParseInstant(v) : null);
+            token.HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 
     /// <summary>The one-time codes the browser hand-off mints for an app (features/app-sign-in).
