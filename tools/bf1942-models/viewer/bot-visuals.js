@@ -1389,7 +1389,7 @@ export function createBotVisuals(page) {
       // A replayed man's recorded aim (`replay-bodies.js` sets `bot.aim`,
       // `aimAt`): his torso turned and bent to it over the pose just drawn, as
       // his rounds and his camera are (`replay-gait.js` `bendTorso`). Play's
-      // own bots carry none. Off swimming and in a blast's or the chute's held
+      // own bots carry none. Off in a blast's or the chute's held
       // pose; lying it bends by the lie limits (`drawnAimPitch`, ANIM-23).
       // His legs turned toward a strafe and his spine back to his aim
       // (`strafe-lean.js`, ledger ANIM-21), before the aim bend, which then
@@ -1405,9 +1405,11 @@ export function createBotVisuals(page) {
           const bone = findBone(vis.rig.scene, TORSO_ROOT_BONE);
           vis.aimBend = Object.assign(makeAimBend(), { rig: vis.rig, bone });
         }
-        // Lying takes the template's lie pitch limits (ANIM-23).
+        // Lying takes the template's lie pitch limits (ANIM-23). A swimmer bends too: the engine's bend is off only under
+        // state flag 0x4 (`BFSoldier::updateAnimations` 0x0826e691), and the swim states carry 0x2 | 0x8, so looking down puts
+        // his head under the water.
         bendTorso(vis.aimBend.bone, vis.aimBend, vis.group, aim,
-          Boolean(aim) && stanceBends(stance) && !swimWant && !heldWant, dt, stance);
+          Boolean(aim) && stanceBends(stance) && !heldWant, dt, stance);
       }
       syncCanopy(vis, bot, heldPair, dt);
     }
