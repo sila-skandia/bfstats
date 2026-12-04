@@ -99,6 +99,7 @@ it over the base archive (Strasbourg's replaces Conquest's spawners).
 |---|---|---|---|
 | strasbourg | `Strasbourg Fix 28-12-2021.zip` plus `strasbourg_003.rfa` (Conquest spawner patch) | 2026-10-20 | 2026-10-20 |
 | 76 levels, listed below | `community-mappack-by-michaels/` (78 archives) | 2026-11-09 | 2026-11-09 |
+| strasbourg_day_two | `Strasbourg Day Two/strasbourg_day_two.rfa` (2024-09-03 release, renamed from `strasbourg_day2.rfa`) | 2026-12-05 | 2026-12-05 |
 
 The michaels pack holds 78 archives. `Invasion_of_the_Philippines.rfa` is
 byte-identical to retail's (same SHA-1) and was left out, and
@@ -187,6 +188,51 @@ A spawn that "does nothing on Done" was reported on Attack on Pearl Harbor.
 It did not reproduce on the live site by the map link (both sides, Conquest),
 by Instant Battle (CoOp with bots, Done and Enter), or in the pass (10 kits on
 both sides). Open until it is seen again.
+
+## Strasbourg Day Two (2026-12-05)
+
+A separate level from `strasbourg`, not a patch to it: its own folder
+(`bf1942/levels/strasbourg_day_two/`), its own textures and Pak40 set, and its
+own spawners. The 2024 changelog moves the Axis light-tank pads at the
+Cathedral and Hotel off the Allied ones, drops the team locks, puts back
+`trainmark01`, shrinks the combat area and swaps a Priest for a Sherman in the
+Allied main base. It is also the first level in vanilla's tree that lays kits on
+pads (`loadouts.json` `pads`: `GB_Assault`, `GB_Scout`, `German_Assault`,
+`German_Scout`).
+
+It ran the 2026-11-09 recipe from a root seeded off the live volume
+(`~/.cache/community-bake-sdt`). The scene bake took about 3 min (142 MB of glb
+down to 29 MB). Only the level folder, `maps.json`, `loadouts.json`,
+`menu-levels.json` with its thumbnail, the skin, `skins.json` and `mods.json`
+were published, through a second root that held nothing else. The bake's
+vehicle-sound, sonar and spotting tables, `_shared/load/` and every shared
+sample were already live and identical.
+
+**The skins pass from the live volume.** The Mac's models tree is partial, and
+its glbs now live in the content-addressed `glbs/` store, so the pass ran over
+a header-only stage: every glb the pass reads (each `models.json` row's `glb`,
+`cockpit` and variants by `sha`, the rigs and poses by their index's `sha`,
+the soldier skins, the kit and deployable glbs, `_shared/effects.glb`) was
+written as its 20-byte header plus its JSON chunk, fetched by HTTP range. That
+was 703 files in 49 s. The stage reproduced the live Berlin and El Alamein rows
+exactly. Battle of Britain matched too, apart from the letter case of its
+archive paths. Day Two's row repaints the Pak40's five textures from its own
+`Texture/`. Unlike `strasbourg`, it ships no `spitfire_a.dds`, so its Spitfire
+keeps vanilla's paint.
+
+**The duplicate `community` row.** Live `mods.json` held two `community` rows.
+The second came from `scan()`, which described an empty
+`maps/mods/community/_shared` folder (left by an on-demand fetch) as a tree of
+its own, with no levels and zero counts. `scan()` now skips that id
+(`tests/test_community_maps.py` `test_a_community_folder_is_not_a_tree`), and
+the republished registry has one row with 78 levels.
+
+**Verified live** on replay `kxe59z8qxv` (3:07, 29 Nov 2026).
+`audit_replay_assets.mjs` played the whole replay. All 31 vehicles were drawn,
+the page raised no errors and no asset was unpublished. The one "gap" is
+`assets.json`, the optional prefetch list that no level on the volume has yet.
+`spot_check_live.mjs` spawned at German Barracks with the SG44 rig, boarded a
+Sherman and drove it 36 m.
 
 ## A batch from a machine without vanilla's tree (2026-11-09)
 

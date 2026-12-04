@@ -49,6 +49,14 @@ class ManifestTests(unittest.TestCase):
         # Vanilla counts the levels its own list shows.
         self.assertEqual(2, mods["bf1942"]["counts"]["maps"])
 
+    def test_a_community_folder_is_not_a_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            viewer = _viewer(Path(tmp), ["Wake", "strasbourg"])
+            (viewer / "maps" / "mods" / "community" / "_shared").mkdir(parents=True)
+            (viewer / "models" / "mods" / "community").mkdir(parents=True)
+            ids = [m["id"] for m in bmm.scan(viewer)]
+        self.assertEqual(1, ids.count("community"))
+
     def test_no_community_level_no_view(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             viewer = _viewer(Path(tmp), ["Wake", "Coral_sea"])

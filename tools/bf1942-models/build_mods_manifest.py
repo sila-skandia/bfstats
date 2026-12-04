@@ -245,7 +245,12 @@ def scan(viewer: Path) -> list[dict]:
         if not root.is_dir():
             continue
         for child in sorted(root.iterdir()):
-            if child.is_dir() and child.name.lower() not in ids:
+            # `community` is a view of vanilla's tree, never a tree: a
+            # `maps/mods/community/` folder (an on-demand fetch made one on
+            # the Mac) must not add a second, empty `community` row, which
+            # `mods.js` finds first by id.
+            if child.is_dir() and child.name.lower() not in ids \
+                    and child.name.lower() != COMMUNITY_ID:
                 ids.append(child.name.lower())
     for mod_id in sorted(ids):
         entries.append(describe(
