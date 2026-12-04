@@ -512,9 +512,20 @@ export function createFootBody(page) {
     const clips = pair?.graftOf ? await footBodyClips(pair.graftOf) : weaponClips;
     if (mine !== footBodies.footBodyToken) return null;
     if (!pair) return null;
-    disposeFootBody();
     const body = skeletonClone(pair.scene);
     page.bindDynamicShading(body);
+    // Dressed before it replaces the body he has: swapped in bare, a weapon
+    // change drew a bare head for the frames the helmet took to load (T-0020).
+    const kit = footKit();
+    if (kit) {
+      try {
+        await footBodies.soldierDress.dress(body, kit, () => mine === footBodies.footBodyToken);
+      } catch (err) {
+        console.warn('3P body kit:', err);
+      }
+    }
+    if (mine !== footBodies.footBodyToken) { disposeFootBodyScene(body); return null; }
+    disposeFootBody();
     const rig = buildFootBodyRig(body, [...pair.animations, ...clips], weapon);
     body.visible = false;
     page.scene.add(body);
@@ -527,6 +538,8 @@ export function createFootBody(page) {
                  draws: rig.draws, idles: rig.idles, sign: rig.sign,
                  relax: new IdleClock(), fidget: new IdleClock(), relaxed: false,
                  graftOf: pair.graftOf ?? null };
+    // Already wearing `kit`; a kit changed during the dressing is changed here.
+    if (kit) footBodies.footBody.kit = kit;
     dressFootBody();
     // The item in the hands changed: the new body draws it (`Ub_<Pose>
     // RaiseWeapon<W>`, a cut, then the pose).
