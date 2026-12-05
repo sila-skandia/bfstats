@@ -223,7 +223,7 @@ one in `group:bfv-pushers`. If device approval is on, approve their machine.
 
 Members cannot open the admin console, and with the policy above their client
 lists only `bfstats-k8s`. What they do see is the tailnet's name when they join,
-which for a personal tailnet can be the login it was made with.
+which for a personal tailnet is the login it was made with: here the alias.
 
 ### 6. What they do
 
@@ -338,16 +338,42 @@ console can be revoked there.
 
 ## Operator, measured
 
-- Running 2026-12-06: `bfstats-k8s.taile376c1.ts.net`, `API server proxy in auth
-  mode is listening on :443`, 23Mi and 2m CPU three minutes after start, no
-  restarts.
+- Running 2026-12-06 in the owner's alias tailnet: `bfstats-k8s.tail68ce44.ts.net`,
+  `API server proxy in auth mode is listening on :443`, registered tagged (its
+  login is its own node name), 19-23Mi and 2-3m CPU after start, no restarts,
+  no errors.
 - It runs as root inside its container (tsnet keeps its files under
   `/root/.config`), with no capabilities, no privilege escalation and the
   RuntimeDefault seccomp profile; hence the namespace's `restricted` warning.
-- The tailnet's name is the owner's personal Gmail login; a member sees it when
-  they join. The console's General page sets a display name that replaces it
-  in the client and on the login page; the DNS name (`taile376c1.ts.net`)
-  carries no name.
+- **Which tailnet.** It first joined the owner's personal tailnet, whose name
+  is the personal Gmail login every member sees on joining. The owner moved it
+  the same day to a tailnet made with the alias login (same policy, tests naming
+  the alias). Nobody had been invited to the first one.
+
+## Moving the operator to another tailnet
+
+The operator keeps its tailnet identity in the Secret `operator` (namespace
+`tailscale`), which it creates itself; new OAuth credentials alone change
+nothing, because it signs back in with the saved identity. To move it:
+
+1. In the new tailnet: the policy's `tagOwners` and grants (step 1.2), MagicDNS
+   and HTTPS certificates, and an OAuth client as in step 1.3.
+2. Overwrite the credentials (prompts without echo):
+   ```bash
+   printf 'client id: '; read -rs TS_ID; echo; printf 'client secret: '; read -rs TS_SECRET; echo; kubectl --context hetzner -n tailscale create secret generic operator-oauth --from-file=client_id=<(printf %s "$TS_ID") --from-file=client_secret=<(printf %s "$TS_SECRET") --dry-run=client -o yaml | kubectl --context hetzner apply -f -; unset TS_ID TS_SECRET
+   ```
+3. Drop the old identity and restart; it signs in fresh and writes a new one:
+   ```bash
+   kubectl --context hetzner -n tailscale delete secret operator
+   ```
+   ```bash
+   kubectl --context hetzner -n tailscale rollout restart deployment/operator
+   ```
+4. In the old tailnet: remove the `bfstats-k8s` machine, delete the old OAuth
+   client and revoke any `tag:k8s` keys left.
+
+The hostname stays `bfstats-k8s`, so `tailscale configure kubeconfig
+bfstats-k8s` works the same for anyone in the new tailnet.
 
 ## Open
 
@@ -356,6 +382,10 @@ console can be revoked there.
 - [x] Steps 1.1, 1.3 and 3: HTTPS certificates, the OAuth client and the
       `operator-oauth` Secret (owner); operator restarted, Running, on the tailnet.
 - [x] The old annotations: removed, live and in the repo (2026-12-06).
-- [ ] Step 5: the invite (owner).
+- [x] Moved to the alias tailnet (2026-12-06): new OAuth client and Secret,
+      old identity dropped, operator on `tail68ce44.ts.net`.
+- [ ] The old personal tailnet: remove `bfstats-k8s`, delete the OAuth client,
+      revoke leftover `tag:k8s` keys (owner).
+- [ ] Step 5: the invite, from the alias tailnet (owner).
 - [ ] First real push through the tailnet by them, then the operator's measured
       memory peak written into its limit.
