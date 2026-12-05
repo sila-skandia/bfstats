@@ -57,7 +57,7 @@ class PendingSpriteTests(unittest.TestCase):
         self.assertIn("if (onItsWay) return null;", hud)
         feed = (ROOT / "viewer" / "hud-feed.js").read_text()
         self.assertIn("new Hud({ canvas: hudCanvas, sprite, pending,", feed)
-        self.assertIn("if (wanted.has(name)) hudFeed.gameHud?.requestRepaint();", feed)
+        self.assertIn("if (wanted) hudFeed.gameHud?.requestRepaint();", feed)
 
 
 if __name__ == "__main__":

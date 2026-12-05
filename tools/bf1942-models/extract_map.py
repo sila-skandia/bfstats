@@ -376,12 +376,19 @@ def _gameplay_objects(files, level: str, mode: str | None = None):
 
 
 def load_level(game_dir: Path, mod: str, level: str,
-               chain: list[Path] | None = None) -> tuple:
+               chain: list[Path] | None = None, *, terrain: bool = True) -> tuple:
+    """`(files, info, heightmap, paths)` for one level. With `terrain` False
+    a level whose archives ship no `Init/Terrain.con` or heightmap still
+    loads, for a reader that wants only its templates (statics, flags,
+    spawners): its terrain is the default one and its heightmap None. Some
+    FHSW and FHSWEurope levels on this Mac's install are like that (their
+    terrain is on the Linux PC's, features/bf1918-extraction)."""
     paths = find_level_archives(game_dir, mod, level, chain=chain)
     if not paths:
         sys.exit(f"no level archive for {mod}/{level}")
     files = load_level_files(paths, level)
-    terrain_text = _read_text(files, "Init/Terrain.con")
+    terrain_text = (_read_text(files, "Init/Terrain.con")
+                    if terrain or files.find("Init/Terrain.con") else "")
     info = LevelInfo(name=level, terrain=parse_terrain_con(terrain_text))
     borrowed = borrowed_levels(info.terrain, level)
     if borrowed:
@@ -462,6 +469,8 @@ def load_level(game_dir: Path, mod: str, level: str,
                                         spawned=union_spawned_objects(info))
     heightmap_path = terrain_file(files, info.terrain.heightmap_file, "Heightmap.raw")
     if heightmap_path is None:
+        if not terrain:
+            return files, info, None, paths
         raise KeyError(f"no heightmap: {info.terrain.heightmap_file or 'Heightmap.raw'}")
     heightmap = decode_heightmap(
         files.read(heightmap_path), info.terrain.world_size, info.terrain.y_scale,

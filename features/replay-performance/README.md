@@ -9,7 +9,8 @@ the replay's own overheads cut?
 
 Done (2026-09-29), in two passes; phones on 2026-11-13 ("Phones" below);
 a phone's sound and a full server's frame on 2026-11-14 ("A phone at a
-full server" below).
+full server" below); a phone's memory on 2026-12-05 ("A phone's memory"
+below).
 The 2026-09-29 passes: the overheads first, then what the first
 pass left open (the samples' memory, the hulls built before the round shows,
 the drag). The overheads were the replay's own. Nothing server-side.
@@ -246,6 +247,255 @@ sound cuts.
   build on this machine, and no headless browser can show a phone's audio
   thread running dry. The numbers above are the load that was removed.
 
+## A phone's memory
+
+The 2026-12-05 report, relayed by the owner: on an iPhone 17 the Strasbourg
+Day Two recording "loads in a loop" and never plays. The owner's guess was
+the phone holding on to an old version of the page, with no way to
+hard-refresh.
+
+It was not an old page. `map.html` is served `no-cache`, every module it
+imports sits under a hashed `/_v/<hash>/` path, and the site has no service
+worker, so a phone that loads the page again gets the current one. A page
+that loads itself again and again is iOS's memory limit. Safari's page
+process is killed, with no event the page can see, once it holds more than
+its limit, and Safari loads the page again, until it gives up with "A
+problem repeatedly occurred" (WebKit bug 300782). Apple publishes no limit.
+A WebKit engineer put it at about 1.5 GB on most iPhones, and at 4 GB and
+more on an iPad with 8 GB (WebKit bug 268816, 2024); reports have a page
+killed at about 1.5 GB on an iPhone 12 Pro and 3 GB on a 15 Pro (WebKit bug
+277848), and at 2,048 MB on a 17 Pro on iOS 26 (Apple's developer forums,
+2026). Since 2024 WebKit charges a page for the IOSurfaces and Metal
+resources its GPU process makes for it (webkit-changes, March 2024): the
+page's WebGL textures, and the bitmaps they were decoded into, count
+against the page's limit.
+
+### Measured
+
+Playwright's WebKit as an iPhone 15 Pro (402x874, 3x, touch) on the owner's
+M5 Max, on the phone profile as a phone gets it. A recording opens from its
+start, plays, is sought to 60 s, and is watched for 170 s in all. macOS's
+`footprint` reads WebKit's page process and its GPU process together every
+250 ms, and the kernel keeps each one's own peak (`phys_footprint_peak`).
+The GPU process holds about 250 MB of its own before a page draws anything;
+what is over that is the page's, which is what iOS charges the page. "Peak"
+is the highest the two reached together, "playing" their median while the
+round plays, "GL textures" what the page allocated.
+
+Day Two, twice each, before (the live site) and after (this change):
+
+| Strasbourg Day Two, iPhone | Before | After |
+|---|---|---|
+| Peak, page and GPU process | 3,377 and 3,290 MB | 2,278 and 2,258 MB |
+| Kernel's peaks, page / GPU process | 1,339 / 2,120 and 1,258 / 2,126 MB | 1,105 / 1,191 and 1,243 / 1,125 MB |
+| Playing | 3,016 and 3,020 MB | 2,057 and 2,142 MB |
+| Once WebKit's memory warning has freed what it can | 2,740 MB | 1,536 MB |
+| Playing on after it | 2,775 MB | 1,740 MB |
+| GL textures | 846 MiB | 343 MiB |
+
+A phone near its limit is warned before it is killed, and WebKit lets go of
+what it can: here about 350 MB of the page's malloc (garbage, caches) and
+the GPU process's pooled block of 144 MB. `notifyutil -p
+org.WebKit.lowMemory` sends a Mac's WebKit the same warning, 30 s into the
+round. What the warning cannot free is what iOS holds against the limit:
+before, 2,740 MB less the GPU process's own 250 is about 2.5 GB, over every
+limit above, so the page was killed and opened again; after, about 1.3 GB,
+and 1.5 GB as the round plays on, under the 17 Pro's 2,048 MB and at the
+1.5 GB of the smallest.
+
+An iPad (the 7th generation's 810x1080 at 2x) on Day Two keeps the desktop's
+textures (a tablet is not a phone, `replay-phone.js`): peak 3,248 MB before,
+2,925 after, playing 2,931 and 2,539, its decoded bitmaps let go (530 MiB).
+An iPad with 8 GB is held to 4 GB and more.
+
+### What it was
+
+1. **A level's colour textures were held at the size of their files, on a
+   phone that draws them a mip down.** Day Two's 64 terrain tiles are
+   1024 x 1024 where Strasbourg's are 512, and the page held 846 MiB of
+   textures on the GPU for it, against 540 for Strasbourg. The phone
+   profile's TEXTURE QUALITY, 60 %, keeps the sampler off every colour map's
+   top mip (`texture-quality.js`; the game's texture manager drops that mip
+   at 60 %, ledger VID-5), so three quarters of those bytes were never drawn.
+2. **Every decoded bitmap was kept after its upload.** three keeps a
+   texture's image to upload it again if it must, and WebKit keeps an
+   ImageBitmap's pixels in its GPU process beside the texture made from
+   them: 127 MiB of pixels for Day Two, about 130 MB of the GPU process.
+3. **Every glb decoded its own copy of a shared file.** A level's textures
+   are shared by address (`textures/<hash>.webp`), but each glb is parsed on
+   its own and decodes every image it names. On Day Two 143 of 870 decodes
+   were a file already decoded; FHSW Europe's kits are 81 soldier glbs
+   wearing the same uniforms, and on Sector 318 it was 1,627 of 3,008.
+4. **A bitmap nothing drew was kept for good.** Sector 318's replay held
+   2,021 bitmaps no upload had read (451 MiB): uniforms the level's skin
+   paints over, vehicles not yet on. Day Two held 12 MiB of them.
+5. **The briefing screen's canvas stayed for the whole round.** Hidden once
+   READY is pressed, it kept the pane's size: 1206 x 2622 on a phone at 3x,
+   12 MiB of pixels.
+6. **Nothing told the player.** iOS gives a page no event before it ends
+   it, and Safari opens it again at once: the player saw the level load,
+   and load.
+
+### What changed
+
+| File | Change |
+|---|---|
+| `texture-budget.js` (new) | `LoadMipDrop`, a GLTFLoader plugin. With a drop set, a glTF image whose every texture is a colour map that reads mips is fetched as three's ImageBitmapLoader would fetch it (the manager's URL, its credentials and headers, the page's retrying `fetch`) and decoded straight to half its size: `createImageBitmap` is asked for the size the file's header gives, halved, so no full-size bitmap is made, and no more than four decode at once. Normal maps, textures without mips, compressed ones and anything 64 px or under keep their size. three's `<img>` route (an iPhone's Chrome or Firefox, which three takes for a Safari older than 17) is made smaller once it loads. A file is decoded once while its bitmap lives, and every glb that names it holds that one. `createReleaser`: a bitmap that has been uploaded, and that no upload has read for a second, is closed, and its texture holds a `ReleasedImage` of its size; one no upload has read at all is closed 15 s after it was made, or after the last level load ended (`holdUndrawn`), never during one. Every WebGL context's `texImage2D` and `texSubImage2D` are watched: an upload that meets a released image is put off, the file is fetched again (textures are immutable for a year, so from the browser's cache) and decoded the same way, and the GL texture it was for is filled and its mips made, the context's binding and unpack state left as they were. `setLoadMipDrop(n, { release })`: a drop of 0 with `release` lets the bitmaps go and keeps the size. |
+| `replay-phone.js` | `phoneMipDrop`: on a phone (the profile's own test, `?phone=0/1` winning), in a replay and in play, one mip; anywhere else none. `isTablet`: a coarse pointer on a screen whose short side is 600 CSS px or more, or Safari on an iPad, which calls itself a Mac but counts its touch points. `touchDevice`: `'phone'`, `'tablet'` or null. |
+| `map.html` | `setLoadMipDrop(phoneMipDrop(renderQuery), { release: touchDevice !== null })`, before the renderer makes its context and the first glb is parsed. On a phone or a tablet, `watchPageEnds` from the start, and the notice before the level loads. |
+| `glb-loader.js` | Registers `LoadMipDrop`; with no drop set it does nothing. |
+| `level-load.js` | `holdUndrawn(warmups.level)`: no unread bitmap is let go while a level loads, as its warm-up uploads at the end what it parsed all along. |
+| `texture-quality.js` | `textureMinLod`: a texture loaded a mip down has that mip counted, so 60 % draws its new top mip, the mip 60 % draws of the full texture. `applyTo` remembers the GL texture it set the sampler on, not only the version: a context brought back (`gl-context.js`) gives every texture a new GL texture at the same version, and those kept the sampler's defaults, so a page at 20 to 60 % drew every top mip after a restore. |
+| `reload-loop-guard.js` (new) | A running page on a phone or a tablet keeps a note in localStorage (its address, when it last checked in, every 2 s, and whether it is on screen), takes it away on `pagehide`, and marks it off screen when it is put away. The next page at the same address that finds a note on screen and under a minute old waits 5 s for it to be written again (the same page still running in another window, an iPad's two side by side), and only then takes it for a page ended under the player. That page says so before it loads anything: "Your phone closed this replay", that the browser stopped the page, most likely for the memory the level needs, and that the replay plays on a computer; Try again loads it, Back goes to the menu. The words are logged once (`[phone]`). A reload, a link, Back and a closed tab leave no note; `?shots` never watches. |
+| `briefing-screen.js`, `progress.js` | `release()`: once the load overlay has faded and hidden, the briefing's canvas is sized to nothing; the next briefing lays it out again. |
+| `hud-sprites.js` (new), `hud-feed.js`, `map.html` | The HUD's sprite pack, loaded eight files at a time: on a desktop the whole pack, as before, what a screen waits on first; on a phone or a tablet (`lazySprites`) only a sprite a surface asks for, by `sprite(name)`, the pack's `sprites.get(name)` or `pending(name)`, once, and never one the manifest does not list or one that failed. A surface without its picture already draws without it and tries again on its next paint, and the HUD repaints as each lands. |
+| `collision-table.js` (new), `hull-bodies.js`, `level-load.js`, `map.html` | The collision a level's bodies read. A level whose `maps.json` row names its own file (`collision`, `levelCollision`) reads that, else the tree's `_shared/collision-meshes.json` as before, and one that cannot be read falls back to the shared file. Either is held with its collision layers as typed arrays (`v` and `n` as `Float32Array`, `f`, `vm` and `fm` as `Uint32Array` when every value fits, which every reader copies them into anyway), and what a level file says of itself (`from`, `roots`, `meshIndex`) is dropped once read. `ensure`: at the load, before any body is built, every node under the level's root (its scene, the round's spawn pool, the pads' other vehicles) is checked against `meshIndex`, and if any needs a mesh the level's file lacks, the shared file is read into the same table, once. `cover`: each body asks again as it is described, and a body the load could not foresee (a hull a server seats a player in that the level never places) has the shared file read in for the next one, said once in the console. A level left while its file or the shared one was still arriving leaves the next level's table alone. |
+| `extract_level_collision.py` (new), `mod_pipeline.py` (`level_collision`), `extract_map.py`, `scene_layers.py` | Each level's share of its tree's shared file, `<level>/collision-meshes.json`, named in its row. What the level stands up: its statics (every game type's), every mode's flags and both sides of every spawner, walked through children, random geometries, the spawners a tree carries and every gun's round to what its spawners stand up; and what the page loads with it, from the files it loads: every geometry of its `scene.glb`'s nodes, its `scene.json`'s spawns, and every geometry of the models parked with it at the load (each pad's vehicles, and what every round stands up, breadth first, from the model file `variantUrls` picks), each the tree's, else the live site's. This PC's archives are not always the ones the levels and models were exported from. The small tables go whole, with `meshIndex`, every mesh the shared file has, and `from`, the shared file's sha256 and size. `load_level(terrain=False)` loads a level whose archive ships no terrain, for a reader that wants only its templates. The pipeline runs it after the bake's own passes (`flag_cloth`, `optimise`), never beside a step that writes glbs. |
+| `scripts/publish-mesh-delta.py` | `collision_source_problems`: a publish that sends a tree's shared collision file or any of its level files sends nothing while a level file of that tree was cut from another copy of the shared file, or names none. |
+| `page-audio.js`, `vehicle-audio.js`, `effect-audio.js`, `map.html` | On a phone or a tablet (`lazySounds`), the load fetches every sample a hull or an effect will play, as before, and decodes none: `prefetchSound` holds the MP3 bytes, and the first `soundBuffer` for the sample decodes them, in milliseconds, and lets them go. `VehicleAudioRack.prime(templates, { load })` and `effectAudio.prefetchAll(load)` take the fetch; effect audio asks `pageAudio.soundBuffer('_shared', ...)`, so a prefetch and its decode share a key. A desktop decodes at the load, as before. |
+| `test_flight.py`, `test_ground.py`, `test_ship.py`, `test_tank_law.py`, `test_room.py` | Their harnesses copy the viewer's module graph by list: `texture-budget.js` added. |
+
+The release waits one second after the last upload that read a bitmap. A
+level's warm-up (`level-warmup.js`) uploads every sampler of every image in
+one go, and a model that comes on later uploads its own the frame it is
+first drawn; an upload after the wait meets a released image and is filled
+from the file (3 to 9 on Day Two, every one filled). A level's bitmaps all
+wait the time out together, just as the first frames compile their
+shaders: at 5 s Day Two's peak (the earlier 2 s sampler's) was 2,204 MB, at
+1 s 1,990.
+
+Tried and taken out: the warm-up's uploads put up a few at a time (32 MiB a
+frame), so the bitmaps behind could be let go before the next were made.
+Day Two's peak was no lower (2,447 and 2,314 MB stepped, 2,257 and 2,364
+not): the decodes, not the uploads, hold it.
+
+Lightmaps keep their size (159 MiB on Day Two). They are 8-bit TGAs
+coloured by `Palette.pal`, with no mips (ledger LM-1, LM-5), and the page
+draws their top mip at every TEXTURE QUALITY. The game's MEDIUM preset
+draws lightmaps at 60 % (VID-8), and whether its texture manager dropped a
+lightmap's mips there is unread (VID-5): a smaller one would be a look the
+game is not known to have had.
+
+### FHSW Europe and FHSW
+
+A mod's level carries more than its textures, and three of the extra loads
+grew with the size of the mod, not the level:
+
+1. **Every level read its tree's whole collision file.** FHSW Europe's
+   `_shared/collision-meshes.json` is 108 MB of JSON, FHSW's 95: the
+   collision of every vehicle and emplacement the mod declares, fetched for
+   every level and held parsed, 239 MB of a page for FHSW Europe's (measured
+   alone in WebKit: a blank page fetches the file and keeps it, `footprint`
+   before and after). A level stands up a few dozen of those vehicles. Each
+   level now reads its own share: Sector 318's is 12.2 MB, held in 3 MB as
+   typed arrays (74 MB parsed). The tree's file, when a level reads it after
+   all, is held the same way, in 72 MB.
+2. **Every sound was decoded at the load.** The load primes every sample a
+   hull or an effect can play, so that none is fetched mid-round (a hull's
+   samples fetched as it drove into view were still arriving two minutes
+   in). It decoded them too: Sector 318's 19 MB of MP3 were 282 MiB of PCM
+   before the first frame. A phone or a tablet now fetches them at the load
+   and decodes each the first time it plays: 85 MiB at the load, and 124
+   after 90 s of play against 284. As many sounds started (513 against 521,
+   the round's own variation from run to run), and none started without its
+   sample.
+3. **The HUD's whole sprite pack was fetched.** FHSW Europe's pack is 4,780
+   files, 82 MiB. A phone or a tablet now fetches only the sprites a surface
+   asks for: Sector 318's load made 4,024 requests (563 MB) against 8,208
+   (629 MB).
+
+A level's own collision file holds what its load stands up and what the
+page loads with it. This PC's FHSW Europe archives are not all the ones its
+levels and models were exported from on the Linux PC: Fall Gelb, Road to
+Ramelle and Sector 318 ship no `StaticObjects.con` here, Operation Lilliput
+no `SinglePlayer` folder, and the `SdKfz251-Pak40_Complex` here is the
+Falke's, where the export a pad loads has the 251's cockpit. Cut from their
+own load alone, four levels lacked 52 meshes the page loads at the load (the
+crates and ladders in a barn, a halftrack and a truck of the single-player
+spawns, a pad's halftrack), and the page would have read the whole tree's
+file for them at every load. The cut reads each level's `scene.glb` and
+`scene.json`, and the model files the page parks with it, from the tree,
+else from the live site.
+
+### Checked
+
+- `test_collision_table.py`, through `collision_table_harness.mjs`: a level
+  with its own file reads only that, its layers held as typed arrays of the
+  same values; a level's own scene needs nothing more, and what a scene needs
+  beyond the cut is named; the load reads the shared file in before any
+  body, once; another level reads its own file afresh; a body built later
+  asks, and the next one has it; a level file that cannot be read, and a
+  level whose row names none, read the shared file; a level left before its
+  file or the shared one landed leaves the next level's table alone; a
+  shared file that cannot be read is asked for once; the page checks the
+  level at the load and each body.
+- `test_extract_level_collision.py`: the walk through children, LODs and
+  wrecks, a random child's numbered alternatives, spawners and guns' rounds;
+  the cut (the meshes the reached geometries load, the coarse layers cut,
+  the small tables whole, `meshIndex`, `roots`, and `from` before them); a
+  level's statics, flags and both sides of every mode's spawners; what the
+  bake placed, spawned and drew, read from the tree, else from the live
+  site, and a site that cannot be asked fails the level rather than cutting
+  it without its bake; what a round stands up, the model the page loads for
+  a template, read from its tree, the store or the live site, and the pads
+  and the rounds breadth first; the file, the row's key, and the index
+  written the way it was.
+- `test_publish_level_collision.py`: level files cut from the shared file
+  beside them go; a shared file extracted again stops the publish until its
+  levels are cut again, as does a level file that names no shared file;
+  vanilla's tree at the root is checked too; a tree whose shared file is not
+  here, and a publish that sends no collision file, are not.
+- `test_hud_sprites.py`, through `hud_sprites_harness.mjs`: a desktop loads
+  the whole pack eight at a time, what a screen waits on first; a phone
+  loads only what a surface asks for, eight at a time, and never asks again
+  for one that was lost; a pack that could not be read loads nothing; the
+  page loads lazily on a phone or a tablet.
+- `test_page_audio_prefetch.py`, through `page_audio_prefetch_harness.mjs`,
+  `test_vehicle_audio.mjs` and `test_effect_audio.mjs`: a phone's prime
+  fetches and the first use decodes; a refused prefetch is fetched afresh on
+  use; the hulls' prime on a phone decodes nothing, and elsewhere the prime
+  is the decode; an effect's samples are fetched once each, however many
+  scripts share them, and a bundle's first play primes its script from the
+  bytes in hand; the page primes lazily on a phone or a tablet.
+- A context lost and brought back (`WEBGL_lose_context`) on Day Two, in
+  WebKit and in Chromium: 625 to 632 textures filled again from the cache,
+  none failed, and the frame after it the frame before it.
+- `test_texture_budget.py`, through `texture_budget_harness.mjs`: which
+  sources drop; the sizes; decoding in one step, and a browser that resizes
+  only bitmaps, or never; the decode slots; the plugin on a stand-in parser,
+  its clones sharing the small image; a file decoded once while its bitmap
+  lives, and again once it is gone; the `<img>` route end to end through
+  the page's own releaser; a release only after an upload and the wait; an
+  unread bitmap let go after its time, and not while a level loads or until
+  the load's own wait has passed; the refill's GL calls, and the binding
+  and unpack state left as they were; WebGL 1, and two textures on one
+  fetch; three tries; the wrong size back, a lost context, a deleted
+  texture, an image the page swapped, `blob:` and `data:` URLs; every WebGL
+  context watched once a drop is set, and none before; a tablet's bitmaps
+  let go at full size; `textureMinLod`; `phoneMipDrop` on a phone, a laptop
+  and a tablet, and with `?phone=`.
+- `test_reload_loop_guard.py`, through `reload_loop_guard_harness.mjs`: the
+  note's address (the query sorted, `t` dropped); which notes are an end
+  (on screen, at this address, under a minute old); the note kept every
+  2 s, taken away on `pagehide`, marked off screen and back; a page whose
+  note is written again within the wait is not an end, nor a twin at the
+  same address in another window, in either window; the words, a tablet's
+  too. In WebKit: a first load and a reload say nothing, and a reload
+  leaves no note behind; a page whose process is ended under it, opened
+  again at the same address, is told only after the wait, loads nothing
+  behind the notice (an `alertdialog` over the whole screen, Back focused,
+  its buttons 44 px tall, its words logged once), goes to the menu on Back
+  and loads the level on Try again; of two windows at one address, the
+  second waits the 5 s, sees the first's note written again and loads with
+  no notice, and the first is never told.
+- `test_load_briefing_js.py`: the briefing's canvas let go once the overlay
+  hides after READY, not while it fades.
+- `test_replay_phone.py`: `isTablet` on a coarse pointer, an iPad calling
+  itself a Mac, a laptop and a phone; `touchDevice`.
+- Not measured: a real iPhone. WebKit on a Mac is the same engine with the
+  same split between the page and its GPU process; the limit, and how much
+  of the GPU process iOS charges the page, are the phone's own.
+
 ## Quality on the fly
 
 The owner's follow-up the same day: on every device, when a replay cannot
@@ -353,6 +603,17 @@ mean downloading every recording.
 - A phone is a viewer, not a creator: whatever a replay adds per frame is
   measured on the phone profile too (`?phone=1` on a desktop), and what a
   phone does not need to scrub and watch stays off it.
+- A phone's memory is the page's limit, not the phone's: iOS reloads a page
+  over it in a loop, and charges the page for its GPU process's textures
+  and bitmaps. Whatever a phone holds for the round (textures, bitmaps,
+  canvases, decoded sound) is measured on the phone profile in WebKit,
+  page and GPU process together (`footprint`), on the heaviest level with
+  a recording, and no decoded copy is kept once the GPU has it.
+- What a page loads for every level of a mod grows with the mod, not the
+  level. A mod's whole collision file, HUD pack or bank of samples is cut to
+  the level, or fetched or decoded as it is first used, on a phone or a
+  tablet (`collision-table.js`, `hud-sprites.js`, `prefetchSound`), and
+  measured on the mod's heaviest level (FHSW Europe's Sector 318).
 
 ## Open
 

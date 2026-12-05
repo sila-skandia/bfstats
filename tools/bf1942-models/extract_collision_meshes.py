@@ -30,6 +30,11 @@ looks its part up by the collision node's `sourceTemplate`. A fifth,
 header box of each geometry that has no collision layer, for the drag and
 inertia box (`viewer/ship-spec.js` `headerGeometryBox`).
 
+Each level reads its own share of this file where its `maps.json` row names
+one (`<level>/collision-meshes.json`, `extract_level_collision.py`): a re-run
+of this script leaves those shares as they were cut, so run that one after it
+(the pipeline's `level_collision` step does).
+
 Coordinates match the glb bit for bit: Z negated and triangle winding flipped
 the way `bf42/gltf.py::add_mesh` converts Refractor's left-handed space to
 glTF's right-handed one (see `_to_viewer_vertex`/`_viewer_face` below). Per-face

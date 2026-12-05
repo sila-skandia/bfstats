@@ -1000,6 +1000,18 @@ async function panzer(x = 10) {
   await rack.prime(['Tiger', 'Willy', 'Nothing']);
   assert.deepEqual(primed.sort(), ['eng.mp3', 'fire.mp3', 'press.mp3', 'reload.mp3', 'rel.mp3', 'turn.mp3', 'willy.mp3']
     .map(f => `kursk/${f}`).sort());
+  // A host's own loader (a phone's page fetches the bytes and decodes on the
+  // claim): asked for every sample, `getBuffer` for none, and the count is
+  // what it answered truthy.
+  primed.length = 0;
+  const loaded = [];
+  const count = await rack.prime(['Tiger', 'Willy'], {
+    load: async (dir, rel) => { loaded.push(`${dir}/${rel}`); return rel !== 'turn.mp3'; },
+  });
+  assert.deepEqual(primed, []);
+  assert.deepEqual(loaded.sort(), ['eng.mp3', 'fire.mp3', 'press.mp3', 'reload.mp3', 'rel.mp3', 'turn.mp3', 'willy.mp3']
+    .map(f => `kursk/${f}`).sort());
+  assert.equal(count, 6);
   rack.dispose();
 }
 

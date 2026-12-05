@@ -809,7 +809,10 @@ export function createLevel(page) {
     // which the collider stands on where the bake drew no tile.
     await stage('the ground, the damage tables and the bots\' maps');
     const [terrainMaterials, damageTables, collisionMeshes, searchMaps, heightmap] = await Promise.all([
-      terrain.loadTerrainMaterials(dir), terrain.loadDamageTables(dir), page.loadCollisionMeshes(dir),
+      terrain.loadTerrainMaterials(dir), terrain.loadDamageTables(dir),
+      // With the scene: what of the tree's whole collision file its bodies
+      // need and the level's own share lacks is in before any is built.
+      page.loadCollisionMeshes(dir, level.currentRoot),
       terrain.loadSearchMaps(dir), terrain.loadHeightmap(dir),
     ]);
     if (level.extras) {

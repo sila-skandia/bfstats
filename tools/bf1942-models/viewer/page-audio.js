@@ -50,7 +50,9 @@ const placeable = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && Number.
  * reassigns is read live):
  * `AUDIO_OFF`, `audioLatencyHint` (null, or the context's `latencyHint`), `bust`, `camera`, `currentDir`,
  * `currentRoot`, `deployTeamId`, `effectAudio`, `ensureHandFireBus`, `extras`, `fireStates`,
- * `handFireBus`, `mannedGuns`, `MAPS_BASE`, `MODELS_BASE`, `occupancy`,
+ * `handFireBus`, `lazySounds` (a phone or tablet: a load-time prime fetches a
+ * sample's bytes and its decode waits for its first use, `prefetchSound`),
+ * `mannedGuns`, `MAPS_BASE`, `MODELS_BASE`, `occupancy`,
  * `scene`, `soldier`, `soundMaster` (OPTIONS > SOUND's MASTER VOLUME and
  * DISABLE ALL SOUNDS as one 0..1 gain, `sound-options.js`), `teamNation`, `vehicleGuns`,
  * `view`, `weaponSoundsManifest`.
@@ -63,6 +65,13 @@ export function createPageAudio(page) {
   pageAudio.ambientAudio = null;
   pageAudio.activeAreaAudios = [];
   const audioBufferCache = new Map();
+  // A sample's MP3 bytes, fetched and not yet decoded (`prefetchSound`), by
+  // the same key: a phone's prime. Taken out by the decode that uses them.
+  // Sector 318's hulls and effects decode to 274 MiB of PCM from 19 MB of
+  // MP3, held from the first frame by a page iOS ends past 1.5 to 3 GB,
+  // while a round sounds a fraction of them (features/replay-performance,
+  // "A phone's memory").
+  const soundBytes = new Map();
   // Bumped by disposeSounds; an async setupSounds captures the value after its
   // own dispose and bails if a later dispose/setup has superseded it, so a
   // rapid map switch can never leak a loop that dispose can't reach.
@@ -190,26 +199,75 @@ export function createPageAudio(page) {
    */
   const loadControllers = new Map();
   async function fetchAndDecode(key, url) {
+    // Bytes a prime fetched: decoded now, and let go of (`decodeAudioData`
+    // detaches them anyway). A prefetch that failed fetches afresh.
+    const held = soundBytes.get(key);
+    if (held) {
+      soundBytes.delete(key);
+      const bytes = await held;
+      if (bytes) return decodeBytes(bytes);
+    }
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     if (ctl) loadControllers.set(key, ctl);
     try {
       const reply = await fetch(url, ctl ? { signal: ctl.signal } : undefined);
       if (!reply.ok) throw new Error(`HTTP ${reply.status} for ${url}`);
-      const bytes = await reply.arrayBuffer();
-      const ctx = ensureListener()?.context ?? THREE.AudioContext.getContext();
-      // Cut to the wav's own frames: a loop wraps at the buffer's end, and a
-      // buffer Safari left carrying the MP3 encoder's padding put 30 to 50 ms
-      // of near-silence into every pass of every loop (`gapless-decode.js`).
-      return await decodeGapless(ctx, bytes);
+      return await decodeBytes(await reply.arrayBuffer());
     } finally {
       if (ctl && loadControllers.get(key) === ctl) loadControllers.delete(key);
     }
+  }
+
+  function decodeBytes(bytes) {
+    const ctx = ensureListener()?.context ?? THREE.AudioContext.getContext();
+    // Cut to the wav's own frames: a loop wraps at the buffer's end, and a
+    // buffer Safari left carrying the MP3 encoder's padding put 30 to 50 ms
+    // of near-silence into every pass of every loop (`gapless-decode.js`).
+    return decodeGapless(ctx, bytes);
+  }
+
+  /**
+   * A sample's bytes, fetched now and decoded on its first use, through
+   * `soundBuffer` like any other: what a prime asks for on a phone or a
+   * tablet (`page.lazySounds`). The network is what a prime is for (a hull's
+   * samples fetched one by one as it drove into view were still arriving two
+   * minutes in); a decode from bytes in hand takes milliseconds. Resolves
+   * whether the sample is in hand, fetched or decoded; never throws.
+   */
+  function prefetchSound(dir, relPath) {
+    if (page.AUDIO_OFF) return Promise.resolve(false);
+    const key = `${dir}/${relPath}`;
+    if (audioBufferCache.has(key)) return Promise.resolve(audioBufferCache.get(key)).then(Boolean);
+    if (soundBytes.has(key)) return soundBytes.get(key).then(Boolean);
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ctl) loadControllers.set(key, ctl);
+    const url = `${page.MAPS_BASE}/${key}${page.bust()}`;
+    const held = fetch(url, ctl ? { signal: ctl.signal } : undefined)
+      .then(reply => {
+        if (!reply.ok) throw new Error(`HTTP ${reply.status} for ${url}`);
+        return reply.arrayBuffer();
+      })
+      .catch(e => {
+        console.warn(`Could not fetch sound ${key}:`, e);
+        if (soundBytes.get(key) === held) soundBytes.delete(key);
+        return null;
+      })
+      .finally(() => { if (ctl && loadControllers.get(key) === ctl) loadControllers.delete(key); });
+    soundBytes.set(key, held);
+    return held.then(Boolean);
+  }
+
+  /** A load-time prime's own ask: on a phone or a tablet the bytes
+   *  (`prefetchSound`), elsewhere the decode (`soundBuffer`). */
+  function primeSound(dir, relPath) {
+    return page.lazySounds ? prefetchSound(dir, relPath) : soundBuffer(dir, relPath);
   }
 
   /** Drop a load that is taking too long from the cache, so the next ask
    *  starts a fresh request; the stalled one is aborted. */
   function forgetSound(key) {
     audioBufferCache.delete(key);
+    soundBytes.delete(key);
     pendingLoads.delete(key);
     const ctl = loadControllers.get(key);
     loadControllers.delete(key);
@@ -662,10 +720,11 @@ export function createPageAudio(page) {
   }
 
   /** Every sample of `templates`' engines, guns and parts, fetched and
-   *  decoded now rather than on each hull's first claim (`VehicleAudioRack.prime`). */
+   *  decoded now rather than on each hull's first claim (`VehicleAudioRack.prime`);
+   *  on a phone or a tablet fetched only, and decoded on the claim. */
   function primeVehicleAudio(templates) {
     if (page.AUDIO_OFF || !templates?.length) return Promise.resolve(0);
-    return ensureVehicleAudio().prime(templates).catch(() => 0);
+    return ensureVehicleAudio().prime(templates, { load: primeSound }).catch(() => 0);
   }
 
   /** A seat left. The hull keeps sounding while anyone remains aboard. */
@@ -1675,6 +1734,9 @@ export function createPageAudio(page) {
     soldierSoundView,
     claimVehicleAudio,
     primeVehicleAudio,
+    prefetchSound,
+    primeSound,
+    soundBytes,
     cutVehicleAudio,
     disposeEngineAudio,
     disposeSounds,

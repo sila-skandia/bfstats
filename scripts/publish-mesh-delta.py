@@ -71,6 +71,12 @@ the stream with (the glb's CRC-32 and length; brotli itself records nothing),
 and a glb that changes while the volume holds a `.br` for it must bring a new
 one: brotli_static would go on sending the old bytes to every browser.
 
+A tree's `_shared/collision-meshes.json` and the level collision files cut
+from it (`<level>/collision-meshes.json`, `extract_level_collision.py`) go
+together or not at all: when either is sent, every level file of the tree must
+record the sha256 of the shared file beside it, or nothing is sent (a shared
+file re-extracted without its levels re-cut; `collision_source_problems`).
+
 Every unit's landed sizes are checked against the local ones; manifests
 (`maps.json`, `models.json`, `mods.json`, `kits.json`) go last, because they
 are what advertises the rest; a finished unit is recorded under
@@ -487,6 +493,43 @@ def br_fresh(glb: Path, br: Path, crc: int | None = None) -> bool:
     return (glb_crc32(glb) if crc is None else crc) == meta[0]
 
 
+COLLISION_FILE = "collision-meshes.json"
+# A level's collision file's first bytes: the sha256 of the shared file it was
+# cut from (`tools/bf1942-models/extract_level_collision.py` `subset`).
+_CUT_FROM = re.compile(rb'"from":\{"sha256":"([0-9a-f]{64})"')
+
+
+def collision_source_problems(base: Path, local: dict[str, int], send: list[str]) -> list[str]:
+    """The level collision files (`<level>/collision-meshes.json`) not cut
+    from the shared collision file beside them (`_shared/collision-meshes.json`),
+    in each tree this publish sends either to.
+
+    A level reads its own file in place of the shared one
+    (features/replay-performance, "A phone's memory"), and its file records
+    the sha256 of the shared file it was cut from. A shared file re-extracted
+    and sent without its levels re-cut would leave every level reading
+    another copy's parts. A tree whose shared file is not here (a staging
+    root holding the level files only, a symlinked mirror) is not checked."""
+    trees = {"/".join(rel.split("/")[:-2]) for rel in send
+             if rel.split("/")[-1] == COLLISION_FILE and rel.count("/") >= 1}
+    problems: list[str] = []
+    for tree in sorted(trees):
+        prefix = f"{tree}/" if tree else ""
+        shared_rel = f"{prefix}_shared/{COLLISION_FILE}"
+        if shared_rel not in local:
+            continue
+        sha = sha256(base / shared_rel)
+        for rel in sorted(local):
+            rest = rel[len(prefix):].split("/") if rel.startswith(prefix) else []
+            if len(rest) != 2 or rest[1] != COLLISION_FILE or rest[0] == "_shared":
+                continue
+            with (base / rel).open("rb") as f:
+                found = _CUT_FROM.search(f.read(256))
+            if not found or found.group(1).decode() != sha:
+                problems.append(rel)
+    return problems
+
+
 def gzip_pairs(base: Path, local: dict[str, int], remote: dict[str, int], send: list[str],
                allow_plain: bool) -> tuple[list[str], list[str], list[str]]:
     """`send` with the `.gz` and `.br` of every glb in it added, the problems
@@ -618,6 +661,14 @@ def publish(volume, tree: str, streams: int, dry_run: bool, *,
         print(f"{tree}: {len(problems)} glbs and their .gz/.br disagree; nothing sent. Run "
               "tools/bf1942-models/optimise_mesh.py over them:", flush=True)
         for row in problems[:20]:
+            print(f"  {row}")
+        return False
+    stale_cuts = collision_source_problems(base, local, send)
+    if stale_cuts:
+        print(f"{tree}: {len(stale_cuts)} level collision files were not cut from the shared "
+              "collision file beside them; nothing sent. Run "
+              "tools/bf1942-models/extract_level_collision.py --mod <M> over the tree:", flush=True)
+        for row in stale_cuts[:20]:
             print(f"  {row}")
         return False
     if plain:

@@ -822,4 +822,39 @@ function fireManifest() {
   assert.equal(far.audio.inaudible, 3);
 }
 
+// --- a phone's prime: every sample fetched once, no slot made -------------
+// `prefetchAll` asks for each script's samples (each file once, however many
+// scripts share it) and decodes nothing; a bundle's first play then primes
+// its script from the bytes in hand and plays, a few milliseconds late
+// (features/replay-performance, "A phone's memory").
+{
+  const ctx = stubCtx();
+  const decoded = [];
+  const spec = manifest({
+    scripts: { 'richo2': { script: 'richo2.ssc', patches: 1, layers: richoLayers() } },
+    bundles: { 'richo2decal': { name: 'Richo2Decal', script: 'richo2' } },
+  });
+  const audio = new EffectAudio({
+    listener: listenerFor(ctx),
+    getBuffer: async file => { decoded.push(file); return buffer(); },
+    manifest: spec,
+  });
+  audio.setMaster(1);
+  const asked = [];
+  const fetched = await audio.prefetchAll(async file => { asked.push(file); return file !== 'expl_far.mp3'; });
+  const files = new Set([...richoLayers(), ...EXPL_LAYERS].map(l => l.file));
+  assert.deepEqual([...asked].sort(), [...files].sort(), 'each sample asked for once');
+  assert.equal(fetched, [...files].filter(f => f !== 'expl_far.mp3').length);
+  assert.equal(decoded.length, 0, 'nothing decoded by the prefetch');
+  assert.ok([...audio.scripts.values()].every(script => !script.slots.length), 'no patch made');
+  audio.update(0, { x: 0, y: 0, z: 0 });
+  // The first play: its script primed then, from the getter, and played.
+  assert.equal(audio.play('RichoStoneDecal', [1, 0, 0]), 0, 'not played in this frame');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.ok(decoded.length > 0, 'decoded on the first play');
+  assert.ok(audio.play('RichoStoneDecal', [1, 0, 0]) > 0, 'heard once primed');
+  audio.dispose?.();
+}
+
 console.log('effect-audio: all assertions passed');

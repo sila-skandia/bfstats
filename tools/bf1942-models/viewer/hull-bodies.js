@@ -22,6 +22,7 @@ import { poseHeldArms } from './held-arm.js';
 import { pickBerth } from './spawn-seat.js';
 import { spawnShutByBoarding } from './spawn-boarded.js';
 import { classifyRoot } from './seat-survey.js';
+import { createCollisionTable } from './collision-table.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -29,8 +30,8 @@ import { classifyRoot } from './seat-survey.js';
  * reassigns is read live):
  * `bust`, `collider`, `damageTables`, `damageVisuals`,
  * `DEFAULT_SURFACE_FRICTION`, `drawsHull`, `dropEntryPoints`, `effects`, `extras`,
- * `forgetEntryPoints`, `MAPS_BASE`, `materialFrictionById`, `spawnSeat`, `spawnersRoot`,
- * `vehicleDamage`, `vehicles`, `vehicleSpawnActive`, `world`.
+ * `forgetEntryPoints`, `levelCollision`, `MAPS_BASE`, `materialFrictionById`, `spawnSeat`,
+ * `spawnersRoot`, `vehicleDamage`, `vehicles`, `vehicleSpawnActive`, `world`.
  */
 export function createHullBodies(page) {
   const hullBodies = {};
@@ -58,8 +59,16 @@ export function createHullBodies(page) {
   hullBodies.crashLog = null;
   /** Start (or keep) recording crash contacts; the list, live. */
   hullBodies.recordCrashes = () => (hullBodies.crashLog ??= []);
-  /** `_shared/collision-meshes.json`: every collision layer of every vehicle mesh. */
+  /** The collision companion table: every collision layer of every vehicle
+   *  mesh the level can stand up (`collision-table.js`: the level's own
+   *  `collision-meshes.json`, else the tree's `_shared/` one). */
   hullBodies.collisionMeshes = null;
+  const collisionTable = createCollisionTable({
+    fetchJson: url => fetch(url).then(r => (r.ok ? r.json() : null)),
+    bust: () => page.bust(),
+    warn: text => console.warn(`[collision] ${text}`),
+  });
+  hullBodies.collisionTable = collisionTable;
   hullBodies.bodyWorld = null;
   // owner -> { node, spec, spawnInverse: Matrix4, moved: boolean }
   const bodyScene = new Map();
@@ -71,27 +80,35 @@ export function createHullBodies(page) {
   const _bodyPos = new THREE.Vector3();
   const _bodyQuat = new THREE.Quaternion();
 
-  async function loadCollisionMeshes(dir) {
-    if (hullBodies.collisionMeshes) return hullBodies.collisionMeshes;
+  /**
+   * The level's collision table (`collision-table.js`): the file its
+   * `maps.json` row names (`levelCollision`, `extract_level_collision.py`),
+   * else the tree's whole `_shared/collision-meshes.json`. The same table
+   * again for a level of the same address; another level's, read afresh.
+   * `root`, the level's scene: whatever of the tree's whole file its bodies
+   * read that the level's own does not carry is in before they are built.
+   */
+  async function loadCollisionMeshes(dir, root = null) {
     const ref = page.extras?.damage;
-    if (!ref?.path) return null;
+    if (!ref?.path) return (hullBodies.collisionMeshes = null);
     const path = ref.path.replace(/damage\.json$/, 'collision-meshes.json');
-    try {
-      hullBodies.collisionMeshes = await fetch(`${page.MAPS_BASE}/${dir}/${path}${page.bust()}`)
-        .then(r => r.ok ? r.json() : null);
-    } catch { hullBodies.collisionMeshes = null; }
+    const sharedUrl = `${page.MAPS_BASE}/${dir}/${path}`;
+    const own = page.levelCollision ?? null;
+    const levelUrl = own ? `${page.MAPS_BASE}/${own}` : null;
+    const meshes = await collisionTable.load({ levelUrl, sharedUrl });
+    if (meshes && root) await collisionTable.ensure([root]);
+    hullBodies.collisionMeshes = meshes;
     // Which parts meet the sea (`vehicle-bodies.js` `partIsMobile`): the
     // companion file's own `mobility`, else the tree's `part-mobility.json`
-    // (`extract_part_mobility.py`), else every part.
-    const meshes = hullBodies.collisionMeshes;
+    // (`extract_part_mobility.py`, beside the shared file), else every part.
     if (meshes && !meshes.mobility) {
       try {
-        const table = await fetch(`${page.MAPS_BASE}/${dir}/${path.replace(/collision-meshes\.json$/, 'part-mobility.json')}${page.bust()}`)
+        const table = await fetch(`${sharedUrl.replace(/collision-meshes\.json$/, 'part-mobility.json')}${page.bust()}`)
           .then(r => r.ok ? r.json() : null);
-        if (table?.mobility) meshes.mobility = table.mobility;
+        if (table?.mobility && !meshes.mobility) meshes.mobility = table.mobility;
       } catch { /* every part reads as mobile */ }
     }
-    return hullBodies.collisionMeshes;
+    return meshes;
   }
 
   /**
@@ -118,6 +135,10 @@ export function createHullBodies(page) {
    */
   function bodySpecFor(node) {
     if (isSeaHull(node) || isStaticRoot(node)) return null;
+    // A body that reads a mesh the level's own collision file does not
+    // carry: the tree's whole file is read in for the next one
+    // (`collision-table.js`; `ensure` has it in before the load's bodies).
+    collisionTable.cover(node);
     const spec = describeVehicleParts(node, hullBodies.collisionMeshes);
     // The engine's root part, whose col0 `checkVsTerrain` takes a hull's
     // depth under the sea from (`ship-spec.js` `rootCollisionPart`).
@@ -133,6 +154,7 @@ export function createHullBodies(page) {
    * real depth: without it a Gato read 0 m and her crew never ran out of air.
    */
   function seaHullSpec(node) {
+    collisionTable.cover(node);
     const spec = describeVehicleParts(node, hullBodies.collisionMeshes);
     if (spec) spec.waterPart = rootCollisionPart(spec.parts, node);
     return spec;

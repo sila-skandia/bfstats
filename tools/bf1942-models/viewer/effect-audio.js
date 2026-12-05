@@ -464,6 +464,33 @@ export class EffectAudio {
     return primed;
   }
 
+  /**
+   * Every script's samples asked for with `fetchOne(relPath)`, once each,
+   * `concurrency` at a time, and no slot made: a phone's prime, which fetches
+   * the bytes and leaves the decode to a bundle's first play (`play` primes a
+   * script it has no slot for and plays it once it has, milliseconds late).
+   * Resolves with how many `fetchOne` answered truthy; never throws.
+   */
+  async prefetchAll(fetchOne, { concurrency = 6 } = {}) {
+    const files = new Set();
+    for (const script of this.scripts.values()) {
+      if (script.buffers) continue;
+      for (const layer of script.layers ?? []) if (layer.file) files.add(layer.file);
+    }
+    const queue = [...files];
+    let fetched = 0;
+    const worker = async () => {
+      while (queue.length && !this.disposed) {
+        // Taken now, not in the microtask: every worker passes the length
+        // check before any of them would otherwise have taken one.
+        const file = queue.shift();
+        if (await Promise.resolve().then(() => fetchOne(file)).catch(() => false)) fetched++;
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, worker));
+    return fetched;
+  }
+
   #primeScript(script) {
     if (script.slots.length) return Promise.resolve(script);
     if (this.pending.has(script.key)) return this.pending.get(script.key);

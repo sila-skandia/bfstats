@@ -1414,6 +1414,8 @@ const pageAudio = createPageAudio(bag(
   {
     get AUDIO_OFF() { return AUDIO_OFF; }, get bust() { return bust; },
     audioLatencyHint: AUDIO_LATENCY,
+    // A phone's or a tablet's primes fetch and do not decode (`prefetchSound`).
+    get lazySounds() { return TOUCH_DEVICE !== null; },
     get camera() { return camera; }, get effectAudio() { return effectAudio; },
     // A bot's simulated soldier, whose state its movement sounds read.
     botSoldier: bot => level.world?.player(bot.playerId)?.soldier ?? null,
@@ -1751,6 +1753,13 @@ const hullBodies = createHullBodies(bag(
     get serverSpawnGroups() { try { return room.serverSpawnGroups; } catch { return null; } },
     get bust() { return bust; }, get effects() { return effects; },
     get MAPS_BASE() { return MAPS_BASE; }, get vehicles() { return vehicles; },
+    // The level's own share of the tree's collision file, where its
+    // `maps.json` row names one (`extract_level_collision.py`); null reads
+    // the tree's whole `_shared/collision-meshes.json`.
+    get levelCollision() {
+      const name = String(level.extras?.level ?? '').toLowerCase();
+      return mapRows.find(row => String(row.name).toLowerCase() === name)?.collision ?? null;
+    },
   },
 ));
 const vehicleHits = createVehicleHits(bag(
@@ -2157,6 +2166,9 @@ const hudFeed = createHudFeed(bag(
   {
     get bust() { return bust; },
     get hudPaths() { return hudPaths; },
+    // A phone or a tablet loads the HUD's sprites as a surface asks for
+    // them, not the mod's whole pack (`hud-sprites.js`).
+    get lazySprites() { return TOUCH_DEVICE !== null; },
   },
 ));
 const vehicleHud = createVehicleHud(bag(
@@ -4350,7 +4362,13 @@ replayController = createReplayController({
   // Every hull's and every effect's samples as the replay opens, all asked
   // for together (features/replay-load-batching).
   primeVehicleAudio: templates => pageAudio.primeVehicleAudio?.(templates) ?? Promise.resolve(0),
-  primeEffectAudio: () => Promise.resolve(loadEffectSounds()).then(() => effectAudio.primeAll()).catch(() => 0),
+  // A phone or a tablet fetches the effects' samples and decodes each on its
+  // bundle's first play (`page-audio.js` `prefetchSound`).
+  primeEffectAudio: () => Promise.resolve(loadEffectSounds())
+    .then(() => (TOUCH_DEVICE !== null
+      ? effectAudio.prefetchAll(file => pageAudio.prefetchSound('_shared', file))
+      : effectAudio.primeAll()))
+    .catch(() => 0),
   releaseVehicleAudio: (key, node) => pageAudio.releaseVehicleAudio(key, node),
   cutVehicleAudio: node => pageAudio.cutVehicleAudio(node),
   makeReplayBodies: shim => createBotVisuals(bag(

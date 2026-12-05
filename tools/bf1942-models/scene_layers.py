@@ -185,7 +185,8 @@ class LevelContext:
                  shared_sounds: Path | None = None,
                  audio_format: str = "mp3",
                  texture_fallback: list[str] | None = None,
-                 include_objects: bool = True) -> None:
+                 include_objects: bool = True,
+                 terrain: bool = True) -> None:
         self.game_dir = game_dir
         self.mod = mod
         self.level = level
@@ -195,6 +196,9 @@ class LevelContext:
         self.audio_format = audio_format
         self.texture_fallback = list(texture_fallback or [])
         self.include_objects = include_objects
+        # False: a level with no terrain in this install still loads, for a
+        # reader of its templates only (`em.load_level`'s `terrain`).
+        self.terrain = terrain
         # Templates whose flag assembled into the glb (lower case), None when
         # the object pass did not run. A patch reads it off the published
         # `objects` report (see `placed_from_report`).
@@ -215,7 +219,8 @@ class LevelContext:
             return
         self._chain = mod_chain(self.game_dir, self.mod)
         (self._files, self._info, self._heightmap,
-         self._paths) = em.load_level(self.game_dir, self.mod, self.level, self._chain)
+         self._paths) = em.load_level(self.game_dir, self.mod, self.level, self._chain,
+                                      terrain=self.terrain)
         self._loaded = True
 
     @property

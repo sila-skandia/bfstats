@@ -333,6 +333,12 @@ STEPS: tuple[Step, ...] = (
        cmds=(("python3", "extract_collision_meshes.py", "--mod", "{M}", "-j", "{jobs}",
               "--out", "{shared}"),),
        outputs=(("{shared}/collision-meshes.json", 1),), after=("models",)),
+    _s("level_collision", "Each level's own share of the collision file (<level>/collision-meshes.json)",
+       cmds=(("python3", "extract_level_collision.py", "--mod", "{M}", "--tree", "{maps}",
+              "-j", "{jobs}", "{levels...}"),),
+       outputs=(("{maps}/*/collision-meshes.json", "levels"),),
+       after=("models", "collision", "levels", "flag_cloth", "optimise"),
+       fixes="a phone reading the mod's whole collision file (FHSWEurope's 108 MB) for one level"),
     _s("part_mobility", "Which vehicle parts meet the sea (hasMobilePhysics)",
        cmds=(("python3", "extract_part_mobility.py", "--mod", "{M}", "--out", "{shared}"),),
        outputs=(("{shared}/part-mobility.json", 1),), after=("models",),
@@ -1612,7 +1618,7 @@ def select_steps(only: list[str] | None, from_step: str | None, cfg: ModConfig) 
 GLB_WRITERS = frozenset({
     "models", "level_variants", "levels", "flag_cloth", "optimise", "kits",
     "poses_kit", "poses_shared", "poses_faces", "poses_matrix", "effects", "viewmodels"})
-GLB_READERS = frozenset({"thumbs"})
+GLB_READERS = frozenset({"thumbs", "level_collision"})
 SHARED_SOUND_WRITERS = frozenset({"levels", "effects"})
 # A step may start beside others while the cores they keep busy stay within
 # the CPU count plus this share. A pool is capped by free memory, not by cores,

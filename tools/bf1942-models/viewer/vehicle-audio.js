@@ -446,10 +446,14 @@ export class VehicleAudioRack {
    * once. A replay knows from its first frame every hull it will show; built
    * on first claim, each hull's engine and guns were fetched sample by
    * sample as it drove into view, the last ones two minutes in. Resolves
-   * when they are in; never throws.
+   * when they are in; never throws. `load(dir, relPath)` is what in means:
+   * `getBuffer`, decoded, unless the host gives its own (a phone's page
+   * fetches the bytes and decodes on the claim, `page-audio.js`
+   * `primeSound`).
    */
-  async prime(templates) {
+  async prime(templates, { load = null } = {}) {
     if (this.disposed) return 0;
+    const fetchOne = load ?? ((dir, file) => this.getBuffer(dir, file));
     const dir = this.getDir();
     const level = this.getReport();
     const want = [...new Set([...(templates ?? [])].filter(Boolean))];
@@ -459,7 +463,7 @@ export class VehicleAudioRack {
     for (const template of want) sampleFiles(findEngineSpec(level, template) ?? findEngineSpec(shared, template), files);
     if (this.disposed) return 0;
     const got = await Promise.all([...files].map(file => Promise.resolve()
-      .then(() => this.getBuffer(dir, file)).catch(() => null)));
+      .then(() => fetchOne(dir, file)).catch(() => null)));
     return got.filter(Boolean).length;
   }
 

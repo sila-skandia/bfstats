@@ -6,16 +6,15 @@
 // out of map.html (features/vehicle-instance-refactor Part 2).
 
 import { Hud, RESPAWN_GROUPS } from './hud.js';
+import { createSpriteLoader } from './hud-sprites.js';
 import { setLevelHudOverlay } from './vehicle-occupancy.js';
-
-/** HUD sprites loading at once; the rest wait their turn. */
-const HUD_SPRITE_LOADS = 8;
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
  * what it reads of the rest of the page, as getters (a binding the page
  * reassigns is read live):
- * `bust`, `currentDir`, `deployActive`, `drawFullMap`, `hudPaths`, `paintDeploySoon`.
+ * `bust`, `currentDir`, `deployActive`, `drawFullMap`, `hudPaths`,
+ * `lazySprites`, `paintDeploySoon`.
  */
 export function createHudFeed(page) {
   const hudFeed = {};
@@ -61,25 +60,42 @@ export function createHudFeed(page) {
     // its way from one that is never coming (`kit-icon.js` `spriteState`).
     known: null, failed: new Set(),
   };
-  // Sprites a screen is waiting on, moved to the head of the load queue
-  // (`hudPack.want`). A mod's pack runs to thousands of files loaded a few
-  // at a time, and the spawn screen's own art sat wherever the manifest
-  // happened to list it.
-  const wanted = new Set();
-  let spriteQueue = null;
-  function promoteWanted() {
-    if (!spriteQueue || !wanted.size) return;
-    const first = [], rest = [];
-    for (const item of spriteQueue) (wanted.has(item[0]) ? first : rest).push(item);
-    if (first.length) spriteQueue.splice(0, spriteQueue.length, ...first, ...rest);
-  }
-  hudPack.want = names => {
-    let fresh = false;
-    for (const name of names) {
-      if (name && !wanted.has(name)) { wanted.add(name); fresh = true; }
-    }
-    if (fresh) promoteWanted();
-  };
+  // The pictures, a few at a time (`hud-sprites.js`). Sprites a screen is
+  // waiting on go to the head of the queue (`hudPack.want`): a mod's pack
+  // runs to thousands of files, and the spawn screen's own art sat wherever
+  // the manifest happened to list it. A phone or a tablet loads only what a
+  // surface asks for (`page.lazySprites`): a replay draws a few dozen of
+  // FHSW Europe's 4,365.
+  const sprites = createSpriteLoader(hudPack, {
+    lazy: !!page.lazySprites,
+    url: entry => `${page.hudPaths.url(entry.file)}${page.bust()}`,
+    transform: (name, img) => (name === 'minimap_icon_ring_32x32' ? tintPlayerRing(img) : img),
+    onLoad: (_name, wanted) => {
+      // A picture the HUD was waiting on (`pending`, below): it paints on
+      // a changed variable, and none changes when a sprite lands.
+      if (wanted) hudFeed.gameHud?.requestRepaint();
+      // A cached sprite can finish while the page module is still
+      // evaluating (its top-level awaits suspend it), before the module
+      // has reached `deployScreen`'s initialiser: reading the getter then
+      // throws a TDZ reference error and kills the boot. Skip the
+      // deploy-screen repaint in that window; the sprite is stored either
+      // way, and the next sprite's onload (or the deploy screen's own
+      // first paint) draws with the full pack.
+      try {
+        if (page.deployActive()) {
+          page.paintDeploySoon();
+          // The spawn rings draw with these sprites (with a stroked-circle
+          // fallback); once the real ring lands, put it on the map at once.
+          page.drawFullMap(true);
+        }
+      } catch (_) {}
+    },
+    onError: (_name, wanted) => {
+      // The row waiting on this one stops showing it as loading.
+      if (wanted) hudFeed.gameHud?.requestRepaint();
+      try { if (page.deployActive()) page.paintDeploySoon(); } catch (_) {}
+    },
+  });
   // `vehicle-level-hud.json`: the vehicle HUD words (icon, dot position, ammo
   // pictures and bars) a level's own `Objects.con` changes on a template the mod chain also
   // declares (`extract_hud_pack.py` `extract_level_vehicle_hud`), applied
@@ -142,61 +158,21 @@ export function createHudFeed(page) {
       // The surfaces still draw — fallback dots, no chrome — so this is a
       // warning, not a failure.
       console.warn('hud sprite pack unavailable', error);
-      hudPack.known = new Set();
+      sprites.setManifest(null);
       return;
     }
-    hudPack.known = new Set(Object.keys(manifest.sprites || {}));
     hudPack.nations = manifest.flagMeshNation || {};
     hudPack.icons = icons || {};
     // A few at a time, not all at once: FHSW's pack is 3,555 sprites, and
     // starting every one together left the browser out of sockets
     // (ERR_INSUFFICIENT_RESOURCES) for the level's own textures, which then
     // drew white.
-    const queue = spriteQueue = Object.entries(manifest.sprites || {});
-    promoteWanted();
-    const next = () => {
-      const item = queue.shift();
-      if (item) loadSprite(...item);
-    };
-    for (let i = 0; i < HUD_SPRITE_LOADS; i++) next();
-    function loadSprite(name, entry) {
-      const img = new Image();
-      img.onload = () => {
-        next();
-        hudPack.sprites.set(name, name === 'minimap_icon_ring_32x32'
-          ? tintPlayerRing(img) : img);
-        // A picture the HUD was waiting on (`pending`, below): it paints on
-        // a changed variable, and none changes when a sprite lands.
-        if (wanted.has(name)) hudFeed.gameHud?.requestRepaint();
-        // A cached sprite can finish while the page module is still
-        // evaluating (its top-level awaits suspend it), before the module
-        // has reached `deployScreen`'s initialiser: reading the getter then
-        // throws a TDZ reference error and kills the boot. Skip the
-        // deploy-screen repaint in that window; the sprite is stored either
-        // way, and the next sprite's onload (or the deploy screen's own
-        // first paint) draws with the full pack.
-        try {
-          if (page.deployActive()) {
-            page.paintDeploySoon();
-            // The spawn rings draw with these sprites (with a stroked-circle
-            // fallback); once the real ring lands, put it on the map at once.
-            page.drawFullMap(true);
-          }
-        } catch (_) {}
-      };
-      img.onerror = () => {
-        next();
-        // The row waiting on this one stops showing it as loading.
-        hudPack.failed.add(name);
-        if (wanted.has(name)) hudFeed.gameHud?.requestRepaint();
-        try { if (page.deployActive()) page.paintDeploySoon(); } catch (_) {}
-      };
-      img.src = `${page.hudPaths.url(entry.file)}${page.bust()}`;
-    }
+    sprites.setManifest(manifest.sprites);
   }
   loadHudPack();
 
-  const sprite = name => hudPack.sprites.get(name) || null;
+  // On a phone, a picture asked for and not yet loaded is loaded.
+  const { sprite } = sprites;
 
   // The in-game HUD painter (hud.js), sharing this same sprite pack rather than
   // fetching its own copy. Published unconditionally
@@ -207,11 +183,7 @@ export function createHudFeed(page) {
   const hudCanvas = document.getElementById('hud-canvas');
   // A sprite the manifest lists that is neither loaded nor failed is on its
   // way: asked for by the HUD, it goes to the head of the queue.
-  const pending = name => {
-    if (!hudPack.known?.has(name) || hudPack.sprites.has(name) || hudPack.failed.has(name)) return false;
-    hudPack.want([name]);
-    return true;
-  };
+  const { pending } = sprites;
   const gameHud = new Hud({ canvas: hudCanvas, sprite, pending,
                             base: rel => page.hudPaths.url(rel), bust: page.bust,
                             groups: key => !RESPAWN_GROUPS.includes(key) });

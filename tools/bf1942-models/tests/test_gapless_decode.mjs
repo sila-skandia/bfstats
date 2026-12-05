@@ -176,7 +176,7 @@ const stubCtx = {
 //    decode and its URL loader. No other module decodes a game sample.
 {
   const page = fs.readFileSync(path.join(viewer, 'page-audio.js'), 'utf8');
-  assert.match(page, /return await decodeGapless\(ctx, bytes\)/);
+  assert.match(page, /return decodeGapless\(ctx, bytes\)/);
   assert.match(page, /audioLoader = gaplessAudioLoader\(/);
   assert.doesNotMatch(page, /\.decodeAudioData\(/);
   assert.doesNotMatch(page, /new THREE\.AudioLoader\(/);
