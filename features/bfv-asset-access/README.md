@@ -1,8 +1,8 @@
 # bfv asset access: one outside person pushes bfv.bfstats.io's assets over Tailscale
 
-Status: designed and checked against the live cluster 2026-12-06. Manifests
-written and validated with a server-side dry run; **nothing applied** and no
-Tailscale setting changed yet.
+Status (2026-12-06): tailnet policy saved by the owner; the Role and the
+operator applied and checked. The operator pod waits for the `operator-oauth`
+Secret (step 3); nobody has been invited yet.
 
 bfv.bfstats.io runs on the bfstats node in namespace `bfv` (see
 [bfv-through-bfstats](../bfv-through-bfstats/README.md)). Its owner is someone we
@@ -281,13 +281,31 @@ Cloudflare may hold an old copy of a changed file until its cache expires.
 - `50-asset-pushers.yaml` and `operator.yaml` accepted by
   `kubectl apply --dry-run=server` (the LimitRange checked in another namespace,
   since `tailscale` does not exist yet). Nothing persisted.
+- Applied 2026-12-06. Impersonating the proxy's headers
+  (`--as=probe@example.com --as-group=bfv-asset-pushers`): `can-i --list` in
+  `bfv` gives only `get pods/bfv-files-0` and `create, get pods/exec` on it;
+  exec into `bfv-files-0` works and `bfv-push.sh -n` runs through it; listing
+  pods or secrets, getting the site pod, exec into it, deleting `bfv-files-0`,
+  its logs and any pod in `bf42-stats` are all Forbidden. The same login
+  without the group cannot even get the pod.
+- The chart installed in 9 s (helm Job in `kube-system`), with its CRDs, the
+  `tailscale-auth-proxy` ClusterRole (impersonate users and groups) bound to the
+  operator, no ingress class, and the deployment as written: image
+  `tailscale/k8s-operator:v1.106.4`, 10m/48Mi requests, 300m/160Mi limits,
+  `GOMEMLIMIT=128MiB`, `APISERVER_PROXY=true`, hostname `bfstats-k8s`, no
+  privilege escalation, all capabilities dropped, RuntimeDefault seccomp. Its
+  pod sits in ContainerCreating on `secret "operator-oauth" not found`.
 - Docs used: Tailscale's API server proxy, its RBAC/grants page, the operator
   install page and the chart source (values, deployment, oauth secret and
   impersonation RBAC templates) at chart 1.106.4.
 
 ## Open
 
-- [ ] Steps 1, 3 and 5: Tailscale console and the OAuth Secret (owner).
-- [ ] Steps 2 and 4: applied and checked.
+- [x] Step 1.2: tailnet policy saved (owner, 2026-12-06).
+- [x] Step 2 and the Role half of step 4: applied and checked (2026-12-06).
+- [ ] Steps 1.1, 1.3 and 3: HTTPS certificates, the OAuth client and the
+      `operator-oauth` Secret (owner). Then the operator half of step 4: pod
+      Running, `bfstats-k8s` in the console tagged `tag:k8s-operator`.
+- [ ] Step 5: the invite (owner).
 - [ ] First real push through the tailnet by them, then the operator's measured
       memory peak written into its limit.
