@@ -1,8 +1,9 @@
 # bfv asset access: one outside person pushes bfv.bfstats.io's assets over Tailscale
 
-Status (2026-12-06): tailnet policy saved by the owner; the Role and the
-operator applied and checked. The operator pod waits for the `operator-oauth`
-Secret (step 3); nobody has been invited yet.
+Status (2026-12-06): tailnet policy saved, the Role and the operator applied
+and checked, the operator on the tailnet as `bfstats-k8s` with its API proxy
+listening. Nobody invited yet. The operator also picked up five Services
+annotated for an older Tailscale setup; see "Found on install".
 
 bfv.bfstats.io runs on the bfstats node in namespace `bfv` (see
 [bfv-through-bfstats](../bfv-through-bfstats/README.md)). Its owner is someone we
@@ -299,13 +300,53 @@ Cloudflare may hold an old copy of a changed file until its cache expires.
   install page and the chart source (values, deployment, oauth secret and
   impersonation RBAC templates) at chart 1.106.4.
 
+## Found on install: the old Tailscale annotations
+
+The repo's first commit (`5006c08ca`) annotated five Services for a Tailscale
+operator that has not run here since; the annotations sat dormant until this
+operator started (2026-12-06 23:45 UTC) and acted on them:
+
+| Service | Annotation | In the repo |
+|---|---|---|
+| `bf42-stats/bf42-stats-service` (the API) | `expose`, hostname `bf42-stats-service` | `deploy/app/deployment.yaml` |
+| `bf42-stats/sqlite-browser-service` | `expose`, hostname `sqlite-browser-hetzner` | `deploy/app/deployment.yaml` |
+| `bf42-stats/filebrowser-service` | `expose`, hostname `filebrowser-hetzner` | `deploy/app/filebrowser-deployment.yaml` |
+| `seq/seq-service` | `expose`, hostname `seq-hetzner` | `deploy/app/seq-deployment.yaml` |
+| `bf42-stats/seq-k3s` (egress) | `tailnet-ip: 100.87.24.27` | `deploy/app/seq-external-service.yaml` |
+
+What the operator did: one proxy StatefulSet, Service and config Secret each
+in `tailscale`, a pre-authorised `tag:k8s` auth key minted into each config,
+`tailscale.com/finalizer` on all five Services, and `seq-k3s`'s `externalName`
+rewritten to `ts-seq-k3s-2tqhn.tailscale.svc.cluster.local`. Every proxy pod
+is refused by the namespace's baseline pod security (they need privileged
+containers), so **nothing is exposed** and no proxy device joined the tailnet.
+Nothing reads `seq-k3s`: the API and notifications log to `seq-service.seq`.
+Even running, the proxies would carry `tag:k8s`, which the policy opens to the
+owner and admins only.
+
+Decision pending with the owner: drop these annotations (and the unused
+`seq-k3s`), live and in the repo, which makes the operator delete its five
+proxies and lift the finalizers; or keep the exposures, which needs privileged
+pods in `tailscale` and memory for five more pods.
+
+## Operator, measured
+
+- Running 2026-12-06: `bfstats-k8s.taile376c1.ts.net`, `API server proxy in auth
+  mode is listening on :443`, 23Mi and 2m CPU three minutes after start, no
+  restarts.
+- It runs as root inside its container (tsnet keeps its files under
+  `/root/.config`), with no capabilities, no privilege escalation and the
+  RuntimeDefault seccomp profile; hence the namespace's `restricted` warning.
+- The tailnet's name is the owner's personal Gmail login; a member sees it when
+  they join.
+
 ## Open
 
 - [x] Step 1.2: tailnet policy saved (owner, 2026-12-06).
 - [x] Step 2 and the Role half of step 4: applied and checked (2026-12-06).
-- [ ] Steps 1.1, 1.3 and 3: HTTPS certificates, the OAuth client and the
-      `operator-oauth` Secret (owner). Then the operator half of step 4: pod
-      Running, `bfstats-k8s` in the console tagged `tag:k8s-operator`.
+- [x] Steps 1.1, 1.3 and 3: HTTPS certificates, the OAuth client and the
+      `operator-oauth` Secret (owner); operator restarted, Running, on the tailnet.
+- [ ] The old annotations: drop or keep (owner).
 - [ ] Step 5: the invite (owner).
 - [ ] First real push through the tailnet by them, then the operator's measured
       memory peak written into its limit.
