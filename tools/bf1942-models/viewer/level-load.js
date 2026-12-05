@@ -865,6 +865,11 @@ export function createLevel(page) {
     remasterHooks.scene?.levelLoaded(level.extras, level.currentRoot);
     page.placeCamera();
     wireframe(page.optWire.checked);
+    // A page opened on a recording never draws the level's parked vehicles:
+    // they go now (map.html `releaseParkedAtLoad`), after the collider and the
+    // bodies have read them and before the warm-up compiles their materials
+    // and uploads their textures.
+    page.releaseParkedAtLoad?.();
     statics.applyVisibility();
     // The fog is up, so the programs this links are the ones the frame wants.
     timing.warmStart = performance.now();
@@ -1035,6 +1040,7 @@ export function createLevel(page) {
     groundHeight: terrain.groundHeight,
     isCollision,
     paintLensFlare: flare.paintLensFlare,
+    releaseParkedVehicles: statics.releaseParkedVehicles,
     show,
     surfaceFriction: terrain.surfaceFriction,
     tagCull: statics.tagCull,

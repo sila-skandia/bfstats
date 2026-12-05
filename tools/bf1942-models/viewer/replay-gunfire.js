@@ -163,15 +163,16 @@ export function syncReplayCollision(player) {
 
 /**
  * The hulls drawn this frame, rebuilt when the replay's clock moves (the
- * same moment the set can change) or a hull is built. A round's cast used to
- * walk every hull life of the round (4,661 on Manchuria) to find the 157
- * drawn, for every round, every tick.
+ * same moment the set can change) or a hull is built or let go
+ * (`hullsVersion`). A round's cast used to walk every hull life of the round
+ * (4,661 on Manchuria) to find the 157 drawn, for every round, every tick.
  */
 function drawnHulls(player) {
-  const c = (player._drawnHulls ??= { time: NaN, size: -1, list: [] });
-  if (c.time === player.time && c.size === player.hulls.size) return c.list;
+  const c = (player._drawnHulls ??= { time: NaN, version: -1, list: [] });
+  const version = player.hullsVersion ?? player.hulls.size;
+  if (c.time === player.time && c.version === version) return c.list;
   c.time = player.time;
-  c.size = player.hulls.size;
+  c.version = version;
   c.list.length = 0;
   for (const hull of player.hulls.values()) {
     if (!hull.group.visible || hull.ghost) continue;

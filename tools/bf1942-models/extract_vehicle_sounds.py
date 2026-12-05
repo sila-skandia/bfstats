@@ -14,7 +14,11 @@ sound entry in `maps/midway/scene.json`, so every one of them was silent.
 
 `<tree>/_shared/vehicle-sounds.json` answers for the whole mod:
 
-    {"mod": "bf1942", "vehicles": [<entry>, ...]}
+    {"mod": "bf1942", "vehicles": [<entry>, ...], "shared": [<part>, ...]}
+
+with every part that repeats written once, in `shared`, and `{"$": n}` in
+each of its places (`pack_shared`): FHSW Europe's was 113 MB unpacked.
+`read_table` reads it back as `build_table` made it.
 
 Each entry is exactly a `scene.json` `sounds.vehicles` entry, because it is
 made by the same `extract_map.extract_vehicle_sounds`: the engine patch from
@@ -74,6 +78,7 @@ from extract_models import (  # noqa: E402
     level_object_spawned, mod_chain, spawned_templates,
 )
 from scene_layers import tree_for  # noqa: E402
+from shared_parts import pack_shared, read_packed  # noqa: E402
 
 MAPS = HERE / "viewer" / "maps"
 TABLE_NAME = "vehicle-sounds.json"
@@ -306,6 +311,16 @@ def dump(table: dict) -> str:
     return json.dumps(table, indent=1) + "\n"
 
 
+def dump_table(table: dict) -> str:
+    """The table as it is written: packed (`pack_shared`), compact."""
+    return json.dumps(pack_shared(table), separators=(",", ":")) + "\n"
+
+
+def read_table(path: Path) -> dict:
+    """A tree's table as `build_table` makes it, packed or not."""
+    return read_packed(path)
+
+
 def write_table(game_dir: Path, mod: str, tree: Path, *,
                 shared_sounds: Path | None = None, audio_format: str = "mp3",
                 dry_run: bool = False, jobs: int = 1) -> dict:
@@ -323,7 +338,7 @@ def write_table(game_dir: Path, mod: str, tree: Path, *,
     table, asked = build_table(sources, write, jobs=jobs)
     write_refill_sample(sources, write)
     path = tree / "_shared" / TABLE_NAME
-    text = dump(table)
+    text = dump_table(table)
     changed = text != (path.read_text() if path.is_file() else None)
     if changed and not dry_run:
         _write_atomic(path, text)

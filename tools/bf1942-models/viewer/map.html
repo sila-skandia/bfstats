@@ -518,6 +518,7 @@ import { createShadowPass } from './shadow-pass.js';
 import { shadowTemplates } from './dynamic-shadows.js';
 import { createGlContextGuard } from './gl-context.js';
 import { createReplayController, recordingInfo } from './replay.js';
+import { levelSkins } from './replay-assets.js';
 import { installRecordingOpener, loadingNote, ownModHref, packHref, unplayableReason } from './replay-open.js';
 import { installReplaySocial } from './replay-social.js';
 import { createReplayOwnHandSound } from './replay-own-sound.js';
@@ -997,6 +998,12 @@ const level = createLevel(bag(
     get sun() { return sun; },
     get texLoader() { return texLoader; }, get texManager() { return texManager; },
     get vehicles() { return vehicles; },
+    // A page opened on a recording lets the level's parked vehicles go before
+    // the warm-up compiles their materials and uploads their textures
+    // (level-load.js), their paint read first for the replay's hulls.
+    releaseParkedAtLoad: () => {
+      if (replayLevel) letParkedVehiclesGo(levelSkins(level.currentRoot));
+    },
   },
 ));
 // The control map: the player's own bindings, defaults first (the game's
@@ -3538,6 +3545,33 @@ const spawning = createSpawning(bag(
 // of one round plays them merged, the first leading (features/replay-feed,
 // "Rounds"); the first names the level.
 const replayUrl = params.get('replay');
+/** Set once the level the page loads is the recording's (`?replay=`, read and
+ *  not refused): its parked vehicles go before its warm-up
+ *  (`releaseParkedAtLoad`). */
+let replayLevel = false;
+/**
+ * The level's own parked vehicles, on a page that will never draw them (a
+ * replay's: the recording's own hulls stand in for them): hidden for good, the
+ * box that would show them again greyed with the reason, and their geometry,
+ * materials and textures let go (level-statics.js `releaseParkedVehicles`): on
+ * Sector 318, 167 MiB of arrays, 13,026 materials and 109 MB of textures a
+ * phone held for nothing. `keep` is the level's own paint (a Map of leaf to
+ * texture), which the replay's hulls wear (replay-assets.js `levelSkins`).
+ * Again, it lets go only what came since.
+ */
+function letParkedVehiclesGo(keep = null) {
+  optVehicles.checked = false;
+  optVehicles.disabled = true;
+  optVehicles.closest('label')?.setAttribute('title', "A replay draws the recording's own vehicles");
+  const start = performance.now();
+  const released = level.releaseParkedVehicles?.({ keep: keep ? new Set(keep.values()) : null });
+  if (released?.meshes) {
+    console.log(`replay: the level's parked vehicles let go: ${released.meshes} meshes, `
+      + `${(released.bytes / 2 ** 20).toFixed(1)} MiB of geometry, ${released.materials} materials, `
+      + `${released.textures} textures (${(released.textureBytes / 2 ** 20).toFixed(1)} MiB), `
+      + `in ${Math.round(performance.now() - start)} ms`);
+  }
+}
 // A replay's round clock (`setRoundTime`), for the ticket bar.
 let replayRoundTime = null;
 /** Set when the recording's level is not in the viewer (`unplayableReason`). */
@@ -4150,6 +4184,7 @@ if (!manifest.length) {
     document.documentElement.classList.remove('shell-playing');
   }
   const battle = manifest.find(e => e.name.toLowerCase() === wanted) || manifest[0];
+  replayLevel = Boolean(replayInfo) && !refusal && !PROVING;
   const first = PROVING
     ? provingGroundEntry(battle, {
       mapsBase: MAPS_BASE, bust, team: Number(params.get('team')) === 2 ? 2 : 1,
@@ -4313,9 +4348,16 @@ replayController = createReplayController({
   // a replayed hull of the same template takes (replay-assets.js levelSkins).
   levelRoot: () => level.currentRoot ?? null,
   quality: replayQuality,
+  // A phone or a tablet keeps built only the hulls within a minute of the
+  // playhead (replay.js `buildHulls`, `releaseFarHulls`): Sector 318's 324
+  // held 69 MB of the page for the 99 any minute shows. A computer keeps
+  // every one, so no seek waits on a build.
+  hullWindow: TOUCH_DEVICE ? 60 : null,
   filming: (on, opts) => setFilming(on, opts),
-  // The level's own parked vehicles would double every recorded one.
-  hideBakedVehicles: () => { optVehicles.checked = false; },
+  // The level's own parked vehicles would double every recorded one
+  // (`letParkedVehiclesGo`; a page opened on a recording has let them go
+  // before its level's warm-up, and this lets go only what came since).
+  hideBakedVehicles: ({ keep = null } = {}) => letParkedVehiclesGo(keep),
   // The level's combat area and the terrain material under a point (CA-5),
   // which the followed man's warning and countdown are worked out against
   // (replay-combat-area.js).

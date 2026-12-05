@@ -47,6 +47,38 @@ import {
 import { resolveAcross } from './ssc-coherent.js';
 import { attachesToListener, findPartSpecs } from './ssc-specs.js';
 
+/**
+ * A tree's vehicle sound table (`_shared/vehicle-sounds.json`) as the
+ * extractor built it: each part the file writes once (in `shared`, with
+ * `{ $: n }` in each of its places: extract_vehicle_sounds.py `pack_shared`)
+ * put back, one object wherever it stands. FHSW Europe's table is 2.3 MB that
+ * way and was 113 MB written out in full, which a phone downloaded and
+ * parsed, and kept 51 MB of objects for, to sound the few vehicles a round
+ * fields (features/replay-performance, "A phone's memory"). Nothing writes to
+ * a part it reads from the table, so sharing them is safe. A table with no
+ * `shared` (one written before it was packed) is returned as it is.
+ */
+export function unpackSharedTable(doc) {
+  const pool = doc?.shared;
+  if (!Array.isArray(pool)) return doc;
+  const walk = value => {
+    if (value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) value[i] = walk(value[i]);
+      return value;
+    }
+    const keys = Object.keys(value);
+    if (keys.length === 1 && keys[0] === '$') return pool[value.$] ?? null;
+    for (const key of keys) value[key] = walk(value[key]);
+    return value;
+  };
+  // Each entry refers only to entries before it, which are whole by then.
+  for (let i = 0; i < pool.length; i++) pool[i] = walk(pool[i]);
+  const { shared: _parts, ...rest } = doc;
+  for (const key of Object.keys(rest)) rest[key] = walk(rest[key]);
+  return rest;
+}
+
 /** Every sample a vehicle's sound entry names, at any depth (its engine's
  *  layers, its guns' and their burst edges', its parts' patches). */
 export function sampleFiles(entry, out = new Set()) {

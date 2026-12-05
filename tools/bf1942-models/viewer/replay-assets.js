@@ -66,9 +66,16 @@ const textureLeaf = path => String(path ?? '').replace(/\\/g, '/').split('/').po
  * own: Tobruk's is `Texture/Africa`, which paints every vehicle on it desert
  * (its bake's Sherman wears `texture/Africa/sherma_i`, the template's model
  * `texture/Sherma_I`). A level archive's own textures come the same way.
+ *
+ * Read once for each level root, and the same map handed back after: a replay
+ * page lets the level's parked vehicles go, their paint with them (map.html
+ * `letParkedVehiclesGo`), and reads it first, so the hulls still wear it.
  */
+const SKINS_OF = new WeakMap();
 export function levelSkins(root) {
+  if (root && SKINS_OF.has(root)) return SKINS_OF.get(root);
   const skins = new Map();
+  if (root) SKINS_OF.set(root, skins);
   root?.traverse(obj => {
     for (const material of [obj.material].flat()) {
       for (const slot of TEXTURE_SLOTS) {

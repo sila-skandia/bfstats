@@ -11,7 +11,7 @@ import { WEAPON_HEADROOM, distanceRolloff } from './engine-audio.js';
 import { modulate } from './ssc-curves.js';
 import { packHumLevel } from './pack-hum.js';
 import { configureDs3dPanner, standDs3dPanner } from './ds3d-pan.js';
-import { VehicleAudioRack } from './vehicle-audio.js';
+import { VehicleAudioRack, unpackSharedTable } from './vehicle-audio.js';
 import { WorldFire } from './world-fire.js';
 import { emitterAt, isBed, loudestEmitter } from './area-sound.js';
 import { environmentPlays, scriptVolume } from './environment-sound.js';
@@ -677,6 +677,8 @@ export function createPageAudio(page) {
       const signal = globalThis.AbortSignal?.timeout?.(30000);
       sharedVehicleSoundsByUrl.set(url, fetch(`${url}${page.bust()}`, signal ? { signal } : undefined)
         .then(r => (r.ok ? r.json() : null))
+        // Its repeated parts are written once (`unpackSharedTable`).
+        .then(doc => unpackSharedTable(doc))
         .then(doc => (Array.isArray(doc?.vehicles) ? { sounds: { vehicles: doc.vehicles } } : null))
         .catch(e => {
           console.warn('Could not load the shared vehicle sound table:', e);

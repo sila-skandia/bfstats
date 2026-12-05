@@ -104,8 +104,9 @@ _VIEWER_MODULES = [
     # authority.mjs runs a CTF layer's flags.
     "ctf",
     # room-pads.mjs runs the page's pad law (deployables.js) and the table
-    # finds a pad's node the page's way (level-statics.js).
-    "deployables", "level-statics", "pad-nodes", "mesh-cull",
+    # finds a pad's node the page's way (level-statics.js, which imports
+    # release-geometry.js for a replay's parked vehicles).
+    "deployables", "level-statics", "release-geometry", "pad-nodes", "mesh-cull",
     # level-data.mjs and held-craft.mjs turn the arm of a held craft.
     "held-arm",
     # room-pads.mjs clears a wreck on its Armor's own clock, as the page does.

@@ -9,8 +9,8 @@ the replay's own overheads cut?
 
 Done (2026-09-29), in two passes; phones on 2026-11-13 ("Phones" below);
 a phone's sound and a full server's frame on 2026-11-14 ("A phone at a
-full server" below); a phone's memory on 2026-12-05 ("A phone's memory"
-below).
+full server" below); a phone's memory on 2026-12-05 and 2026-12-06 ("A
+phone's memory" below).
 The 2026-09-29 passes: the overheads first, then what the first
 pass left open (the samples' memory, the hulls built before the round shows,
 the drag). The overheads were the replay's own. Nothing server-side.
@@ -353,7 +353,11 @@ An iPad with 8 GB is held to 4 GB and more.
 | `extract_level_collision.py` (new), `mod_pipeline.py` (`level_collision`), `extract_map.py`, `scene_layers.py` | Each level's share of its tree's shared file, `<level>/collision-meshes.json`, named in its row. What the level stands up: its statics (every game type's), every mode's flags and both sides of every spawner, walked through children, random geometries, the spawners a tree carries and every gun's round to what its spawners stand up; and what the page loads with it, from the files it loads: every geometry of its `scene.glb`'s nodes, its `scene.json`'s spawns, and every geometry of the models parked with it at the load (each pad's vehicles, and what every round stands up, breadth first, from the model file `variantUrls` picks), each the tree's, else the live site's. This PC's archives are not always the ones the levels and models were exported from. The small tables go whole, with `meshIndex`, every mesh the shared file has, and `from`, the shared file's sha256 and size. `load_level(terrain=False)` loads a level whose archive ships no terrain, for a reader that wants only its templates. The pipeline runs it after the bake's own passes (`flag_cloth`, `optimise`), never beside a step that writes glbs. |
 | `scripts/publish-mesh-delta.py` | `collision_source_problems`: a publish that sends a tree's shared collision file or any of its level files sends nothing while a level file of that tree was cut from another copy of the shared file, or names none. |
 | `page-audio.js`, `vehicle-audio.js`, `effect-audio.js`, `map.html` | On a phone or a tablet (`lazySounds`), the load fetches every sample a hull or an effect will play, as before, and decodes none: `prefetchSound` holds the MP3 bytes, and the first `soundBuffer` for the sample decodes them, in milliseconds, and lets them go. `VehicleAudioRack.prime(templates, { load })` and `effectAudio.prefetchAll(load)` take the fetch; effect audio asks `pageAudio.soundBuffer('_shared', ...)`, so a prefetch and its decode share a key. A desktop decodes at the load, as before. |
-| `test_flight.py`, `test_ground.py`, `test_ship.py`, `test_tank_law.py`, `test_room.py` | Their harnesses copy the viewer's module graph by list: `texture-budget.js` added. |
+| `test_flight.py`, `test_ground.py`, `test_ship.py`, `test_tank_law.py`, `test_room.py` | Their harnesses copy the viewer's module graph by list: `texture-budget.js` added, and `release-geometry.js` to the room's, which runs `level-statics.js`. |
+| `release-geometry.js` (new), `level-statics.js`, `level-load.js`, `map.html`, `replay.js` | A replay lets the level's parked vehicles go once it hides them for good (`hideBakedVehicles`, `releaseParkedVehicles`). Every mesh under the level's spawners group keeps its node, name, place and userData, and draws an empty geometry that keeps the old one's name and userData (a collision primitive is still one, its defence material still named) with one shared material that samples nothing. The old geometries and materials are disposed, their GPU buffers and the renderer's compiled state with them, and so is every texture only they sampled, except the level's own paint, which the replay's hulls wear (`levelSkins`, read before the release). A geometry, material or texture anything outside the group draws with is left whole. The static index keeps its own copy of the collision triangles, so what a round or a wheel meets does not change. The VEHICLES box that would show them again is greyed, its title saying why. |
+| `map.html`, `level-load.js`, `replay-assets.js` | A page opened on a recording (`?replay=` read, not refused, not a proving ground: `replayLevel`) lets the parked vehicles go as its level loads (`releaseParkedAtLoad`): after the collider, the vehicles' bodies and the remaster have read them, and before the visibility pass and the warm-up, which compiled their materials and uploaded their textures for a page that never draws them. The level's paint is read first and kept for that level's root (`levelSkins`, the same map handed back to the replay after), so the replay's hulls still wear it. The replay's own call at its load lets go only what came since, and a recording dropped onto a page lets them go then, as before. |
+| `replay.js`, `replay-gunfire.js`, `map.html` | On a phone or a tablet (`hullWindow: 60`) a hull is built ahead only when its life comes within a minute of the playhead, and every 2 s each built hull that is not drawn, not the one looked out of, and more than a minute from the playhead is let go (`ReplayHull.dispose`: its sounds, its guns, its nodes) and goes back on the list to build. A seek builds what it lands among at once, as the first frame does. `hullsVersion` counts every hull built or let go, and the drawn hulls a round is cast against (`drawnHulls`) and the minimap's marks are kept for it, not for the count of hulls, which stays the same when one is let go as another is built. A computer builds and keeps every hull, as before. |
+| `shared_parts.py` (new), `extract_vehicle_sounds.py`, `vehicle-audio.js`, `page-audio.js`, `mod_pipeline.py`, `audit_mod.py` | A tree's vehicle sound table is written with its repeated parts once: every object or list that stands in two or more places and is 40 bytes or more as JSON goes in the table's `shared` list, with `{"$": n}` in each of its places, and an entry refers only to entries before it. 1, 1.0 and true stay three values. The page (`unpackSharedTable`) and the tools (`read_packed`) put the parts back, each one object wherever it stands, and read a table written before as they always did. The Unreal port reads the same files (bfstats-unreal `bf42ue/source.py` `unpack_shared`, and its viewer copy's `unpackSharedTable`), there since its 3d7c78fa. |
 
 The release waits one second after the last upload that read a bitmap. A
 level's warm-up (`level-warmup.js`) uploads every sampler of every image in
@@ -416,6 +420,125 @@ spawns, a pad's halftrack), and the page would have read the whole tree's
 file for them at every load. The cut reads each level's `scene.glb` and
 `scene.json`, and the model files the page parks with it, from the tree,
 else from the live site.
+
+Every tree's levels read their own file since 2026-12-05. A level without
+one is a level whose archive this PC does not have (FH's Road To Ramelle,
+Kasserine Pass and Truk in the vanilla packs and EoD, 79 of vanilla's
+community maps), and reads its tree's file, as before:
+
+| Tree | Levels | With their own file | Median | Largest | The tree's file |
+|---|---|---|---|---|---|
+| FHSW Europe | 274 | 274 | 4.4 MB | 19.2 MB | 108.4 MB |
+| FHSW | 140 | 140 | 5.1 MB | 26.2 MB | 95.1 MB |
+| BF1918 | 133 | 133 | 0.5 MB | 3.2 MB | 8.7 MB |
+| FH | 10 | 9 | 0.7 MB | 1.2 MB | 7.9 MB |
+| EoD | 239 | 237 | 0.6 MB | 2.0 MB | 5.2 MB |
+| GC | 30 | 30 | 0.3 MB | 1.0 MB | 3.7 MB |
+| DC Final | 48 | 48 | 0.5 MB | 1.2 MB | 3.0 MB |
+| Finnish Wars | 72 | 72 | 0.2 MB | 0.4 MB | 2.5 MB |
+| Secret Weapons | 32 | 30 | 0.3 MB | 0.8 MB | 2.4 MB |
+| Desert Combat | 35 | 35 | 0.4 MB | 1.0 MB | 2.3 MB |
+| Road to Rome | 29 | 27 | 0.3 MB | 0.8 MB | 1.9 MB |
+| BF1942 | 102 | 23 | 0.3 MB | 0.8 MB | 1.6 MB |
+
+Sector 318's replay, three runs each of the live site before and after
+these three (the iPhone above, the warning 130 s in). One page's runs
+differ by as much as the change, so each column is three:
+
+| Sector 318, iPhone | Before | After |
+|---|---|---|
+| Playing | 2,781, 3,219 and 3,562 MB | 2,407, 3,134 and 3,170 MB |
+| Once the warning has freed what it can | 2,238, 2,537 and 3,309 MB | 1,970, 2,345 and 2,841 MB |
+| Playing on after it | 2,907, 2,699 and 3,950 MB | 2,095, 2,592 and 3,328 MB |
+
+### What a replay holds
+
+After those, Sector 318's page still came to 2 to 2.8 GB with its GPU
+process once the warning had freed what it could: over a phone's limit. A
+heap snapshot of the same page as an iPhone in Chromium (V8's own snapshot:
+WebKit's is too large for Playwright to carry) charged each object to the
+one thing that keeps it alive (its dominator, weak references left out).
+938 MB of the JavaScript heap:
+
+| What | MB |
+|---|---|
+| The replay's hulls, with the models they are cloned from | 264 |
+| The level's scene graph | about 100 |
+| The renderer's state for some 45,000 materials | 99 |
+| The guns: the round collider 38, the gun groups 37 | 85 |
+| The page's sounds (the tree's vehicle sound table 51) | 72 |
+| The soldiers | 66 |
+| The recording | 36 |
+| The combat world | 27 |
+
+Three of those held what the page would never use:
+
+4. **The level's parked vehicles stayed whole in a replay that never draws
+   them.** A replay draws the recording's own hulls and hides the level's
+   for good, and the level's spawners group kept 15,511 meshes: 167 MiB of
+   geometry arrays, 13,026 materials, 10,850 of them compiled by the
+   renderer, and 336 textures nothing else samples, 109 MB on the GPU at a
+   phone's size.
+5. **Every hull of the round was built, and kept.** Sector 318's recording
+   has 324, some 300 KB of nodes each: 69 MB of the page, for the 99 any one
+   minute of the round shows (measured in the page: each step of the
+   playhead, the hulls built and the heap after a collection).
+6. **The tree's vehicle sound table was 113 MB of JSON.** A replay fields
+   vehicles the level does not place, so it reads FHSW Europe's
+   `_shared/vehicle-sounds.json` for their engines and guns: 2,777 vehicles,
+   whose 7,752 guns share 516 layer lists and the same few burst-end patches,
+   and whose turrets share their traverse sounds. 2 MB of it is distinct.
+   The page downloaded all of it, parsed it, and kept 51 MB of objects.
+
+Each is let go now, or written smaller (the rows from `release-geometry.js`
+on, under What changed). Every tree's table, packed and checked to read back
+as the table the page reads now, key for key:
+
+| Tree | Vehicles | The table | Packed |
+|---|---|---|---|
+| FHSW Europe | 2,777 | 113.4 MB | 2.31 MB |
+| FHSW | 2,530 | 103.6 MB | 2.17 MB |
+| FH | 486 | 16.7 MB | 0.59 MB |
+| BF1918 | 307 | 9.3 MB | 0.58 MB |
+| EoD | 188 | 5.2 MB | 0.41 MB |
+| DC Final | 169 | 4.5 MB | 0.42 MB |
+| Desert Combat | 150 | 3.8 MB | 0.37 MB |
+| Finnish Wars | 137 | 3.8 MB | 0.28 MB |
+| GC | 169 | 3.2 MB | 0.35 MB |
+| Secret Weapons | 83 | 2.7 MB | 0.25 MB |
+| Road to Rome | 73 | 2.4 MB | 0.25 MB |
+| BF1942 | 64 | 2.1 MB | 0.21 MB |
+
+270.7 MB in all, 8.2 packed. Parsed in V8 and kept, FHSW Europe's table
+held 87.8 MB of heap, the packed one 3.1 MB with its parts put back.
+
+Sector 318's replay as the iPhone above, one run each: the live site; these
+three, the parked vehicles let go at the replay's load; and the same with
+them let go at the level's load. Each opened at the round's start, sought to
+60 s and played for 330 s, the warning 300 s in. The two processes'
+footprints were read from the kernel (`proc_pid_rusage`, the number
+`footprint` gives; `footprint` itself hung on this Mac for these runs, up to
+its 20 s timeout a call, and stalled the page's routes behind it):
+
+| Sector 318, iPhone | Live | These three | Let go at the level's load |
+|---|---|---|---|
+| Peak, page and GPU process | 4,725 MB | 3,287 MB | 3,517 MB |
+| Playing | 3,690 MB | 2,714 MB | 2,605 MB |
+| Once the warning has freed what it can | 2,868 MB | 2,093 MB | 2,439 MB |
+| Playing on after it | 3,042 MB | 2,235 MB | 2,583 MB |
+| Kernel's peaks, page / GPU process | 3,746 / 1,271 MB | 2,877 / 1,105 MB | 2,897 / 1,126 MB |
+| GL textures at their most | 482 MiB | 371 MiB | 371 MiB |
+| Hulls built of 324, 150 s and 290 s in | 324, 324 | 93, 104 | 93, 104 |
+| The round playing from | 137 s | 78 s | 80 s |
+
+The last two columns are the same page within a run's variation, the GL
+textures the same to the byte. Nothing awaits between the level showing
+and the replay opening, so the replay's own release came 0.2 s after the
+load, before the warm-up's first compile. Letting them go at the load keeps
+that order whatever comes between. Less the GPU process's own 250 MB, the
+page plays on at 2.0 to 2.3 GB: about a 17 Pro's 2,048 MB, and over the
+1.5 GB of an older phone, which the guard's notice tells
+(`reload-loop-guard.js`).
 
 ### Checked
 
@@ -492,6 +615,35 @@ else from the live site.
   hides after READY, not while it fades.
 - `test_replay_phone.py`: `isTablet` on a coarse pointer, an iPad calling
   itself a Mac, a laptop and a phone; `touchDevice`.
+- `test_release_geometry.py`, through `release_geometry_harness.mjs`: every
+  mesh under the group emptied and its geometry disposed; every material
+  only the group draws disposed, and every texture only those sample;
+  every node as it was, a collision primitive still one; what is drawn
+  outside the group left whole; the emptied group measures and casts to
+  nothing; a second pass lets nothing go twice; the level lets its
+  spawners group go; the replay hides the level's vehicles for good, lets
+  them go and keeps the paint its hulls wear; a page opened on a recording
+  (read, not refused, not a proving ground) lets them go as its level
+  loads, after the collider, the bodies and the remaster and before the
+  visibility pass and the warm-up; the level's paint read before the
+  release is the map handed back after, its textures whole though nothing
+  draws them, each level's root its own.
+- `test_replay_hull_window.py`, through `replay_hull_window_harness.mjs`, on
+  real hulls of a recording of five lives: a phone builds only what comes
+  within a minute; a hull the playhead leaves is let go (its guns released,
+  its nodes off the scene) and what it nears is built; the hull looked out
+  of is kept; it looks every 2 s, not every frame; a hull let go is built
+  again, a new one, when the playhead comes back; a drag builds nothing
+  ahead; a computer builds and keeps every hull; only a positive number of
+  seconds is a window; the rounds strike a hull built where one was let go;
+  map.html gives a phone or a tablet a minute and a computer every hull.
+- `test_shared_parts.py`, through `shared_parts_harness.mjs`: a table packed
+  reads back as it was built, through the tools and through the page; a
+  repeated part is written once, a part once-only or short stays where it
+  stands, and 1, 1.0 and true stay apart; an entry refers only to entries
+  before it; a table written before is read as it was; the extractor writes
+  it packed and reads it back; each shared part is one object in the page;
+  the tables in this PC's trees round-trip.
 - Not measured: a real iPhone. WebKit on a Mac is the same engine with the
   same split between the page and its GPU process; the limit, and how much
   of the GPU process iOS charges the page, are the phone's own.

@@ -18,6 +18,7 @@ import {
   DEFAULT_CULL_FACTOR, GLOBAL_LOD_RADIUS, cullTerms, fovModifier, lodPercent, originRadius, selectLod,
 } from './mesh-cull.js';
 import { buildBatches } from './level-batching.js';
+import { releaseUndrawn } from './release-geometry.js';
 
 export function isCollision(obj) {
   return Boolean(obj.userData?.collision) || /collision/i.test(obj.name || '');
@@ -1523,10 +1524,22 @@ export function createLevelStatics(page) {
     }
   }
 
+  /** The parked vehicles' geometry, materials and textures let go
+   *  (release-geometry.js `releaseUndrawn`), once the page will never draw
+   *  them again: a replay's, which draws the recording's own hulls (map.html
+   *  `hideBakedVehicles`). Their nodes, names and places stay; `keep` is the
+   *  textures to leave on the GPU (the level's paint the replay's hulls
+   *  wear). What `releaseUndrawn` returns, or null on a level with no
+   *  spawners group. */
+  function releaseParkedVehicles({ keep = null } = {}) {
+    return statics.spawnersRoot ? releaseUndrawn(statics.spawnersRoot, { keep }) : null;
+  }
+
   Object.assign(statics, {
     setRemoteLive,
     applyVisibility,
     parkVehicle,
+    releaseParkedVehicles,
     cull,
     flattenCull,
     freezeVehicle,

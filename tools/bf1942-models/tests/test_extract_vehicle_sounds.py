@@ -312,7 +312,7 @@ class PublishedTableTests(unittest.TestCase):
         path = self.tree(mod) / "_shared" / evs.TABLE_NAME
         if not path.is_file():
             self.skipTest(f"no {path}")
-        return json.loads(path.read_text())
+        return evs.read_table(path)
 
     def test_every_sample_is_level_relative_and_in_the_tree(self) -> None:
         for mod in MODS:

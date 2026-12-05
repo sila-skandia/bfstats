@@ -91,6 +91,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from bf42 import remote_scene  # noqa: E402
+from shared_parts import read_packed  # noqa: E402  (stdlib only)
 
 from bf42.level import (  # noqa: F401
     _SCRIPT_DEPTH,
@@ -1614,7 +1615,8 @@ def audit_sound(tree: Tree, game: Game, ctx: dict) -> list[Finding]:
     table_path = tree.maps / "_shared" / "vehicle-sounds.json"
     table = {}
     if table_path.is_file():
-        for v in json.load(open(table_path)).get("vehicles", []):
+        # Its repeated parts are written once (shared_parts.py).
+        for v in read_packed(table_path).get("vehicles", []):
             table[v["template"].lower()] = v
     shared = tree.maps / "_shared"
     coverage = sound_coverage(tree, table)

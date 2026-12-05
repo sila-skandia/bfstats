@@ -107,6 +107,9 @@ const BODY_WAIT_MS = 10000;
  *  (`buildHulls`). One the playhead reaches in play is built at once. */
 const BUILD_DRAG_BUDGET = 4;
 const BUILD_AHEAD_BUDGET = 1.5;
+/** How often, in ms of the page's clock, a replay with a hull window
+ *  (`ctx.hullWindow`) looks for hulls to let go (`releaseFarHulls`). */
+const RELEASE_EVERY_MS = 2000;
 
 /** An extra the replay can do without (the page's additions to its bar, the
  *  highlights): a throw in it is a console warning, never a replay that does
@@ -158,6 +161,10 @@ class ReplayPlayer {
     this.showGhosts = true;
     this.entities = [];            // the plain soldier fallback's
     this.hulls = new Map();        // life -> ReplayHull
+    // Counts every hull built or let go: what a cache of the built hulls is
+    // good for (replay-gunfire.js `drawnHulls`, the minimap's marks), which
+    // their count alone is not once hulls are let go as others are built.
+    this.hullsVersion = 0;
     this.markers = [];
     this.root = new THREE.Group();
     this.root.name = 'replay';
@@ -338,7 +345,7 @@ class ReplayPlayer {
     // there read to viewers as the uploader hacking (2026-11-19).
     const ownSide = hudClip || Boolean(this.creator?.studio?.open);
     const pov = this.camera.mode === 'pov';
-    const built = this.hulls.size;
+    const built = this.hullsVersion;
     const cached = this.minimap;
     if (cached && cached.t === t && cached.followPid === followPid && cached.pov === pov
         && cached.built === built && cached.ownSide === ownSide) return cached.marks;
@@ -593,7 +600,9 @@ class ReplayPlayer {
   }
 
   async load() {
-    this.ctx.hideBakedVehicles();
+    // The level's own paint, read off its parked vehicles before they are
+    // let go (replay-assets.js `levelSkins`): the hulls wear it.
+    this.ctx.hideBakedVehicles({ keep: this.assets?.levelSkins?.() ?? null });
     // The level's own nodes, nine in ten hidden in a replay (its placed
     // vehicles, collision meshes, LOD rungs), walked only where shown
     // (shown-walk.js).
@@ -828,6 +837,7 @@ class ReplayPlayer {
       }
       this.root.add(hull.group);
       this.hulls.set(life, hull);
+      this.hullsVersion += 1;
       return hull;
     });
   }
@@ -838,8 +848,18 @@ class ReplayPlayer {
    * one is: a seek never meets a region of the round with nothing built.
    * While the timeline is dragged, at most `BUILD_DRAG_BUDGET` ms a frame and
    * nothing ahead; a hull not built yet is not drawn yet.
+   *
+   * On a phone or a tablet (`ctx.hullWindow`, seconds) only the hulls whose
+   * life comes within that much of `t` are built ahead, and the rest are let
+   * go as the playhead leaves them (`releaseFarHulls`): a hull is some
+   * 300 KB of nodes, and Sector 318's 324 kept 69 MB of a phone's page for
+   * the 99 any minute shows (features/replay-performance, "A phone's
+   * memory"). A seek far off builds what it lands among at once, as the
+   * first frame of a replay does.
    */
   buildHulls(t, dragging) {
+    const reach = this.hullWindow();
+    if (reach) this.releaseFarHulls(t, reach);
     const list = this.unbuilt;
     if (!list?.length) return;
     const start = performance.now();
@@ -851,9 +871,56 @@ class ReplayPlayer {
     }
     list.length = kept;
     if (dragging) return;
+    if (reach) {
+      kept = 0;
+      for (const life of list) {
+        const near = t >= life.created - reach && t < life.destroyed + reach;
+        if (near && performance.now() - start < BUILD_AHEAD_BUDGET) this.buildHull(life);
+        else list[kept++] = life;
+      }
+      list.length = kept;
+      return;
+    }
     let next = 0;
     while (next < list.length && performance.now() - start < BUILD_AHEAD_BUDGET) this.buildHull(list[next++]);
     list.splice(0, next);
+  }
+
+  /** The seconds either side of a hull's life its hull is kept built
+   *  (`ctx.hullWindow`), or null: every hull is built and kept. */
+  hullWindow() {
+    const reach = this.ctx.hullWindow;
+    return Number.isFinite(reach) && reach > 0 ? reach : null;
+  }
+
+  /**
+   * Every built hull not drawn whose life is more than `reach` seconds from
+   * `t`, either way, let go (`ReplayHull.dispose`: its sounds, its guns, its
+   * nodes) and put back among the hulls to build, every `RELEASE_EVERY_MS`
+   * of the page's clock. The hull being looked out of is kept. Returns how
+   * many it let go.
+   */
+  releaseFarHulls(t, reach) {
+    const now = performance.now();
+    if (this.releasedAt !== undefined && now - this.releasedAt < RELEASE_EVERY_MS) return 0;
+    this.releasedAt = now;
+    const seated = this.camera?.firstPersonHull ?? null;
+    let released = 0;
+    for (const [life, hull] of this.hulls) {
+      if (hull.group.visible || hull === seated) continue;
+      if (t >= life.created - reach && t < life.destroyed + reach) continue;
+      extra(`letting the ${life.tmpl} ${life.nid} go`, () => hull.dispose());
+      this.hulls.delete(life);
+      this.hullTried?.delete(life);
+      this.tagBases?.delete(hull);
+      (this.unbuilt ??= []).push(life);
+      released += 1;
+    }
+    if (released) {
+      this.hullsVersion += 1;
+      this.unbuilt.sort((a, b) => a.created - b.created);
+    }
+    return released;
   }
 
   /** What `life`'s hull is (`ReplayHull.kind`) whether or not it is built:
@@ -1366,7 +1433,7 @@ async function takeParsed(url, text) {
  * The replay controller map.html creates once its level is showing.
  *
  * ctx: { scene, camera, loader, stage, bust, modelsBase, levelName(),
- *        levelRoot(), hideBakedVehicles(), levelVehicles(), shadeModel(root), guns, effects,
+ *        levelRoot(), hideBakedVehicles({ keep }), levelVehicles(), shadeModel(root), guns, effects,
  *        vehicleClasses, groundHeight(x, z), waterLevel(),
  *        claimVehicleAudio(key, node, drive, groups), releaseVehicleAudio(key, node),
  *        cutVehicleAudio(node), makeReplayBodies(shim), loadouts(),

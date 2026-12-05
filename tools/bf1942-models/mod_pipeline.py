@@ -2616,8 +2616,10 @@ def probe_engine_candidates(ctx: Context):
 
 
 def _vehicle_sound_probe(ctx: Context, names: tuple[str, ...]):
+    from shared_parts import read_packed  # noqa: PLC0415  (stdlib only)
     try:
-        table = _read_json(ctx.paths["shared"] / "vehicle-sounds.json")["vehicles"]
+        # Its repeated parts are written once (shared_parts.py).
+        table = read_packed(ctx.paths["shared"] / "vehicle-sounds.json")["vehicles"]
     except (OSError, ValueError, KeyError):
         return "n/a", "no vehicle-sounds.json"
     by = {e["template"].lower(): e for e in table}
