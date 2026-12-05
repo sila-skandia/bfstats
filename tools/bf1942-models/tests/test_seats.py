@@ -268,6 +268,22 @@ class SeatsModuleTests(unittest.TestCase):
         self.assertEqual(1, r["gunnerSeatAxisCount"])
         self.assertEqual("gun", r["gunnerKind"])
 
+    # --- two PlayerControlObjects of one template are two seats -------------
+
+    def test_a_second_pco_of_the_same_template_is_a_seat_of_its_own(self) -> None:
+        r = self.results["twinDeckGuns"]
+        self.assertEqual(["Ship", "ShipRearPCO", "ShipDeckMGPCO", "ShipDeckMGPCO#2"], r["order"])
+        for seat, child, side in ((r["first"], 1, "left"), (r["second"], 2, "right")):
+            self.assertEqual("ShipDeckMGPCO", seat["id"])
+            self.assertEqual(child, seat["node"])
+            # The seat, the camera, the traverse and the gun are those of its own mount, not both.
+            self.assertEqual([child], seat["seatObjects"])
+            self.assertEqual(child, seat["camera"])
+            self.assertEqual([child], seat["yawPeers"])
+            self.assertEqual(1, seat["fireArms"])
+            self.assertEqual(side, seat["hud"])
+            self.assertEqual("gun", seat["kind"])
+
     # --- every PlayerControlObject's own EntryPoint is found ----------------
 
     def test_findAllVehicleRoots_sees_the_bare_gun_and_the_tank(self) -> None:

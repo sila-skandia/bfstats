@@ -135,6 +135,14 @@ class ReplayFirstPersonTests(unittest.TestCase):
         self.assertEqual([gun["ammo"], gun["magsLeft"], gun["heat"], gun["last"]], [18, 2, 0.46, 2.1])
         self.assertEqual(gun["cannon"], {"ammo": 0, "reloading": 3, "magsLeft": 19})
 
+    def test_a_seat_gun_counts_its_own_seats_pulls_once_each(self) -> None:
+        r = self.results["seatRounds"]
+        # Twin launchers log two rows a pull: three pulls, not six.
+        self.assertEqual([3, 4, 5], r["driverCharges"])
+        # The rear gunner's cannons share the name; the driver's are his own.
+        self.assertEqual([7], r["driverCannon"])
+        self.assertEqual([3.5, 6], r["rearCannon"])
+
     def test_on_foot_the_hud_is_his(self) -> None:
         feed = self.results["feed"]
         foot = feed["foot"]

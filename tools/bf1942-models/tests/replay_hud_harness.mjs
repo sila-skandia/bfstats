@@ -609,4 +609,32 @@ const life = rec.lives.find(l => l.nid === 50);
   }
 }
 
+// A Fletcher: its driver (pid 4, seat 0) drops the depth charges, two
+// launchers logging a row each at one time; its rear gunner (pid 5, seat 1)
+// fires the rear cannons, which share the driver's barrels' name. The
+// driver's panel counts his own pulls, each once.
+{
+  const flines = [
+    line({ k: 'h', v: 5, start: '', hz: 10 }),
+    line({ k: 'e', t: 1, e: 'createObject', tid: 9, netId: 80, tmpl: 'Fletcher', pos: [0, 0, 0], rot: [0, 0, 0] }),
+    line({ k: 'e', t: 1, e: 'createObject', tid: 10, netId: 81, tmpl: 'Fletcher_Back_Canons_PCO', pos: [0, 0, 0], rot: [0, 0, 0] }),
+    line({ k: 'o', t: 1, id: 80, gid: 1, tmpl: 'Fletcher', tid: 9, team: 2, maxhp: 900 }),
+    line({ k: 'e', t: 2, e: 'control', pid: 4, netId: 80 }),
+    line({ k: 'e', t: 2, e: 'control', pid: 5, netId: 81 }),
+    line({ k: 'p', t: 2, p: [[4, 2, 80, 80, 0, 0], [5, 2, 81, 80, 1, 0]] }),
+  ];
+  const shot = (t, pid, w) => line({ k: 'f', t, id: 80, pid, w, p: [0, 0, 0], d: [0, 0, 1] });
+  for (const t of [3, 4, 5]) flines.push(shot(t, 4, 'DepthChargeLauncher'), shot(t, 4, 'DepthChargeLauncher'));
+  for (const t of [3.5, 6]) flines.push(shot(t, 5, 'fletcher_GunBarrel'), shot(t, 5, 'fletcher_GunBarrel'));
+  flines.push(shot(7, 4, 'fletcher_GunBarrel'), shot(7, 4, 'fletcher_GunBarrel'));
+  flines.push(line({ k: 'end', t: 10 }));
+  const frec = recording.parseRecording(flines.join('\n'));
+  const fletcher = frec.lives.find(l => l.nid === 80);
+  results.seatRounds = {
+    driverCharges: hud.seatGunRounds(frec, fletcher, 0, 'DepthChargeLauncher'),
+    driverCannon: hud.seatGunRounds(frec, fletcher, 0, 'fletcher_GunBarrel'),
+    rearCannon: hud.seatGunRounds(frec, fletcher, 1, 'fletcher_GunBarrel'),
+  };
+}
+
 process.stdout.write(JSON.stringify(results));

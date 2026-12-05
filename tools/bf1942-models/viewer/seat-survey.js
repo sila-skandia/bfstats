@@ -141,11 +141,14 @@ export function surveyVehicle(root) {
   const rootId = root.userData?.control || root.name || 'vehicle';
   const seats = new Map();
   const order = [];
-  function seatFor(id, node) {
-    let seat = seats.get(id);
+  // `key` files the seat in `seats` and `order`: its control word, or
+  // `<control>#2` for a second PlayerControlObject of the same control
+  // (`control` is then its `id`).
+  function seatFor(key, node, control) {
+    let seat = seats.get(key);
     if (!seat) {
       seat = {
-        id, node: node || null, entryPoints: [], seatObjects: [],
+        id: control ?? key, node: node || null, entryPoints: [], seatObjects: [],
         camera: null, axes: {}, carriage: null, carriageCandidates: [],
         // Every key-bound lever of the seat, one entry per bundle and axis
         // (`KEY_INPUTS`), the carriage's own bundles left out below.
@@ -175,8 +178,8 @@ export function surveyVehicle(root) {
         // (`seat-view.js` `vehicleFovDegrees`). Null keeps the world's.
         vehicleFov: node?.userData?.physics?.vehicleFov ?? null,
       };
-      seats.set(id, seat);
-      order.push(id);
+      seats.set(key, seat);
+      order.push(key);
     } else if (node && !seat.node) {
       seat.node = node;
     }
@@ -196,6 +199,7 @@ export function surveyVehicle(root) {
       obj.traverse(child => held.add(child));
     }
   });
+  const seatOfPco = new Map();
   root.traverse(obj => {
     if (held.has(obj)) return;
     const data = obj.userData;
@@ -220,15 +224,39 @@ export function surveyVehicle(root) {
       // already use to name it, so using it here too is the one dependable
       // key, not an approximation.
       const id = data.control || obj.name;
-      if (obj !== root) seatFor(id, obj);
-      if (data.hud) seatFor(obj === root ? rootId : id, obj).hud = data.hud;
+      if (obj !== root) {
+        // Every PlayerControlObject is a seat of its own: retail numbers each
+        // PCO object (`postInitPcoId`), so two PCOs of one template (the
+        // Hatsuzuki's and the Fletcher's two deck MGs, a gun each side) are
+        // two seats. Bucketed by `control` alone the second was merged into
+        // the first, and the recording's seat 3 of a Hatsuzuki had no seat:
+        // the man at that gun was never drawn. The second is `<control>#2`.
+        let key = id;
+        for (let copy = 2; ; copy++) {
+          const have = seats.get(key);
+          if (!have || !have.node || have.node === obj) break;
+          key = `${id}#${copy}`;
+        }
+        seatOfPco.set(obj, seatFor(key, obj, id));
+      }
+      if (data.hud) (obj === root ? seatFor(rootId, obj) : seatOfPco.get(obj)).hud = data.hud;
       return;
     }
     const owner = data.control || rootId;
+    // The node's own seat: the PlayerControlObject of its control it sits
+    // under (the second deck MG's camera, seat and bundles are that PCO's),
+    // else the first seat of that control.
+    const ownerSeat = () => {
+      for (let p = obj.parent; p; p = p.parent) {
+        const seat = seatOfPco.get(p);
+        if (seat && seat.id === owner) return seat;
+      }
+      return seatFor(owner);
+    };
     if (kind === 'EntryPoint') {
-      seatFor(owner).entryPoints.push(obj);
+      ownerSeat().entryPoints.push(obj);
     } else if (kind === 'SeatObject') {
-      const seat = seatFor(owner);
+      const seat = ownerSeat();
       seat.seatObjects.push(obj);
       // SEAT-9: the passenger seat's own pose animation strings, if declared.
       // `extras.seat.poseAnimation` comes straight off `seatAnimationUpperBody/`
@@ -243,13 +271,13 @@ export function surveyVehicle(root) {
       // Retail's eye is the node plus its `setPivotPosition` (camera-pivot.js):
       // the half-track's ring-mount Browning backs out 1 m behind the receiver.
       applyCameraPivot(obj);
-      const seat = seatFor(owner);
+      const seat = ownerSeat();
       if (!seat.camera) seat.camera = obj;   // first one wins, same rule Vehicle.collect() uses
       // camera-modes.md §3: CVM* booleans say which views the seat offers.
       // Omitted flags default on; only the ones actually declared land here.
       if (data.cameraView?.cvm) seat.cameraViewModes = data.cameraView.cvm;
     } else if (kind === 'RotationalBundle' && data.rig?.axes) {
-      const seat = seatFor(owner);
+      const seat = ownerSeat();
       for (const axis of AXES) {
         const spec = data.rig.axes[axis];
         if (!spec) continue;
@@ -338,18 +366,18 @@ export function surveyVehicle(root) {
         };
       }
     } else if (kind === 'FireArms' && data.fireArms) {
-      seatFor(owner).fireArms.push(obj);
+      ownerSeat().fireArms.push(obj);
     } else if (kind === 'Engine' && data.physics?.engineType) {
-      const seat = seatFor(owner);
+      const seat = ownerSeat();
       seat.engineType = data.physics.engineType;
       seat.engineTypes.push(data.physics.engineType);
     } else if (kind === 'Spring' && data.physics) {
-      if (data.physics.grip === 'c_PGFEngineGrip') seatFor(owner).drivenSprings += 1;
+      if (data.physics.grip === 'c_PGFEngineGrip') ownerSeat().drivenSprings += 1;
       // A geometry-less Spring (a tow hook) is never tested against the
       // ground (COL-19), so it stands nothing up.
-      if (data.geometry !== null) seatFor(owner).springs += 1;
+      if (data.geometry !== null) ownerSeat().springs += 1;
     } else if (kind === 'Wing') {
-      seatFor(owner).wings += 1;
+      ownerSeat().wings += 1;
     }
   });
   // A carriage is a root seat's, on a hull that never moves and has no

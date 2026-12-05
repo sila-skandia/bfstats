@@ -468,6 +468,57 @@ function shermanWithRenamedGunnerNode() {
   };
 }
 
+// --- two PlayerControlObjects of one template are two seats --------------
+//
+// The Hatsuzuki and the Fletcher carry their deck MG twice, a mount each side,
+// both PCOs of one template and so one `control` tag. Retail numbers every PCO
+// object (`postInitPcoId`): a recording puts the second gunner in seat 3.
+// Bucketed by `control` alone the two merged into seat 2 and seat 3 was no
+// seat, so its man was never drawn. Each mount is its own seat, holding the
+// nodes under it.
+function twinDeckGunShip() {
+  const mount = (side) => {
+    const control = 'ShipDeckMGPCO';
+    const rotation = node(`ShipDeckMGRotation`, {
+      control, templateKind: 'RotationalBundle',
+      rig: { axes: { pitch: { input: 'c_PIMouseLookY', min: -10, max: 60, maxSpeed: 60 } } },
+    }, node('MG42', { control, templateKind: 'FireArms', fireArms: { magSize: -1 } }),
+       node('ShipDeckMGCamera', { control, templateKind: 'Camera' }));
+    const holder = node('ShipDeckMGHolder', {
+      control, templateKind: 'RotationalBundle',
+      rig: { axes: { yaw: { input: 'c_PIMouseLookX', min: -90, max: 90, maxSpeed: 60 } } },
+    }, rotation);
+    const pco = node('ShipDeckMGPCO', { control, templateKind: 'PlayerControlObject', hud: { vehicleIcon: side } },
+      node('ShipDeckMGEntry', { control, templateKind: 'EntryPoint', seat: { control, entryRadius: 2 } }),
+      holder,
+      node('ShipDeckMGSeat', { control, templateKind: 'SeatObject', seat: { control } }));
+    pco.position.set(side === 'left' ? -4 : 4, 2, 0);
+    return pco;
+  };
+  return node('Ship', { control: 'Ship', templateKind: 'PlayerControlObject', physics: { vehicleCategory: 'VCSea' } },
+    node('ShipRearPCO', { control: 'ShipRearPCO', templateKind: 'PlayerControlObject' }),
+    mount('left'), mount('right'));
+}
+
+{
+  const ship = twinDeckGunShip();
+  const survey = surveyVehicle(ship);
+  const at = (key) => {
+    const seat = survey.seats.get(key);
+    return {
+      id: seat?.id ?? null,
+      node: seat?.node?.parent === ship ? ship.children.indexOf(seat.node) : null,
+      seatObjects: seat?.seatObjects.map(o => ship.children.indexOf(o.parent)) ?? [],
+      camera: seat?.camera ? ship.children.indexOf(seat.camera.parent.parent.parent) : null,
+      yawPeers: (seat?.axes.yaw?.peers ?? [seat?.axes.yaw?.node]).filter(Boolean).map(o => ship.children.indexOf(o.parent)),
+      fireArms: seat?.fireArms.length ?? 0,
+      hud: seat?.hud?.vehicleIcon ?? null,
+      kind: seat ? classifySeat(seat, false) : null,
+    };
+  };
+  results.twinDeckGuns = { order: survey.order, first: at('ShipDeckMGPCO'), second: at('ShipDeckMGPCO#2') };
+}
+
 // --- findAllVehicleRoots / listEntryPoints: every seat's own door -----------
 
 {

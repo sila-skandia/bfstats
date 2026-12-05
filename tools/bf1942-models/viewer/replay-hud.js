@@ -38,7 +38,7 @@ import { FireState, crossGunOf } from './fire-state.js';
 import { fireCycle } from './fire-timer.js';
 import { SOLDIER_AMMO_VARS, STANCE_TEXTURE, writeSoldierAmmo } from './soldier-hud.js';
 import { reloadBarValue, weaponIconCount } from './vehicle-hud.js';
-import { ANIM_FLAGS, bodyAt, crewOf, hpAt, kitAt, kitHeatAt, latestAt, nameAt, primaryWeaponFor, teamAt } from './replay-recording.js';
+import { ANIM_FLAGS, bodyAt, controlledAt, crewOf, hpAt, kitAt, kitHeatAt, latestAt, nameAt, primaryWeaponFor, rootOf, teamAt } from './replay-recording.js';
 import { VehiclePlayersList, VEHICLE_PLAYERS_VARS, hudPlayerName } from './vehicle-players.js';
 import { motionAt, poseAt } from './replay-kinematics.js';
 import { hitMarkAt, inferHitMarks } from './replay-hitmarks.js';
@@ -146,6 +146,31 @@ export function weaponEvents(rec, life, weapon) {
     reloading = now;
   }
   return { rounds, reloads };
+}
+
+/**
+ * The rounds seat `seat` of hull `life` fired from its gun `weapon` (times):
+ * the hull's rows of that weapon fired from this seat, not from another (a
+ * Fletcher's rear cannons fire `fletcher_GunBarrel` too, from seat 1, and ran
+ * the driver's reload bar), and one a pull: twin nodes of a weapon log a row
+ * each at one time, and retail gives each node its own magazine, so the
+ * Fletcher's depth charges counted 10, 8, 6 instead of 10, 9, 8. A row with
+ * no player, or one whose seat the file does not say, is kept.
+ */
+export function seatGunRounds(rec, life, seat, weapon) {
+  const want = lower(weapon);
+  const rounds = [];
+  for (const f of rec.fires ?? []) {
+    if (f.press || f.nid !== life.nid || lower(f.weapon) !== want || f.t < life.created) continue;
+    if (f.pid !== null && f.pid !== undefined) {
+      const nid = controlledAt(rec, f.pid, f.t);
+      const from = nid === null ? null : rootOf(rec, nid, f.t, f.pid);
+      if (from && (from.life !== life || from.seat !== seat)) continue;
+    }
+    rounds.push(f.t);
+  }
+  rounds.sort((a, b) => a - b);
+  return rounds.filter((t, i) => i === 0 || t - rounds[i - 1] > 1e-6);
 }
 
 /**
@@ -495,6 +520,15 @@ export class ReplayHud {
     return byWeapon.get(key);
   }
 
+  /** `seatGunRounds` for seat `seat` of hull `life`, gathered once. */
+  seatRoundsOf(life, seat, weapon) {
+    let byWeapon = this.events.get(life);
+    if (!byWeapon) this.events.set(life, byWeapon = new Map());
+    const key = `seat:${seat}:${lower(weapon)}`;
+    if (!byWeapon.has(key)) byWeapon.set(key, seatGunRounds(this.player.rec, life, seat, weapon));
+    return byWeapon.get(key);
+  }
+
   /** `packSpans` for `life`'s pack `weapon` in kit slot `item`, gathered once. */
   packSpansOf(life, weapon, item) {
     let byWeapon = this.events.get(life);
@@ -634,12 +668,17 @@ export class ReplayHud {
       if (at >= 0) others.push({ seat: at, team: teamAt(rec, member.pid, t) });
     }
     const nodes = occupancy.fireArmsNodesOf(seatId);
-    const guns = nodes.slice(0, 2).map(node => this.seatGun(hull, life, node, t));
+    // A weapon the seat carries twice (the Fletcher's twin cannon barrels,
+    // then its twin depth-charge launchers) is one slot, as `crossGunOf`
+    // reads them: the panel's two are the cannon and the depth charge that
+    // the seat's `secondaryAmmoIcon` names, not the cannon's second barrel.
+    const slots = nodes.filter((node, i) => i === 0 || bareName(node.name) !== bareName(nodes[i - 1].name));
+    const guns = slots.slice(0, 2).map(node => this.seatGun(hull, life, node, t, seat));
     // The cross opens by the seat's second gun when it has one, a Sherman
     // driver's coax (fire-state.js `crossGunOf`, XHIT-15), as the gun's own
     // cone stood at `t` over its recorded rounds.
     const cross = crossGunOf(nodes);
-    const crossGun = cross ? (guns[nodes.indexOf(cross)] ?? this.seatGun(hull, life, cross, t)) : null;
+    const crossGun = cross ? (guns[slots.indexOf(cross)] ?? this.seatGun(hull, life, cross, t, seat)) : null;
     return {
       kind: 'seat', pid, team, life, hull, seat, seatId, hud, rootHud, hitMark: this.hitMarkOf(pid, t),
       outside: this.outsideOf(pid, t),
@@ -689,10 +728,10 @@ export class ReplayHud {
 
   /** One seat gun's ammunition at `t`, from the rounds its FireArms fired
    *  since the hull's spawn. */
-  seatGun(hull, life, node, t) {
+  seatGun(hull, life, node, t, seat = 0) {
     const stats = node?.userData?.fireArms;
     if (!stats) return null;
-    const rounds = this.eventsOf(life, bareName(node.name)).rounds;
+    const rounds = this.seatRoundsOf(life, seat, bareName(node.name));
     const group = hull.groups?.find(g => g.node === node);
     const perPull = stats.asynchronyFire ? 1 : Math.max(1, group?.muzzles?.length ?? stats.muzzles ?? 1);
     const run = gunStateAt(stats, rounds, t, perPull);
