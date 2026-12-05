@@ -332,13 +332,95 @@ GeometryTemplate.create StandardMesh PT_Steering_M1
         builder = gltf.GlbBuilder()
         report = Report(root="Helm", configuration="complex", lod=0)
 
-        self.assertIsNone(assembler.build_node(builder, "HighHelm", report))
+        # As the cockpit half of its pair, the 1P alternative is the cockpit
+        # export's, never this one's.
+        self.assertIsNone(assembler.build_node(
+            builder, "HighHelm", report, in_cockpit_pair=True))
         self.assertEqual([], report.missing_meshes)
 
         assembler.build_node(builder, "lodHelm", report)
         self.assertIn("PT_Steering_M1", report.missing_meshes)
         self.assertNotIn("1P_PT_Str_M1", report.missing_meshes)
         self.assertEqual(["lodHelm -> LowHelm"], report.selected_lod_alternatives)
+
+    STANDALONE_CON = """
+ObjectTemplate.create PlayerControlObject Plane
+ObjectTemplate.addTemplate Plane_PCO1
+
+ObjectTemplate.create PlayerControlObject Plane_PCO1
+ObjectTemplate.addTemplate RearGunMount
+ObjectTemplate.addTemplate lodRearSight
+
+ObjectTemplate.create RotationalBundle RearGunMount
+ObjectTemplate.geometry 1p_Plane_gunmount_m1
+ObjectTemplate.addTemplate RearGuns
+
+ObjectTemplate.create FireArms RearGuns
+ObjectTemplate.geometry 1p_Plane_guns_m1
+
+ObjectTemplate.create LodObject lodRearSight
+ObjectTemplate.addTemplate RearSightOutside
+ObjectTemplate.addTemplate RearSightInside
+
+ObjectTemplate.create SimpleObject RearSightOutside
+ObjectTemplate.geometry Plane_sight_m1
+
+ObjectTemplate.create SimpleObject RearSightInside
+ObjectTemplate.geometry 1p_Plane_sight_m1
+
+ObjectTemplate.create BFSoldier Pilot
+ObjectTemplate.addTemplate PilotBody
+ObjectTemplate.addTemplate PilotArms1P
+
+ObjectTemplate.create SimpleObject PilotBody
+ObjectTemplate.geometry Pilot_body_m1
+
+ObjectTemplate.create SimpleObject PilotArms1P
+ObjectTemplate.geometry 1p_Pilot_arms_m1
+
+GeometryTemplate.create StandardMesh 1p_Plane_gunmount_m1
+GeometryTemplate.create StandardMesh 1p_Plane_guns_m1
+GeometryTemplate.create StandardMesh Plane_sight_m1
+GeometryTemplate.create StandardMesh 1p_Plane_sight_m1
+GeometryTemplate.create StandardMesh Pilot_body_m1
+GeometryTemplate.create StandardMesh 1p_Pilot_arms_m1
+"""
+
+    def _standalone_report(self, root: str, *, first_person: bool = False) -> Report:
+        library = ObjectLibrary()
+        library.add_con("Objects/Vehicles/Air/Plane/Objects.con", self.STANDALONE_CON)
+        pool = ArchivePool()
+        assembler = Assembler(pool, pool, pool, library, first_person=first_person)
+        report = Report(root=root, configuration="complex", lod=0,
+                        first_person=first_person)
+        assembler.build_node(gltf.GlbBuilder(), root, report)
+        return report
+
+    def test_a_1p_part_nothing_chooses_against_is_drawn_from_outside(self) -> None:
+        # The SBD's rear twin guns and their mount: `1p_` meshes on a FireArms
+        # and a RotationalBundle that no LodObject pairs with an outside mesh.
+        # The engine draws them from every view; left out, the gunner held air.
+        report = self._standalone_report("Plane")
+        self.assertIn("1p_Plane_gunmount_m1", report.missing_meshes)
+        self.assertIn("1p_Plane_guns_m1", report.missing_meshes)
+        self.assertEqual(["RearGunMount [1p_Plane_gunmount_m1]",
+                          "RearGuns [1p_Plane_guns_m1]"],
+                         report.standalone_first_person)
+        # A cockpit pair still gives this export its outside half only.
+        self.assertIn("Plane_sight_m1", report.missing_meshes)
+        self.assertNotIn("1p_Plane_sight_m1", report.missing_meshes)
+
+    def test_a_soldiers_1p_body_stays_out_of_the_ordinary_export(self) -> None:
+        report = self._standalone_report("Pilot")
+        self.assertIn("Pilot_body_m1", report.missing_meshes)
+        self.assertNotIn("1p_Pilot_arms_m1", report.missing_meshes)
+        self.assertEqual([], report.standalone_first_person)
+
+    def test_the_cockpit_export_keeps_a_standalone_1p_part_too(self) -> None:
+        report = self._standalone_report("Plane", first_person=True)
+        self.assertIn("1p_Plane_sight_m1", report.missing_meshes)
+        self.assertIn("1p_Plane_guns_m1", report.missing_meshes)
+        self.assertNotIn("Plane_sight_m1", report.missing_meshes)
 
 
 # A propeller LodObject exactly as every vanilla plane declares one: a

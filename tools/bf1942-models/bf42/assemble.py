@@ -965,6 +965,7 @@ class Report:
     # Children dropped because they are bound to a skeleton their parent
     # cannot pose — the soldier's parachute. See `is_foreign_skeleton_part`.
     skipped_foreign_skeletons: list[str] = field(default_factory=list)
+    standalone_first_person: list[str] = field(default_factory=list)
     selected_lod_alternatives: list[str] = field(default_factory=list)
     # Cockpit exports only: which LodObject node each 1P alternative grafts
     # onto, and what it hides there.
@@ -1030,6 +1031,8 @@ class Report:
             **({"cockpitOverrides": self.cockpit_overrides}
                if self.cockpit_overrides else {}),
             "propellerBlurs": self.propeller_blurs,
+            **({"standaloneFirstPerson": self.standalone_first_person}
+               if self.standalone_first_person else {}),
             "meshLods": dict(sorted(self.mesh_lods.items())),
             "partTree": self.part_tree,
             "riggedParts": self.rigged_parts,
@@ -3800,6 +3803,8 @@ class Assembler:
                    = (None, None, None),
                    first_person_branch: bool = False,
                    collision_scope: CollisionScope | None | object = _UNSCOPED,
+                   in_soldier: bool = False,
+                   in_cockpit_pair: bool = False,
                    ) -> int | None:
         if depth > 24:
             return None
@@ -3868,6 +3873,7 @@ class Assembler:
 
         if template.kind.lower() == "bfsoldier":
             body_skin = self._soldier_body_skin(template)
+            in_soldier = True
 
         skeleton_scope = self._skeleton_scope(template, skeleton_scope, report)
 
@@ -3878,6 +3884,27 @@ class Assembler:
         # name, or a place: the near rung a short `DistanceSelector` chose.
         node_first_person = (geometry_is_first_person(template.geometry)
                              or first_person_branch)
+        # A `1P` name is a cockpit half only where something picks between it
+        # and an outside mesh: a LodObject whose alternatives include a first-
+        # person one (`in_cockpit_pair`, the cockpit graft's job), or a
+        # soldier, whose 1P body and hands are `addTemplate` siblings of the
+        # 3P body. Anywhere else the engine has no such choice and draws the
+        # mesh from every view, like any other part: the SBD's and SBD-T's
+        # rear twin guns and their mount (`1p_SBD-6_guns_m1` on a FireArms,
+        # `1p_SBD-6_gunmount_m1` on a RotationalBundle, both under the
+        # gunner's PlayerControlObject), the Defgun's sight (`DefgunCockpit`,
+        # `1p_shipgun_m1`), FHSW's ship angle indicators and mortar range
+        # drums, the Swordfish-T's rear gun. Left out of this export, the
+        # gunner held nothing in a Midway replay, and the cockpit export
+        # cannot stand in: a cockpit graft carries a LodObject's alternatives
+        # and nothing else (vehicle-base.js `graftCockpitInto`). The cockpit
+        # export keeps them as it always has; nothing grafts them twice.
+        if (not self.first_person and node_first_person
+                and not first_person_branch and not in_soldier
+                and not in_cockpit_pair and template.geometry):
+            node_first_person = self.first_person
+            report.standalone_first_person.append(
+                f"{template.name} [{template.geometry}]")
         mesh_index, triangles = (None, 0)
         collision_meshes: list[tuple[int, int, str]] = []
         if template.geometry and node_first_person == self.first_person and undrawn:
@@ -4037,6 +4064,11 @@ class Assembler:
                     ref, child_name, skeleton_scope[0], skeleton_scope[1], report),
                 skeleton_scope=skeleton_scope,
                 first_person_branch=child_first_person_branch,
+                in_soldier=in_soldier,
+                in_cockpit_pair=(in_cockpit_pair or (
+                    template.is_lod_selector
+                    and any(self._alternative_is_first_person(template, ref)
+                            for ref in template.children))),
                 # What a spawner holds is a root of its own in the engine; an
                 # alternative the engine does not test carries no hull.
                 collision_scope=(_UNSCOPED if held_record is not None
