@@ -8,7 +8,8 @@ import { installModuleHooks, viewerDir } from '../sim/env.mjs';
 installModuleHooks(viewerDir());
 const THREE = await import('three');
 const {
-  PHONE_AUDIO_LATENCY, PHONE_FPS, PHONE_RATIO_CAP, PHONE_VIDEO, audioLatencyHint, frameGate, isPhone, phoneFps, phoneReplay, phoneVideo, phoneViewer,
+  PHONE_AUDIO_LATENCY, PHONE_FPS, PHONE_RATIO_CAP, PHONE_VIDEO, audioLatencyHint, frameGate, isPhone, isTablet, phoneFps, phoneReplay,
+  phoneVideo, phoneViewer, touchDevice,
 } = await import('../viewer/replay-phone.js');
 const { walkShownOnly, walkVisibleOnly } = await import('../viewer/shown-walk.js');
 const { pixelRatioFor } = await import('../viewer/video-apply.js');
@@ -51,6 +52,29 @@ out.viewer = {
   laptop: phoneViewer(q(''), laptop),
   laptopOptIn: phoneViewer(q('phone=1'), laptop),
   tablet: phoneViewer(q(''), tablet),
+};
+// Safari on an iPad calls itself a Mac, and with a trackpad its pointer is
+// fine; its touch points give it away. A Mac has none.
+const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+const iPadWithTrackpad = { coarse: false, screenW: 820, screenH: 1180, touchPoints: 5, userAgent: mac };
+const macBook = { coarse: false, screenW: 1512, screenH: 982, touchPoints: 0, userAgent: mac };
+out.isTablet = {
+  tablet: isTablet(tablet),
+  landscapeTablet: isTablet({ coarse: true, screenW: 1180, screenH: 820 }),
+  phone: isTablet(phone),
+  laptop: isTablet(laptop),
+  iPadWithTrackpad: isTablet(iPadWithTrackpad),
+  macBook: isTablet(macBook),
+  noScreen: isTablet({ coarse: true, screenW: 0, screenH: 0 }),
+};
+out.touchDevice = {
+  phone: touchDevice(q(''), phone),
+  phoneOptOut: touchDevice(q('phone=0'), phone),
+  tablet: touchDevice(q(''), tablet),
+  tabletOptOut: touchDevice(q('phone=0'), tablet),
+  iPadWithTrackpad: touchDevice(q(''), iPadWithTrackpad),
+  laptop: touchDevice(q(''), laptop),
+  laptopOptIn: touchDevice(q('phone=1'), laptop),
 };
 {
   // replay-timeline.js imports the DOM-free helpers only at module level.

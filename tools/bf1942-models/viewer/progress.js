@@ -702,7 +702,7 @@ export function createLoadOverlay(host, {
       readyCallback = null;
       const fade = audio?.fadeOut?.(800);
       if (visible) conceal();
-      else root.hidden = true;
+      else hideRoot();
       if (callback) { try { callback(); } catch (_) { /* the page's problem */ } }
       if (settle) (fade || Promise.resolve()).then(settle, settle);
     };
@@ -752,7 +752,14 @@ export function createLoadOverlay(host, {
   function conceal() {
     root.dataset.shown = 'false';
     visible = false;
-    hideTimer = setTimeout(() => { root.hidden = true; }, FADE_MS);
+    hideTimer = setTimeout(hideRoot, FADE_MS);
+  }
+
+  /** Hidden, the briefing's canvas lets its pane-sized pixels go
+   *  (`briefing-screen.js` `release`); the next briefing lays it out again. */
+  function hideRoot() {
+    root.hidden = true;
+    briefing?.release?.();
   }
 
   function totals() {
@@ -1104,7 +1111,7 @@ export function createLoadOverlay(host, {
         root.dataset.state = 'done';
         const fade = audio?.fadeOut?.(800);
         if (visible) conceal();
-        else root.hidden = true;
+        else hideRoot();
         ending = fade || Promise.resolve();
         return ending;
       },

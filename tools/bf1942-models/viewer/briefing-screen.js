@@ -313,6 +313,14 @@ export function createBriefingScreen({
       hover = on;
       if (data && assetsReady()) draw();
     },
+    /** Let the pixels go while the screen is down (`progress.js`, once its
+     *  overlay is hidden): the canvas is the size of the pane, 12 MiB on a
+     *  phone at 3x, and it was held through the whole round it introduced.
+     *  The next `layout` sizes it again before it draws. */
+    release() {
+      canvas.width = 0;
+      canvas.height = 0;
+    },
   };
 }
 

@@ -16,7 +16,8 @@
 //     paint — the module renders, the overlay only stores and forwards;
 //   * `end()` on the authentic placement lays the screen out, parks the
 //     overlay in the `briefing` state and returns a promise; clicking READY
-//     resolves it, fires the `onReady` the page handed `begin` — the corner
+//     resolves it, fires the `onReady` the page handed `begin`, and once the
+//     overlay has faded and hidden the module lets its canvas go — the corner
 //     placement (the models page, no briefing module) keeps the old
 //     done-means-gone behaviour.
 
@@ -120,13 +121,14 @@ await import('./audio.js');
 
 // The briefing module as progress.js sees it: paint/layout/hover recorded.
 function makeBriefingStub() {
-  const calls = { paint: [], layout: [], hover: [] };
+  const calls = { paint: [], layout: [], hover: [], release: 0 };
   return {
     canvas: makeEl('canvas'),
     calls,
     paint(p) { calls.paint.push(p); },
     layout(...args) { calls.layout.push(args); },
     hover(on) { calls.hover.push(on); },
+    release() { calls.release += 1; },
   };
 }
 
@@ -189,6 +191,11 @@ els['.ld-brief-btn'].dispatch('click');
 results.readyFiresOnReady = readyClicks === 1;
 results.readyClearsState = root.dataset.state === 'done';
 results.hoverRelayed = briefingStub.calls.hover.includes(true);
+// The screen fades for FADE_MS, then the overlay hides and the canvas lets
+// its pane-sized pixels go; not before.
+results.releasedDuringFade = briefingStub.calls.release;
+await new Promise(resolve => setTimeout(resolve, 450));
+results.releasedOnceHidden = { hidden: root.hidden, release: briefingStub.calls.release };
 
 // -- a hold keeps the loading picture up, its step open, until it settles ----
 // The level's warm-up (`level-load.js` `hold(warmups.level, { step: 'world' })`)

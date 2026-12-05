@@ -17,6 +17,7 @@ import { GLTFLoader as VendorGLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { resolveGlb } from './glb-store.js';
 import { withTextureEpoch } from './texture-url.js';
+import { LoadMipDrop } from './texture-budget.js';
 
 /** `mesh` as a plain Mesh: what a node with no skin draws of a skinned mesh. */
 function rigidMesh(mesh) {
@@ -73,6 +74,10 @@ export class GLTFLoader extends VendorGLTFLoader {
     // the edge may hold a stale 404 for the plain one.
     withTextureEpoch(this.manager);
     this.register(parser => new UnskinnedNodes(parser));
+    // A phone's colour maps load a mip down, and their decoded bitmaps are
+    // let go once uploaded (texture-budget.js); with no drop set this does
+    // nothing.
+    this.register(parser => new LoadMipDrop(parser));
   }
 
   load(url, onLoad, onProgress, onError) {

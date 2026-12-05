@@ -21,6 +21,14 @@
 //
 // `?phone=1` puts a desktop on the profile (the bench's), `?phone=0` takes a
 // phone off it. Play is unchanged: a phone in a match keeps its own settings.
+//
+// One thing holds for a phone in play too, because it is the phone's memory
+// and not a look: every colour texture loads a mip down, and its decoded
+// bitmap is let go once the GPU has it (`phoneMipDrop`, `texture-budget.js`).
+// iOS reloads a page over its memory limit in a loop, and a heavy level's
+// textures alone went over it (Strasbourg Day Two on an iPhone 17,
+// 2026-12-05). A tablet is held to a limit too: it keeps its textures' size,
+// and lets go of their decoded bitmaps the same way (`touchDevice`).
 
 import { normalizeVideo } from './video-settings.js';
 
@@ -53,6 +61,21 @@ export function isPhone({
   return !!coarse && short > 0 && short < 600;
 }
 
+/** A tablet: a coarse pointer on a screen whose short side is 600 CSS pixels
+ *  or more, or Safari on an iPad, which calls itself a Mac (and may have a
+ *  trackpad, a fine pointer) but counts its touch points. */
+export function isTablet({
+  coarse = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false,
+  screenW = globalThis.screen?.width ?? 0,
+  screenH = globalThis.screen?.height ?? 0,
+  touchPoints = globalThis.navigator?.maxTouchPoints ?? 0,
+  userAgent = globalThis.navigator?.userAgent ?? '',
+} = {}) {
+  const short = Math.min(screenW, screenH);
+  const iPad = touchPoints > 1 && /Macintosh/.test(userAgent);
+  return (!!coarse || iPad) && short >= 600;
+}
+
 /** Whether the replay's viewer is on a phone, for its interface (a video
  *  to watch, features/round-replay-ux "A phone watches a video"): the same
  *  test, with `?phone=0/1` winning, whether or not the page was opened with
@@ -62,6 +85,28 @@ export function phoneViewer(params, env) {
   if (forced === '0') return false;
   if (forced === '1') return true;
   return isPhone(env);
+}
+
+/** The top mips a phone loads every colour texture without
+ *  (`texture-budget.js`): one, the mip the replay profile's TEXTURE QUALITY
+ *  already kept the sampler off, and three quarters of the bytes. */
+export const PHONE_MIP_DROP = 1;
+
+/** How many top mips this page's colour textures load without: on a phone
+ *  (`phoneViewer`, `?phone=0/1` winning), replay or play, `PHONE_MIP_DROP`;
+ *  else none. */
+export function phoneMipDrop(params, env) {
+  return phoneViewer(params, env) ? PHONE_MIP_DROP : 0;
+}
+
+/** The device this page is held to a memory limit on, as its words name
+ *  it: 'phone' (`phoneViewer`, `?phone=0/1` winning), 'tablet', or null for
+ *  a desktop. A phone or a tablet lets go of its textures' decoded bitmaps
+ *  (`texture-budget.js`) and is told when its browser closed the page
+ *  (`reload-loop-guard.js`). */
+export function touchDevice(params, env) {
+  if (phoneViewer(params, env)) return 'phone';
+  return isTablet(env) ? 'tablet' : null;
 }
 
 /** Whether this page is a replay on the phone profile. */

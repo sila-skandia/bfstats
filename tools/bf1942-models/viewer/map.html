@@ -496,7 +496,9 @@ import { chooseAntialias, storedAntialias } from './render-antialias.js';
 import { REMASTER } from './remaster-mode.js';
 import * as drawCull from './draw-cull.js';
 const { hideOutsideView, setDrawCull, drawCullOn } = drawCull;
-import { PHONE_RATIO_CAP, audioLatencyHint, frameGate, phoneFps, phoneReplay, phoneVideo } from './replay-phone.js';
+import { PHONE_RATIO_CAP, audioLatencyHint, frameGate, phoneFps, phoneMipDrop, phoneReplay, phoneVideo, touchDevice } from './replay-phone.js';
+import { setLoadMipDrop } from './texture-budget.js';
+import { showEndedNotice, watchPageEnds } from './reload-loop-guard.js';
 import { createFramePacer } from './frame-pacer.js';
 import { PHONE_SLOW, SLOW, createQualityGovernor, qualityMode, storedQuality } from './replay-quality.js';
 import {
@@ -646,6 +648,21 @@ const renderQuery = new URLSearchParams(location.search);
 // A replay on a phone draws lean (`replay-phone.js`): no MSAA unless chosen,
 // a lower pixel ratio, LOW video and 30 frames a second.
 const PHONE_REPLAY = phoneReplay(renderQuery);
+// A phone, replay or play, loads every colour texture a mip down and lets
+// its decoded bitmap go once the GPU has it (texture-budget.js): iOS reloads
+// a page over its memory limit in a loop, and Strasbourg Day Two's textures
+// alone took an iPhone 17 over it. A tablet keeps the desktop's textures and
+// lets their bitmaps go the same way. Set before the renderer makes its
+// context (every WebGL context made from here on is watched for a released
+// bitmap) and before the first glb is parsed; both are far below.
+const TOUCH_DEVICE = touchDevice(renderQuery);
+setLoadMipDrop(phoneMipDrop(renderQuery), { release: TOUCH_DEVICE !== null });
+// And a phone or tablet that closed this page under the player, then opened
+// it again in a loop (`reload-loop-guard.js`), is watched for from here: the
+// page keeps a note while it runs, and the level load below says so instead
+// of loading straight into the same end. A headless run (`?shots`) is never
+// one.
+const pageEnds = TOUCH_DEVICE && !renderQuery.has('shots') ? watchPageEnds() : null;
 // And its sound on the browser's largest output buffer (`audioLatencyHint`).
 const AUDIO_LATENCY = audioLatencyHint(renderQuery, PHONE_REPLAY);
 const msaa = PHONE_REPLAY && !renderQuery.has('aa') && storedAntialias() === null
@@ -4140,6 +4157,13 @@ if (!manifest.length) {
     overlay.begin(serverRunsMissing, {}).fail(`the server runs ${serverRunsMissing}, which is not in the viewer yet`);
     pageConsole.logToConsole?.(`the server runs ${serverRunsMissing}, which is not in the viewer yet`);
   } else {
+    // The page before this one, at this address, was closed under the player
+    // (a phone or tablet over its memory limit opens it again at once): say
+    // so, and load the level only if they ask. Back is the way the page
+    // leaves by.
+    if (await pageEnds?.ended) {
+      await showEndedNotice({ what: replayUrl ? 'replay' : 'level', device: TOUCH_DEVICE, backHref: MENU_URL.href });
+    }
     select.value = battle.name;
     // Before the show, not after: the scene glb is one request on a link that
     // this level's textures would otherwise leave idle once it has arrived.

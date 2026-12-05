@@ -44,6 +44,21 @@ class ReplayPhoneTests(unittest.TestCase):
             "laptop": False, "fineSmall": False, "noScreen": False,
         })
 
+    def test_a_tablet_is_a_coarse_pointer_on_a_big_screen_or_an_ipad(self) -> None:
+        self.assertEqual(self.r["isTablet"], {
+            "tablet": True, "landscapeTablet": True, "phone": False, "laptop": False,
+            "iPadWithTrackpad": True, "macBook": False, "noScreen": False,
+        })
+
+    def test_a_phone_or_a_tablet_is_held_to_a_memory_limit(self) -> None:
+        # The device a page lets its decoded bitmaps go on, and names in the
+        # notice when the browser closed it (texture-budget.js,
+        # reload-loop-guard.js); `?phone=` moves only a phone.
+        self.assertEqual(self.r["touchDevice"], {
+            "phone": "phone", "phoneOptOut": None, "tablet": "tablet", "tabletOptOut": "tablet",
+            "iPadWithTrackpad": "tablet", "laptop": None, "laptopOptIn": "phone",
+        })
+
     def test_only_a_replay_takes_the_profile_and_the_query_overrides(self) -> None:
         self.assertEqual(self.r["phoneReplay"], {
             "phoneReplay": True, "phonePlay": False, "phoneOptOut": False,

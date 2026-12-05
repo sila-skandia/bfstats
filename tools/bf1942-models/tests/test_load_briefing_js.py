@@ -100,6 +100,10 @@ class LoadBriefingScreenTests(unittest.TestCase):
         self.assertTrue(r["paintRanOnEnd"])
         self.assertTrue(r["readyFiresOnReady"])
         self.assertTrue(r["readyClearsState"])
+        # The canvas the size of the pane is let go once the overlay hides,
+        # not while it fades (features/replay-performance, "A phone's memory").
+        self.assertEqual(0, r["releasedDuringFade"])
+        self.assertEqual({"hidden": True, "release": 1}, r["releasedOnceHidden"])
         self.assertTrue(r["hoverRelayed"])
 
     def test_end_settles_once_per_load(self) -> None:

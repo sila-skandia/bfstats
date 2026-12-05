@@ -47,6 +47,7 @@ import { bindTreeFoliage } from './tree-foliage.js';
 import { stampLevelNodes } from './level-nodes.js';
 import { armTeamCloths, restoreFlagNodeNames } from './flag-cloth-teams.js';
 import { createLevelSkin, repaintPage } from './level-skin.js';
+import { holdUndrawn } from './texture-budget.js';
 import { applyTemplateWords } from './template-words.js';
 // Remaster mode's hooks (features/remaster-browser, remaster-mode.js):
 // one registry on the global, so this module needs no import for it and
@@ -368,6 +369,10 @@ export function createLevel(page) {
     const timing = warmups.timing = { showStart: performance.now() };
     let settleLevelWarmup;
     warmups.level = new Promise(resolve => { settleLevelWarmup = resolve; });
+    // A phone lets go of the bitmaps nothing has drawn (texture-budget.js),
+    // but not while a level loads: its warm-up uploads at the end what it
+    // parsed all along.
+    holdUndrawn(warmups.level);
     const loading = entry.loading || {};
     const load = page.overlay.begin(entry.name, {
       title: loading.title,

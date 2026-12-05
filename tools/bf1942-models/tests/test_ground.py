@@ -71,6 +71,8 @@ MODULES = {
     # vehicle-base.js loads cockpits through the glb store's loader
     # (features/mesh-asset-size, phase 5).
     "glb-loader.js": VIEWER / "glb-loader.js",
+    # glb-loader.js registers the phone's texture budget (features/replay-performance).
+    "texture-budget.js": VIEWER / "texture-budget.js",
     "glb-store.js": VIEWER / "glb-store.js",
     "texture-url.js": VIEWER / "texture-url.js",
     "camera-pivot.js": VIEWER / "camera-pivot.js",

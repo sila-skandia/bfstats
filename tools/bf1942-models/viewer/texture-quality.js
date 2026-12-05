@@ -14,6 +14,10 @@
 //     texture's own anisotropy (the terrain's tile art already has the
 //     maximum, `level-shading.js`), which is how the page drew before.
 //
+// A texture a phone loaded a mip down (`texture-budget.js`) has that mip
+// counted: at 60 % it is drawn from its own top mip, which is the mip 60 %
+// draws of the full texture.
+//
 // Nothing here runs at 80 %, the default: no texture is touched. Off it, the
 // page's textures are walked on a change and whenever the renderer holds a
 // new number of them (a level loading, a vehicle spawning), at most once a
@@ -33,6 +37,14 @@ export function hasMips(texture) {
   if (!texture?.isTexture || texture.isCubeTexture || texture.isRenderTargetTexture) return false;
   if (!MIPMAP_FILTERS.has(texture.minFilter)) return false;
   return texture.generateMipmaps || (texture.mipmaps?.length ?? 0) > 1;
+}
+
+/** The finest mip `texture`'s sampler may read when the setting skips
+ *  `minLod`: a texture a phone loaded a mip down (`texture-budget.js`,
+ *  `userData.mipsDropped`) has already lost that many, and its new top mip
+ *  is the level the setting asks for. */
+export function textureMinLod(minLod, texture) {
+  return Math.max(0, minLod - (texture?.userData?.mipsDropped | 0));
 }
 
 /** `{ minLod, anisotropy }` for quality `q` (1..5): `anisotropy` null leaves
@@ -59,7 +71,8 @@ export function createTextureQuality({ renderer, roots }) {
   const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
   let quality = 4;
   let state = textureState(quality, maxAnisotropy);
-  // What each texture was last given, by texture: `minLod|anisotropy|version`.
+  // What each texture was last given, by texture: `{ key, handle }`, the key
+  // `minLod|anisotropy|version` and the GL texture it was set on.
   let given = new WeakMap();
   let touched = new Set();
   let lastCount = -1;
@@ -74,13 +87,17 @@ export function createTextureQuality({ renderer, roots }) {
     if (!handle) return false;
     const own = Math.min(maxAnisotropy, Math.max(1, texture.anisotropy || 1));
     const a = state.anisotropy ?? own;
-    const key = `${state.minLod}|${a}|${texture.version}`;
-    if (given.get(texture) === key) return true;
+    const minLod = textureMinLod(state.minLod, texture);
+    const key = `${minLod}|${a}|${texture.version}`;
+    // The GL texture too: a context brought back (gl-context.js) gives every
+    // texture a new one at the same version, with the sampler's defaults.
+    const last = given.get(texture);
+    if (last?.key === key && last.handle === handle) return true;
     renderer.state.bindTexture(gl.TEXTURE_2D, handle);
-    if (webgl2) gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MIN_LOD, state.minLod);
+    if (webgl2) gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MIN_LOD, minLod);
     if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, a);
-    given.set(texture, key);
-    if (state.minLod === 0 && state.anisotropy === null) touched.delete(texture);
+    given.set(texture, { key, handle });
+    if (minLod === 0 && state.anisotropy === null) touched.delete(texture);
     else touched.add(texture);
     return true;
   }
