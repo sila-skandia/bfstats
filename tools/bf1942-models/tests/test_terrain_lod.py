@@ -195,7 +195,9 @@ class WaterVertexColourTests(unittest.TestCase):
     def test_the_unset_depths_are_the_constructors(self) -> None:
         self.assertEqual(self.constant("WATER_ALPHA_DEPTH"), 1.7)    # 0x3fd9999a at 0x00654ffe
         self.assertEqual(self.constant("WATER_COLOR_DEPTH"), 5)      # 0x40a00000 at 0x00655008
-        self.assertIn("w.alphaDepth || WATER_ALPHA_DEPTH", self.source)
+        # Only an unset word: retail's Bocage, Kharkov, Berlin and the Bulge set waterAlphaDepth 0 (opaque at any depth).
+        self.assertIn("w.alphaDepth ?? WATER_ALPHA_DEPTH", self.source)
+        self.assertIn("w.shallowAlpha ?? 0 }", self.source)                # +0x74 from the zeroed ebx at 0x00654fa7
         self.assertIn("w.colorDepth || WATER_COLOR_DEPTH", self.source)
 
     def test_a_vertex_over_dry_ground_is_shallow_at_the_shallow_alpha(self) -> None:

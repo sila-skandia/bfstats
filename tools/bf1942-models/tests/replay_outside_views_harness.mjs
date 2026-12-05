@@ -89,7 +89,7 @@ rocket.root.userData.physics = { cameraDelayTime: 5, cameraDelayDistance: 15 };
 const hulls = new Map([[lifeOf(80), tank], [lifeOf(81), locked], [lifeOf(82), rocket]]);
 
 const cam = new THREE.PerspectiveCamera(60, 1.6, 0.5, 8000);
-const player = { rec, followPid: 1, time: 2, hulls, kills: rec.kills,
+const player = { rec, followPid: 1, time: 2, playing: true, hulls, kills: rec.kills,
                  ctx: { camera: cam, groundHeight: () => -10, waterLevel: () => -100 } };
 const camera = new ReplayCamera(player);
 player.camera = camera;

@@ -282,8 +282,11 @@ export function createLevelSky(page) {
       uSpec: { value: srgb(w.specular ? w.specularColor : [0, 0, 0], [0, 0, 0]) },
       uLightDir: { value: new THREE.Vector3(ld[0], ld[1], ld[2]).normalize() },
       uShininess: { value: Math.min(120, Math.max(20, 0.06 / Math.max(w.streakFactor || 0.001, 1e-4))) },
-      uShallowAlpha: { value: w.shallowAlpha ?? 0.5 },
-      uAlphaDepth: { value: w.alphaDepth || WATER_ALPHA_DEPTH },
+      // A word the level sets is the word, 0 included (Bocage's, Kharkov's, Berlin's and the
+      // Bulge's `waterAlphaDepth 0`: wet water opaque at any depth); an unset one is the
+      // constructor's (WATER-5: shallow alpha 0, alpha depth 1.7).
+      uShallowAlpha: { value: w.shallowAlpha ?? 0 },
+      uAlphaDepth: { value: w.alphaDepth ?? WATER_ALPHA_DEPTH },
       uColorDepth: { value: w.colorDepth || WATER_COLOR_DEPTH },
       uEnvColor: { value: envColor ? srgb(envColor, [1, 1, 1]) : null },
       fogColor: { value: new THREE.Color(0x808080) },

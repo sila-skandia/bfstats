@@ -1441,9 +1441,12 @@ export class ReplayCamera {
     if (settle || o.entered) {
       // Into the view: from the view on screen when it is near (the engine's
       // `rel` is its last output's), else at rest; after a seek, at rest.
+      // Paused, at rest too: the ease steps on the round's clock, so a glide
+      // would hang the camera where the last view left it (a man followed
+      // while paused filmed from his predecessor's eye).
       at.eye.updateWorldMatrix(true, false);
       at.eye.getWorldPosition(o.anchor);
-      const from = !jump && this.valid && cam.position.distanceTo(o.anchor) < CUT;
+      const from = !jump && this.player.playing && this.valid && cam.position.distanceTo(o.anchor) < CUT;
       this.settleChase(o, from ? cam.position : null);
       view.followValid = false;
       if (jump) view.anchored = false;
@@ -1634,8 +1637,8 @@ export class ReplayCamera {
     const vel = this.lifeVelocity(life, t);
     if (settle || fc.life !== life) {
       // Into the view from the one on screen when it is near (the engine's
-      // `rel` is its last output's); after a seek, at rest.
-      const from = !jump && this.valid && cam.position.distanceTo(eye) < CUT;
+      // `rel` is its last output's); after a seek or paused, at rest.
+      const from = !jump && this.player.playing && this.valid && cam.position.distanceTo(eye) < CUT;
       for (let i = 0; i < 3; i++) {
         fc.rel[i] = from ? cam.position.getComponent(i) - anchor[i] : fc.target[i] - CHASE_SPEED_LAG * vel[i];
       }
