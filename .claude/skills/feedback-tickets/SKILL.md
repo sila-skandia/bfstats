@@ -4,8 +4,8 @@ description: >
   Work a player feedback ticket written into the repo by the Discord triage.
   Use when the owner says "proceed with T-0012", "investigate T-0012.3", "work
   the feedback tickets", or pastes a T-#### id. The job is to reproduce or
-  refute each issue from the recording, fix what is real on a branch, and
-  record the verdict per issue in the ticket file.
+  refute each issue from the recording, fix what is real, merge it into main
+  and push, and record the verdict per issue in the ticket file.
 ---
 
 # Player feedback tickets
@@ -33,7 +33,11 @@ line and any maintainer note, and ignore its siblings.
    - *in the data, not drawn* — a viewer defect, fixable here;
    - *drawn fine* — the report is mistaken, say so plainly and show the frame.
 4. **Fix only what reproduces**, on a branch `fix/<issue-id>`, one issue per
-   branch. Never on `main`.
+   branch (a worktree, so the main checkout's other sessions are untouched).
+   Once the fix is verified (`./scripts/verify.sh`, with any failure shown to
+   fail the same without it), merge the branch into `main` in the main
+   checkout and `git push origin main`, without asking. Never force-push, and
+   never stage or commit another session's uncommitted files.
 5. **Record the verdict** at the bottom of the ticket file, under a new
    `## Findings` heading — one line per issue: bucket, evidence
    (`file:line`, timestamp), and commit if fixed. Append; do not rewrite the
