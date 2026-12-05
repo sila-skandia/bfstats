@@ -86,6 +86,55 @@ class AssetRetryFetchTest(unittest.TestCase):
         self.assertEqual(r["calls"], len(self.out["delays"]) + 1)
 
 
+class AssetRetryStallTest(unittest.TestCase):
+    """A static file's body that stops sending without breaking: a dead
+    connection that does not say so (2026-12-06, a 16 KB search map whose
+    body stopped after 4 KB held a replay's load for 45 s in WebKit)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.out = run_harness()
+
+    def test_the_window_is_twenty_seconds(self) -> None:
+        self.assertEqual(self.out["stallMs"], 20000)
+
+    def test_a_silent_body_is_let_go_and_resumed(self) -> None:
+        r = self.out["stalled"]
+        self.assertEqual(r["text"], "aabbcc")
+        self.assertEqual(r["calls"], 2)
+        self.assertEqual(r["retries"], ["body stalled after 2 bytes"])
+        # The silent request is cancelled, not left open beside its retry.
+        self.assertEqual(r["cancelled"], [True, False])
+
+    def test_a_slow_body_that_keeps_sending_is_never_cut(self) -> None:
+        r = self.out["slowButAlive"]
+        self.assertEqual((r["text"], r["calls"], r["retries"]), ("aabbccdd", 1, []))
+
+    def test_silent_on_every_try_fails_once_the_retries_are_spent(self) -> None:
+        r = self.out["alwaysStalls"]
+        self.assertIn("sent nothing for", r["error"])
+        self.assertEqual(r["calls"], len(self.out["delays"]) + 1)
+        self.assertEqual(r["cancelled"], [True] * r["calls"])
+        self.assertEqual(r["retries"], ["body stalled after 2 bytes"] * len(self.out["delays"]))
+
+    def test_silent_while_a_resume_skips_is_let_go_too(self) -> None:
+        r = self.out["stalledResuming"]
+        self.assertEqual(r["text"], "aabbcc")
+        self.assertEqual(r["calls"], 3)
+        self.assertEqual(r["retries"], ["body broke after 4 bytes", "body stalled after 4 bytes"])
+        self.assertEqual(r["cancelled"][1:], [True, False])
+
+    def test_a_page_held_past_the_window_is_not_a_stall(self) -> None:
+        r = self.out["pageHeld"]
+        self.assertEqual((r["text"], r["calls"], r["retries"]), ("aabb", 1, []))
+        # It did wait out the hold and the second chunk.
+        self.assertGreaterEqual(r["ms"], 115)
+
+    def test_a_live_stream_is_never_timed(self) -> None:
+        r = self.out["liveStreamWaits"]
+        self.assertEqual((r["text"], r["calls"], r["retries"]), ("aabb", 1, []))
+
+
 class AssetRetryImageTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

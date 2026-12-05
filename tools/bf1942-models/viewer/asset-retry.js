@@ -20,6 +20,9 @@
 //   stream. Only for a static file, one with an ETag or Last-Modified, and
 //   only if the second copy carries the same one. A live stream has neither
 //   and is passed through untouched.
+// - Such a body that stops sending without breaking is resumed the same way
+//   once `STALL_MS` pass without a byte. A dead connection does not always
+//   say so, and the browser's own wait is long (WebKit's) or open-ended.
 // - `patchImageLoader` does the same for three's `<img>` route (loose
 //   textures, cube maps, and glb textures on browsers without
 //   createImageBitmap). An `<img>` cannot see a status, so after an error it
@@ -34,6 +37,14 @@
  *  enough to ride out a dropped Wi-Fi frame or a mobile hand-over, short
  *  enough that a file which is really gone still fails while the page loads. */
 export const RETRY_DELAYS_MS = [500, 1500, 4000];
+
+/** How long a static file's body may go without a byte before it is asked
+ *  for again. A connection that dies does not always say so: WebKit sat 45 s
+ *  on a 16 KB search map whose body stopped after 4 KB before it called the
+ *  body broken (Stalingrad Urban Area, 2026-12-06), and a browser with no
+ *  read timeout waits on the socket. A slow stream that is still alive gets
+ *  bytes well within this; only a dead one goes this long without any. */
+export const STALL_MS = 20000;
 
 /** Statuses that say "try again", not "no". */
 export const TRANSIENT_STATUS = new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527]);
@@ -51,6 +62,12 @@ const defaultWait = (ms, signal) => new Promise((resolve, reject) => {
 /** Raised when a resume cannot be trusted (the file changed, or the server
  *  stopped answering 200); it ends the stream instead of being retried. */
 class ResumeRefused extends TypeError {}
+
+/** Raised when a body goes the stall window without a byte; it is resumed
+ *  like a break. */
+class Stalled extends TypeError {}
+
+const clockNow = () => globalThis.performance?.now?.() ?? Date.now();
 
 function requestParts(input, init) {
   const req = typeof Request !== 'undefined' && input instanceof Request ? input : null;
@@ -80,14 +97,45 @@ function retryAfterMs(res) {
  *
  * @param {typeof fetch} nativeFetch
  * @param {{ delays?: number[], wait?: (ms: number, signal?: AbortSignal) => Promise<void>,
+ *           stallMs?: number,
  *           makeResponse?: (body: ReadableStream, res: Response) => Response,
  *           onRetry?: (info: { url: string, attempt: number, reason: string }) => void }} [opts]
+ *   `stallMs` is how long a resumable body may go without a byte (`STALL_MS`;
+ *   0 or Infinity waits on the browser instead).
  */
 export function createRetryingFetch(nativeFetch, opts = {}) {
   const delays = opts.delays ?? RETRY_DELAYS_MS;
   const wait = opts.wait ?? defaultWait;
   const onRetry = opts.onRetry ?? (() => {});
   const makeResponse = opts.makeResponse ?? defaultMakeResponse;
+  const stallMs = opts.stallMs ?? STALL_MS;
+
+  /**
+   * `reader.read()`, or a `Stalled` error, the reader cancelled (which ends
+   * its request), once `stallMs` pass without a byte. A timer that fires a
+   * quarter of the window late was held by the page itself (a long task, a
+   * tab in the background), not by the network: the wait starts over.
+   */
+  function readWithin(reader, url) {
+    if (!(stallMs > 0 && Number.isFinite(stallMs))) return reader.read();
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      const arm = () => {
+        const due = clockNow() + stallMs;
+        timer = setTimeout(() => {
+          if (clockNow() - due > stallMs / 4) { arm(); return; }
+          const err = new Stalled(`${url} sent nothing for ${stallMs / 1000} s`);
+          reject(err);
+          try { reader.cancel(err)?.catch?.(() => {}); } catch { /* already gone */ }
+        }, stallMs);
+      };
+      arm();
+      reader.read().then(
+        r => { clearTimeout(timer); resolve(r); },
+        e => { clearTimeout(timer); reject(e); },
+      );
+    });
+  }
 
   return async function retryingFetch(input, init) {
     const { method, signal, hasRange } = requestParts(input, init);
@@ -135,7 +183,7 @@ export function createRetryingFetch(nativeFetch, opts = {}) {
       const r = res.body.getReader();
       let skip = delivered;
       while (skip > 0) {
-        const { done, value } = await r.read();
+        const { done, value } = await readWithin(r, url);
         if (done) throw new ResumeRefused(`${url} came back shorter while resuming`);
         if (value.byteLength <= skip) skip -= value.byteLength;
         else { pending = value.subarray(skip); skip = 0; }
@@ -155,7 +203,7 @@ export function createRetryingFetch(nativeFetch, opts = {}) {
               controller.enqueue(chunk);
               return;
             }
-            const { done, value } = await reader.read();
+            const { done, value } = await readWithin(reader, url);
             if (done) { controller.close(); return; }
             delivered += value.byteLength;
             controller.enqueue(value);
@@ -165,7 +213,8 @@ export function createRetryingFetch(nativeFetch, opts = {}) {
             reader = null;
             pending = null;
             if (err instanceof ResumeRefused || signal?.aborted || retries >= delays.length) throw err;
-            onRetry({ url, attempt: retries + 1, reason: `body broke after ${delivered} bytes` });
+            const how = err instanceof Stalled ? 'stalled' : 'broke';
+            onRetry({ url, attempt: retries + 1, reason: `body ${how} after ${delivered} bytes` });
             await wait(delays[retries++], signal);
           }
         }

@@ -69,7 +69,8 @@ const remasterHooks = globalThis.bfRemasterHooks ?? (globalThis.bfRemasterHooks 
  * `optVehicles`, `optWire`, `overlay`, `params`, `placeCamera`,
  * `rebaseDeckSpawns`, `rebuildVehicleInterp`, `registerDamageables`,
  * `renderer`, `resetBots`, `scene`, `seatWorldPos`, `settlePlacedVehicles`,
- * `setupSounds`, `setupVehicleBodies`, `soldier`, `soldierDead`, `spawnBotsForLevel`, `sun`,
+ * `setupSounds`, `setupVehicleBodies`, `soldier`, `soldierDead`, `spawnBotsForLevel`,
+ * `spawnsBots` (false: the search maps are not fetched), `sun`,
  * `syncDeployReady`, `templateNameOf`, `texLoader`, `texManager`,
  * `toggleFullMap`, `unitRectOf`, `vehicles`, `vmScene`.
  */
@@ -804,16 +805,21 @@ export function createLevel(page) {
     // materials.png a couple of KB) and both are needed before the first shot,
     // not before the first frame.
     // The level's baked search maps too (`pathfinding/`, under a megabyte a
-    // level), which the bots' nav maps are taken from (`nav-baked.js`).
+    // level), which the bots' nav maps are taken from (`nav-baked.js`), on a
+    // page that spawns bots. Nothing else reads them: a replay, a room and a
+    // level opened without bots leave them on the server, and the load waits
+    // on none of their files (one stalled a replay's load for 45 s,
+    // 2026-12-06).
     // And the whole heightmap (`terrain/heightmap.png`, tens to hundreds of KB),
     // which the collider stands on where the bake drew no tile.
-    await stage('the ground, the damage tables and the bots\' maps');
+    const botMaps = page.spawnsBots !== false;
+    await stage(botMaps ? 'the ground, the damage tables and the bots\' maps' : 'the ground and the damage tables');
     const [terrainMaterials, damageTables, collisionMeshes, searchMaps, heightmap] = await Promise.all([
       terrain.loadTerrainMaterials(dir), terrain.loadDamageTables(dir),
       // With the scene: what of the tree's whole collision file its bodies
       // need and the level's own share lacks is in before any is built.
       page.loadCollisionMeshes(dir, level.currentRoot),
-      terrain.loadSearchMaps(dir), terrain.loadHeightmap(dir),
+      botMaps ? terrain.loadSearchMaps(dir) : null, terrain.loadHeightmap(dir),
     ]);
     if (level.extras) {
       Object.defineProperty(level.extras, 'bakedSearchMaps',

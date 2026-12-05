@@ -509,8 +509,9 @@ as the table the page reads now, key for key:
 | Road to Rome | 73 | 2.4 MB | 0.25 MB |
 | BF1942 | 64 | 2.1 MB | 0.21 MB |
 
-270.7 MB in all, 8.2 packed. Parsed in V8 and kept, FHSW Europe's table
-held 87.8 MB of heap, the packed one 3.1 MB with its parts put back.
+270.7 MB in all, 8.2 packed. Parsed and kept in node (the heap in use
+before and after, a different count from the page's snapshot above), FHSW
+Europe's table takes 87.8 MB, the packed one 3.1 MB with its parts put back.
 
 Sector 318's replay as the iPhone above, one run each: the live site; these
 three, the parked vehicles let go at the replay's load; and the same with
@@ -539,6 +540,57 @@ that order whatever comes between. Less the GPU process's own 250 MB, the
 page plays on at 2.0 to 2.3 GB: about a 17 Pro's 2,048 MB, and over the
 1.5 GB of an older phone, which the guard's notice tells
 (`reload-loop-guard.js`).
+
+### Twenty recordings
+
+The live site before any of this (2026-12-05, the runs ending a minute
+before the first of these commits) against the live site after all of it
+(2026-12-06, the tables packed), as the iPhone above: twenty recordings of
+the game, Secret Weapons and four mods, each opened at its start and watched
+until the round had played 20 s (170 s at most), then sought to 60 s. Peak
+is the page and its GPU process together at their highest over the whole
+run (sampled every 250 ms), playing their median while the round plays, and
+GL textures the most the page allocated. Every run loaded once and played,
+with no error thrown on the page.
+
+| Recording | Peak, MB | Playing, MB | GL textures, MiB |
+|---|---|---|---|
+| BF1942 Strasbourg Day Two | 3,371 to 2,302 | 3,008 to 1,760 | 846 to 325 |
+| BF1942 Strasbourg | 2,626 to 2,224 | 2,400 to 1,674 | 540 to 256 |
+| BF1942 Stalingrad | 1,802 to 1,420 | 1,637 to 1,156 | 239 to 83 |
+| Secret Weapons Mimoyecques | 2,634 to 1,716 | 2,453 to 1,314 | 683 to 188 |
+| BF1942 Aberdeen | 2,185 to 1,612 | 1,615 to 1,142 | 252 to 71 |
+| FHSW Europe Battle of Palembang | 4,587 to 3,703 | 4,077 to 2,162 | 868 to 186 |
+| Finnish Wars Command Bunker | 1,859 to 1,464 | 1,724 to 1,342 | 132 to 34 |
+| FHSW Europe Sector 318 | 6,439 to 3,503 | 6,234 to 2,525 | 1,384 to 371 |
+| FHSW Europe Market Garden | 4,425 to 2,731 | 4,070 to 2,344 | 1,029 to 252 |
+| Finnish Wars Casemate | 1,738 to 1,281 | 1,611 to 1,118 | 142 to 39 |
+| FHSW Europe Golf Hotel | 4,664 to 2,834 | 4,472 to 2,230 | 990 to 322 |
+| Secret Weapons Hellendoorn | 2,176 to 1,620 | 1,858 to 1,404 | 360 to 96 |
+| DC Final Bocage Day 3 | 3,244 to 2,046 | 2,724 to 1,766 | 617 to 170 |
+| DC Final Al Nas | 2,407 to 1,687 | 2,055 to 1,569 | 299 to 86 |
+| BF1942 Berlin | 1,781 to 1,496 | 1,496 to 1,190 | 207 to 80 |
+| BF1942 Midway | 2,857 to 1,986 | 2,213 to 1,742 | 433 to 102 |
+| FHSW Europe Battle of Foy | 4,676 to 3,458 | 4,196 to 2,659 | 978 to 273 |
+| FHSW Europe Operation Coronet | 8,126 to 3,363 | 5,103 to 2,536 | 1,203 to 293 |
+| FHSW Europe Stalingrad Urban Area | 4,044 to 2,310 | 3,246 to 1,826 | 608 to 192 |
+| FHSW Battle of Stalingrad | 3,673 to 1,827 | 2,969 to 1,464 | 503 to 148 |
+
+The median recording plays at 1,708 MB with its GPU process, against
+2,589. Less the GPU process's own 250 MB, every recording outside FHSW
+Europe plays at 0.9 to 1.5 GB, and FHSW Europe's at 1.6 to 2.4 GB.
+
+One run of the forty waited: Stalingrad Urban Area after, playing from 71 s
+against 30 s before. Its load sat 45 s on the bots' 16 KB Infantry search
+map, whose body stopped after 4 KB without an error until WebKit gave up on
+it and the retry resumed it. A replay has no bots, and nothing but the bots
+reads those maps, so a page that spawns none no longer asks for them
+(`level-load.js`, the page's `spawnsBots`). And a static file's body that
+sends nothing for 20 s is let go and resumed instead of waiting on the
+browser (`asset-retry.js`, `STALL_MS`; features/asset-batch-downloads,
+"Retries"). The same recording, live against this change: seven search-map
+requests against none (the index, two maps and the strategic pair's four
+files), playing from 17.3 s against 15.4 s, one load each and no error.
 
 ### Checked
 
@@ -644,6 +696,26 @@ page plays on at 2.0 to 2.3 GB: about a 17 Pro's 2,048 MB, and over the
   before it; a table written before is read as it was; the extractor writes
   it packed and reads it back; each shared part is one object in the page;
   the tables in this PC's trees round-trip.
+- The packed tables, published on 2026-12-06 once the page that reads them
+  was live (`/_v/0f6775aa594f/`), after checking that no live table had
+  changed since it was packed: each live file the packed one byte for byte,
+  read back by the tools and by the deployed page's own `unpackSharedTable`
+  as exactly the table it replaced. This PC's copies are packed the same
+  way, each from its own content, so a later publish of a whole tree sends
+  no unpacked table back. A checkout older than this change misreads a
+  packed table (its page takes the parts' `{"$": n}` for sounds, for a hull
+  its level does not place; `audit_mod.py`'s sound audit raises): a worktree
+  that links this PC's trees takes main first.
+- `test_search_maps_for_bots.py`: the load asks for a level's search maps
+  only when the page spawns bots, which only `?botCount=` does, and only
+  the bots' code (`nav-map.js`, `bot-units.js`) reads them.
+  `test_asset_retry.py`'s stall cases: a body silent after 2 bytes is let
+  go and resumed whole; a slow one that keeps sending is never cut; silent
+  on every try fails once the retries are spent, each request let go;
+  silent while a resume skips is let go too; a page held past the window
+  is not a stall; a live stream is never timed. In WebKit 26 and Chromium
+  141 against a local server that sends 4 KB of 16 KB and holds the socket:
+  let go at the window, asked again 0.5 s later, read whole.
 - Not measured: a real iPhone. WebKit on a Mac is the same engine with the
   same split between the page and its GPU process; the limit, and how much
   of the GPU process iOS charges the page, are the phone's own.
@@ -761,6 +833,8 @@ mean downloading every recording.
   canvases, decoded sound) is measured on the phone profile in WebKit,
   page and GPU process together (`footprint`), on the heaviest level with
   a recording, and no decoded copy is kept once the GPU has it.
+- A replay's load waits on nothing a replay does not use: the bots' search
+  maps, names and tables load only on a page that spawns bots.
 - What a page loads for every level of a mod grows with the mod, not the
   level. A mod's whole collision file, HUD pack or bank of samples is cut to
   the level, or fetched or decoded as it is first used, on a phone or a

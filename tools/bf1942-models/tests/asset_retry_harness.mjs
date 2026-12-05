@@ -1,60 +1,78 @@
 // Drives `viewer/asset-retry.js` outside a browser and prints one JSON blob.
 // Node's own Response and ReadableStream stand in for the browser's; `fetch`
 // is a scripted stub and the waits resolve at once (their lengths are logged).
-import { createRetryingFetch, patchImageLoader, RETRY_DELAYS_MS } from './asset-retry.mjs';
+import { createRetryingFetch, patchImageLoader, RETRY_DELAYS_MS, STALL_MS } from './asset-retry.mjs';
 
 const out = { delays: RETRY_DELAYS_MS };
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 /** A body that hands out `chunks` and then, if `breakAfter` is set, errors
- *  the way a dropped connection does. */
-function body(chunks, breakAfter = null) {
+ *  the way a dropped connection does, or, if `stallAfter` is set, sends
+ *  nothing more and never ends, the way a dead one can. `gapMs` spaces the
+ *  chunks after the first. `call.cancelled` is set when the reader lets go. */
+function body(chunks, { breakAfter = null, stallAfter = null, gapMs = 0 } = {}, call = {}) {
   let i = 0;
+  let release = null;
   return new ReadableStream({
-    pull(c) {
+    async pull(c) {
       if (breakAfter !== null && i === breakAfter) { c.error(new TypeError('network error')); return; }
+      if (stallAfter !== null && i === stallAfter) { await new Promise(r => { release = r; }); return; }
+      if (gapMs && i > 0 && i < chunks.length) await new Promise(r => setTimeout(r, gapMs));
       if (i >= chunks.length) { c.close(); return; }
       c.enqueue(enc.encode(chunks[i++]));
     },
+    cancel() { call.cancelled = true; release?.(); },
   });
 }
 
 /** A fetch that plays `script` in order, one step per call: 'throw', a status
- *  number, or { status, chunks, breakAfter, etag }. */
+ *  number, or { status, chunks, breakAfter, stallAfter, gapMs, etag }. */
 function scripted(script) {
   const calls = [];
   const fetch = async (input, init = {}) => {
-    calls.push({ url: String(input), method: init.method ?? 'GET' });
+    const call = { url: String(input), method: init.method ?? 'GET' };
+    calls.push(call);
     const step = script[Math.min(calls.length - 1, script.length - 1)];
     if (step === 'throw') throw new TypeError('Failed to fetch');
     const s = typeof step === 'number' ? { status: step } : step;
     const headers = {};
     if (s.etag) headers.etag = s.etag;
     if (s.contentType) headers['content-type'] = s.contentType;
-    return new Response(body(s.chunks ?? ['ok'], s.breakAfter ?? null), { status: s.status ?? 200, headers });
+    return new Response(body(s.chunks ?? ['ok'], s, call), { status: s.status ?? 200, headers });
   };
   return { fetch, calls };
 }
 
-async function run(script, init, { read = true } = {}) {
+/** The event loop held for `ms`: a long task on the page. */
+function hold(ms) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) { /* busy */ }
+}
+
+async function run(script, init, { read = true, stallMs, holdAt = null, holdMs = 0 } = {}) {
   const waits = [];
   const retries = [];
   const s = scripted(script);
   const f = createRetryingFetch(s.fetch, {
     wait: async ms => { waits.push(ms); },
     onRetry: info => retries.push(info.reason),
+    stallMs,
   });
   const r = { calls: s.calls.length };
+  const t0 = performance.now();
   try {
     const res = await f('https://x/a.webp', init);
     r.status = res.status;
     r.url = res.url;
+    if (holdAt !== null) setTimeout(() => hold(holdMs), holdAt);
     if (read) r.text = dec.decode(await res.arrayBuffer());
   } catch (err) {
     r.error = String(err?.message ?? err);
   }
+  r.ms = Math.round(performance.now() - t0);
   r.calls = s.calls.length;
+  r.cancelled = s.calls.map(c => Boolean(c.cancelled));
   r.waits = waits;
   r.retries = retries;
   return r;
@@ -88,6 +106,35 @@ out.eventStream = await run([
 ]);
 // A break that outlasts every retry fails the read.
 out.bodyAlwaysBreaks = await run([{ etag: '"v1"', chunks: ['aa', 'bb'], breakAfter: 1 }]);
+
+// --- a body that stops sending without breaking ----------------------------
+
+out.stallMs = STALL_MS;
+// Two bytes, then nothing: the request is let go once the window passes and
+// the file asked for again, the two bytes skipped.
+out.stalled = await run([
+  { etag: '"v1"', chunks: ['aa', 'bb', 'cc'], stallAfter: 1 },
+  { etag: '"v1"', chunks: ['aa', 'bb', 'cc'] },
+], undefined, { stallMs: 40 });
+// Slow, every chunk inside the window: never cut.
+out.slowButAlive = await run([{ etag: '"v1"', chunks: ['aa', 'bb', 'cc', 'dd'], gapMs: 25 }],
+  undefined, { stallMs: 80 });
+// Silent on every try: fails once the retries are spent, each request let go.
+out.alwaysStalls = await run([{ etag: '"v1"', chunks: ['aa', 'bb'], stallAfter: 1 }],
+  undefined, { stallMs: 20 });
+// Silent while a resume skips what was delivered: that request is let go too.
+out.stalledResuming = await run([
+  { etag: '"v1"', chunks: ['aa', 'bb', 'cc'], breakAfter: 2 },
+  { etag: '"v1"', chunks: ['aa', 'bb', 'cc'], stallAfter: 1 },
+  { etag: '"v1"', chunks: ['aa', 'bb', 'cc'] },
+], undefined, { stallMs: 40 });
+// The page held past the window (a long task from 5 to 100 ms) while the
+// second chunk is on its way (at 120 ms): the timer fires 60 ms late, which is
+// the page, not the network, and the wait starts over instead of cutting it.
+out.pageHeld = await run([{ etag: '"v1"', chunks: ['aa', 'bb'], gapMs: 120 }],
+  undefined, { stallMs: 40, holdAt: 5, holdMs: 95 });
+// No validator: a live stream is never timed, however long it waits.
+out.liveStreamWaits = await run([{ chunks: ['aa', 'bb'], gapMs: 60 }], undefined, { stallMs: 20 });
 
 // --- the <img> route -------------------------------------------------------
 

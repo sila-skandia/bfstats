@@ -247,6 +247,16 @@ line).
   This only happens for a static file (ETag or Last-Modified) whose second copy
   carries the same validator. A live stream or event stream passes through
   untouched.
+- Treats such a body that sends nothing for 20 s (`STALL_MS`) as broken: the
+  request is let go (its reader cancelled, which ends it) and resumed as above.
+  A dead connection does not always error. WebKit sat 45 s on a 16 KB search
+  map whose body stopped after 4 KB (a phone replay of FHSW Europe's
+  Stalingrad Urban Area, 2026-12-06), and a browser with no read timeout of
+  its own waits on the socket. A slow stream that is still alive gets bytes
+  well inside the window. A timer that fires a quarter of the window late was
+  held by the page itself (a long task, a tab in the background), so the wait
+  starts over rather than cutting a stream that kept sending. API answers and
+  live streams carry no validator and are never timed.
 - Replaces three's `ImageLoader.load`, which handles loose textures, cube maps
   and glb textures on browsers without `createImageBitmap`. An `<img>` cannot
   see a status, so after an error it sends a HEAD: 404/403/410 fails at once,
@@ -256,6 +266,12 @@ line).
 Measured headless on Meuse River Line, with the first request of every third
 texture aborted (297 dropped): 292 textures failed to load without the module,
 none with it. `tests/test_asset_retry.py` covers the contract.
+
+The stall, against a local server whose first answer sends 4 KB of a 16 KB
+file and then holds the socket open, with a 3 s window: WebKit 26 and
+Chromium 141 both let the silent request go at 3.0 s (the server saw its
+socket close), asked again 0.5 s later and read the file whole and correct at
+3.5 s.
 
 ## Still open
 

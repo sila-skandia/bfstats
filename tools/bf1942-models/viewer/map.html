@@ -995,6 +995,10 @@ const level = createLevel(bag(
     get params() { return params; }, get renderer() { return renderer; },
     get scene() { return scene; }, get seatWorldPos() { return seatWorldPos; },
     get resetBots() { return resetBots; }, get spawnBotsForLevel() { return spawnBotsForLevel; },
+    // Only bots read a level's search maps (nav-map.js, bot-units.js), and
+    // only `?botCount=` spawns them: a replay, a room or a level opened
+    // without bots never fetches them (level-load.js).
+    get spawnsBots() { return BOT_COUNT > 0; },
     get sun() { return sun; },
     get texLoader() { return texLoader; }, get texManager() { return texManager; },
     get vehicles() { return vehicles; },
