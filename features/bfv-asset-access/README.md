@@ -2,8 +2,8 @@
 
 Status (2026-12-06): tailnet policy saved, the Role and the operator applied
 and checked, the operator on the tailnet as `bfstats-k8s` with its API proxy
-listening. Nobody invited yet. The operator also picked up five Services
-annotated for an older Tailscale setup; see "Found on install".
+listening. Nobody invited yet. The old Tailscale annotations it found on five
+Services were removed the same day; see "Found on install".
 
 bfv.bfstats.io runs on the bfstats node in namespace `bfv` (see
 [bfv-through-bfstats](../bfv-through-bfstats/README.md)). Its owner is someone we
@@ -324,10 +324,17 @@ Nothing reads `seq-k3s`: the API and notifications log to `seq-service.seq`.
 Even running, the proxies would carry `tag:k8s`, which the policy opens to the
 owner and admins only.
 
-Decision pending with the owner: drop these annotations (and the unused
-`seq-k3s`), live and in the repo, which makes the operator delete its five
-proxies and lift the finalizers; or keep the exposures, which needs privileged
-pods in `tailscale` and memory for five more pods.
+**Removed 2026-12-06, on the owner's word.** The four `expose`/`hostname`
+annotations came off the live Services and out of the repo, and `seq-k3s` was
+deleted (its file `deploy/app/seq-external-service.yaml` too). The operator
+logged "unexposed Service from tailnet" five times and deleted its five
+StatefulSets, Services and key Secrets and the finalizers (two write conflicts
+on the way, retried). Checked after: no `tailscale.com/*` annotation left on any
+of them, the API, filebrowser and Seq Services keep their ports and ready
+endpoints (`sqlite-browser` is scaled to 0, as before), bfstats.io and
+bfv.bfstats.io answer 200, and `tailscale` holds only the operator. The five
+`tag:k8s` auth keys were never used; any still listed under Keys in the
+console can be revoked there.
 
 ## Operator, measured
 
@@ -338,7 +345,9 @@ pods in `tailscale` and memory for five more pods.
   `/root/.config`), with no capabilities, no privilege escalation and the
   RuntimeDefault seccomp profile; hence the namespace's `restricted` warning.
 - The tailnet's name is the owner's personal Gmail login; a member sees it when
-  they join.
+  they join. The console's General page sets a display name that replaces it
+  in the client and on the login page; the DNS name (`taile376c1.ts.net`)
+  carries no name.
 
 ## Open
 
@@ -346,7 +355,7 @@ pods in `tailscale` and memory for five more pods.
 - [x] Step 2 and the Role half of step 4: applied and checked (2026-12-06).
 - [x] Steps 1.1, 1.3 and 3: HTTPS certificates, the OAuth client and the
       `operator-oauth` Secret (owner); operator restarted, Running, on the tailnet.
-- [ ] The old annotations: drop or keep (owner).
+- [x] The old annotations: removed, live and in the repo (2026-12-06).
 - [ ] Step 5: the invite (owner).
 - [ ] First real push through the tailnet by them, then the operator's measured
       memory peak written into its limit.

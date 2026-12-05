@@ -300,9 +300,6 @@ metadata:
   namespace: bf42-stats
   labels:
     app: bf42-stats
-  annotations:
-    tailscale.com/expose: "true"
-    tailscale.com/hostname: bf42-stats-service
 spec:
   selector:
     app: bf42-stats
@@ -582,9 +579,6 @@ metadata:
   namespace: bf42-stats
   labels:
     app: sqlite-browser
-  annotations:
-    tailscale.com/expose: "true"
-    tailscale.com/hostname: sqlite-browser-hetzner
 spec:
   selector:
     app: sqlite-browser

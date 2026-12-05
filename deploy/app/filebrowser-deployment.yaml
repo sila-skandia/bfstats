@@ -63,9 +63,6 @@ metadata:
   namespace: bf42-stats
   labels:
     app: filebrowser
-  annotations:
-    tailscale.com/expose: "true"
-    tailscale.com/hostname: filebrowser-hetzner
 spec:
   selector:
     app: filebrowser

@@ -64,9 +64,6 @@ metadata:
   namespace: seq
   labels:
     app: seq
-  annotations:
-    tailscale.com/expose: "true"
-    tailscale.com/hostname: seq-hetzner
 spec:
   selector:
     app: seq

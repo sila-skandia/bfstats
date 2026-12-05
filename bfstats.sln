@@ -19,7 +19,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "app", "app", "{E9373366-3A5
 		deploy\app\service-monitor.yaml = deploy\app\service-monitor.yaml
 		deploy\app\priority-class.yml = deploy\app\priority-class.yml
 		deploy\app\seq-deployment.yaml = deploy\app\seq-deployment.yaml
-		deploy\app\seq-external-service.yaml = deploy\app\seq-external-service.yaml
 		deploy\app\filebrowser-deployment.yaml = deploy\app\filebrowser-deployment.yaml
 	EndProjectSection
 EndProject
