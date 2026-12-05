@@ -588,9 +588,14 @@ reads those maps, so a page that spawns none no longer asks for them
 (`level-load.js`, the page's `spawnsBots`). And a static file's body that
 sends nothing for 20 s is let go and resumed instead of waiting on the
 browser (`asset-retry.js`, `STALL_MS`; features/asset-batch-downloads,
-"Retries"). The same recording, live against this change: seven search-map
-requests against none (the index, two maps and the strategic pair's four
-files), playing from 17.3 s against 15.4 s, one load each and no error.
+"Retries"). On the deployed build (`/_v/008da73588bf/`) the same replay
+asks for none of its seven search-map files (the index, two maps and the
+strategic pair's four), loads once and plays with no error. Served the same
+way from this PC and run in turn, two of each, the change costs no memory:
+the page process plays at 1,353 and 1,835 MB before it against 1,145 and
+1,546 after (runs of one build differ by that much), the GPU process at 693
+to 700 MB in all four, and playing starts from 17.5 and 22.0 s against 15.2
+and 15.7.
 
 ### Checked
 
