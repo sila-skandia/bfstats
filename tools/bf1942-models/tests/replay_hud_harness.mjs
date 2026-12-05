@@ -207,6 +207,51 @@ const life = rec.lives.find(l => l.nid === 50);
     { slot: 1, weapon: 'KnifeAllies' }, { slot: 2, weapon: 'Colt' }, { slot: 3, weapon: 'Bar1918' },
     { slot: 4, weapon: 'GrenadeAllies' }] } } };
   results.held = [4, 16.5].map(t => hud.heldWeapon(rec, loadouts, life, t));
+  // A rolled item (FHSW Europe's Wake, qmdbfsw5se): the kit's slot 4 names the bundle `RandomSmokeItem4Type11`, which the engine never
+  // makes (KIT-1); the kit object 71 is made with its items right after it, the Nambu 73 and the roll's `RandomSmokeItem4Type113` 74, then
+  // the next man 78. A man the file saw no kit object of (80, a join's kit with no items sent) holds the first variant; a rolled primary
+  // (a tank commander's) is the variant too.
+  const rolledKits = { kits: {
+    '1SNLF_OfficerMp18Smoke3R': { primary: 'Mp18', weapons: [{ slot: 2, weapon: 'Nambu' }, { slot: 3, weapon: 'Mp18' }, { slot: 4, weapon: 'RandomSmokeItem4Type11' }],
+      random: [{ template: 'Jap_caps', count: 2, variants: ['Jap_caps1', 'Jap_caps2'] },
+               { template: 'RandomSmokeItem4Type11', count: 6, variants: ['RandomSmokeItem4Type111', 'RandomSmokeItem4Type112', 'RandomSmokeItem4Type113',
+                 'RandomSmokeItem4Type114', 'RandomSmokeItem4Type115', 'RandomSmokeItem4Type116'] }] },
+    German_Tankcommander: { primary: 'RandomGerTankcommander', weapons: [{ slot: 3, weapon: 'RandomGerTankcommander' }],
+      random: [{ template: 'RandomGerTankcommander', count: 4, variants: ['RandomGerTankcommander1', null, 'RandomGerTankcommander3', 'RandomGerTankcommander4'] }] },
+  } };
+  const rl = [
+    line({ k: 'h', v: 5, start: '', hz: 10 }),
+    line({ k: 'anim', t: 0, states }),
+    line({ k: 'roster', t: 0.5, p: [[0, 1, 0, 'officer', 1], [1, 1, 0, 'commander', 1]] }),
+    line({ k: 'e', t: 1, e: 'createObject', tid: 26798, netId: 70, tmpl: 'JapaneseSoldier', pos: [0, 1, 0], rot: [0, 0, 0] }),
+    line({ k: 'e', t: 1, e: 'control', pid: 0, netId: 70 }),
+    line({ k: 'e', t: 1, e: 'createObject', tid: 25279, netId: 71, tmpl: '1SNLF_OfficerMp18Smoke3R', pos: [0, 1, 0], rot: [0, 0, 0] }),
+    line({ k: 'e', t: 1, e: 'pickupKit', pid: 0, netId: 71 }),
+    line({ k: 'o', t: 1.03, id: 73, gid: 2, tmpl: 'Nambu', tid: 21511, team: -1 }),
+    line({ k: 'o', t: 1.03, id: 74, gid: 3, tmpl: 'RandomSmokeItem4Type113', tid: 22080, team: -1 }),
+    line({ k: 'e', t: 1.1, e: 'createObject', tid: 26798, netId: 78, tmpl: 'JapaneseSoldier', pos: [9, 1, 0], rot: [0, 0, 0] }),
+    line({ k: 'o', t: 1.1, id: 79, gid: 4, tmpl: 'RandomSmokeItem4Type116', tid: 22083, team: -1 }),
+    line({ k: 'o', t: 1.2, id: 70, gid: 1, tmpl: 'JapaneseSoldier', tid: 26798, team: 1, maxhp: 30 }),
+    line({ k: 'o', t: 1.2, id: 71, gid: 5, tmpl: '1SNLF_OfficerMp18Smoke3R', tid: 25279, team: -1 }),
+    line({ k: 'e', t: 1.5, e: 'createObject', tid: 26798, netId: 90, tmpl: 'GermanSoldier', pos: [20, 1, 0], rot: [0, 0, 0] }),
+    line({ k: 'e', t: 1.5, e: 'control', pid: 1, netId: 90 }),
+    line({ k: 'e', t: 1.5, e: 'createObject', tid: 25300, netId: 91, tmpl: 'German_Tankcommander', pos: [20, 1, 0], rot: [0, 0, 0] }),
+    line({ k: 'e', t: 1.5, e: 'pickupKit', pid: 1, netId: 91 }),
+    line({ k: 'o', t: 1.6, id: 90, gid: 6, tmpl: 'GermanSoldier', tid: 26798, team: 1, maxhp: 30 }),
+  ];
+  for (let i = 0; i <= 40; i++) rl.push(line({ k: 's', t: +(1 + i * 0.1).toFixed(1), o: [[70, 0, 2, 0, ...q(0)], [90, 20, 2, 0, ...q(0)]] }));
+  rl.push(line({ k: 'st', t: 2, o: [[70, 0, 2, 0, 0, 3, 0], [90, 0, 2, 0, 0, 3, 0]] }));
+  rl.push(line({ k: 'st', t: 3, o: [[70, 0, 2, 0, 0, 4, 0]] }));
+  rl.push(line({ k: 'end', t: 5 }));
+  const rrec = recording.parseRecording(rl.join('\n'));
+  const officer = rrec.lives.find(l => l.nid === 70);
+  const commander = rrec.lives.find(l => l.nid === 90);
+  results.rolled = {
+    items: officer.kitItems?.[0]?.items ?? null,
+    held: [2.5, 3.5].map(t => hud.heldWeapon(rrec, rolledKits, officer, t)),
+    commander: hud.heldWeapon(rrec, rolledKits, commander, 2.5),
+    unrolled: recording.rolledItem(officer, rolledKits.kits['1SNLF_OfficerMp18Smoke3R'], 2.5, 'Nambu'),
+  };
   const magazine = { size: 20, magazines: 6, reloadTime: 4.0 };
   const events = hud.weaponEvents(rec, life, 'Bar1918');
   const refills = hud.refillsOf(rec, 3, 3);

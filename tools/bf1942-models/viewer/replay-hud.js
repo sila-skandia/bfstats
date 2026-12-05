@@ -38,7 +38,7 @@ import { FireState, crossGunOf } from './fire-state.js';
 import { fireCycle } from './fire-timer.js';
 import { SOLDIER_AMMO_VARS, STANCE_TEXTURE, writeSoldierAmmo } from './soldier-hud.js';
 import { reloadBarValue, weaponIconCount } from './vehicle-hud.js';
-import { ANIM_FLAGS, bodyAt, controlledAt, crewOf, hpAt, kitAt, kitHeatAt, latestAt, nameAt, primaryWeaponFor, rootOf, teamAt } from './replay-recording.js';
+import { ANIM_FLAGS, bodyAt, controlledAt, crewOf, hpAt, kitAt, kitHeatAt, latestAt, nameAt, primaryWeaponFor, rolledItem, rootOf, teamAt } from './replay-recording.js';
 import { VehiclePlayersList, VEHICLE_PLAYERS_VARS, hudPlayerName } from './vehicle-players.js';
 import { motionAt, poseAt } from './replay-kinematics.js';
 import { hitMarkAt, inferHitMarks } from './replay-hitmarks.js';
@@ -98,8 +98,10 @@ export function kitRowOf(loadouts, kit) {
  */
 export function heldWeapon(rec, loadouts, life, t) {
   const item = latestAt(rec.stances?.get(life.nid), t)?.item;
-  const weapon = kitRowOf(loadouts, kitAt(life, t))?.weapons?.find(w => w.slot === item)?.weapon;
-  return weapon ?? primaryWeaponFor(life, loadouts, t);
+  const row = kitRowOf(loadouts, kitAt(life, t));
+  const weapon = row?.weapons?.find(w => w.slot === item)?.weapon;
+  // A rolled bundle in the slot is the variant his kit object was made with (`rolledItem`).
+  return weapon ? rolledItem(life, row, t, weapon) : primaryWeaponFor(life, loadouts, t);
 }
 
 /** When `pid` was refilled at a depot: the file's own player's refills, or a

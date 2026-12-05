@@ -239,6 +239,12 @@ export class ReplayAssets {
   async modelUrlList(name, level) {
     const bases = poseBases(this.ctx.modelsBase);
     const lists = await Promise.all(bases.map(base => this.catalogueOf(base)));
+    // A respawn-timed copy no tree lists is drawn as the template it copies. A server's newer release makes copies the published
+    // tree lacks (the owner's FHSW 0.81 Wake round made 26 landing craft as `DaihatsuSPT83`, `Daihatsu-Ha-Go_SPT76`,
+    // `Daihatsu-Type38_SPT75` and `Daihatsu-Type96_15cm_SPT75`, drawn as nothing), and every `_SPTnn` copy the trees do list has
+    // its base's meshes (FHSW Europe 27 of 27, FHSW 19 of 19).
+    const spt = /^(.*?)_?spt\d+$/i.exec(name);
+    if (spt && !lists.some(list => this.entryNamed(list, name)) && lists.some(list => this.entryNamed(list, spt[1]))) name = spt[1];
     const urls = [];
     const own = `${modelFileStem(name)}.glb`;
     if (level) {

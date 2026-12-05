@@ -101,6 +101,15 @@ class ReplayFirstPersonTests(unittest.TestCase):
     def test_the_weapon_in_his_hands_is_the_kit_item_he_holds(self) -> None:
         self.assertEqual(self.results["held"], ["Bar1918", "GrenadeAllies"])
 
+    def test_a_rolled_item_is_the_variant_his_kit_object_was_made_with(self) -> None:
+        # FHSW's `RandomSmokeItem4Type11` is never an object (KIT-1): his kit object's items name the roll; the next man's are not his.
+        rolled = self.results["rolled"]
+        self.assertEqual(rolled["items"], ["Nambu", "RandomSmokeItem4Type113"])
+        self.assertEqual(rolled["held"], ["Mp18", "RandomSmokeItem4Type113"])
+        # No item objects sent: the first variant, the counter's first hand-out; an item that is not rolled is itself.
+        self.assertEqual(rolled["commander"], "RandomGerTankcommander1")
+        self.assertEqual(rolled["unrolled"], "Nambu")
+
     def test_ammunition_is_counted_from_his_rounds_reloads_and_refills(self) -> None:
         ammo = self.results["ammo"]
         self.assertEqual(ammo["events"], {"rounds": 20, "reloads": [8]})

@@ -1826,21 +1826,40 @@ export function parseRecording(text) {
       .filter(l => l.soldier && l.pid === pid && l.destroyed > t)
       .sort((a, b) => a.created - b.created)[0] ?? null;
   };
+  // Each kit object he was given or picked up, with the items it was made
+  // with (`life.kitItems`, read with `rolledItem`): a rolled bundle's variant
+  // is named only there (`kitItemsOf`).
   for (const { t, pid, nid } of [...kitPickups].sort((a, b) => a.t - b.t)) {
     const soldier = soldierOf(pid, t);
     const kit = lifeAtIn(rec.lives, nid, t + 0.5);
     if (!soldier || !kit?.kit || !kit.tmpl) continue;
     soldier.kits ??= [];
     if (soldier.kits[soldier.kits.length - 1]?.tmpl !== kit.tmpl) soldier.kits.push({ t, tmpl: kit.tmpl });
+    (soldier.kitItems ??= []).push({ t, items: kitItemsOf(rec, kit) });
   }
   for (const player of allSessions) {
     const soldier = player.joinNid ? lifeAtIn(rec.lives, player.joinNid, player.joinT) : null;
     if (!soldier?.soldier || soldier.kits?.length) continue;
     if (soldier.pid === undefined) soldier.pid = player.pid;
     const kit = player.joinKitNid ? lifeAtIn(rec.lives, player.joinKitNid, player.joinT) : null;
-    if (kit?.kit && kit.tmpl) soldier.kits = [{ t: player.joinT, tmpl: kit.tmpl }];
+    if (kit?.kit && kit.tmpl) {
+      soldier.kits = [{ t: player.joinT, tmpl: kit.tmpl }];
+      soldier.kitItems = [{ t: player.joinT, items: kitItemsOf(rec, kit) }];
+    }
   }
   for (const life of rec.lives) if (life.kits?.length) life.kitTemplate = life.kits[0].tmpl;
+  // A rolled item a man used names itself in his rounds (`f`'s weapon). The file sends a kit's item objects to the recording player
+  // alone (qmdbfsw5se: kit 4063's items never came, its owner's four smoke grenades did, each `RandomSmokeItem4Type113`), so every
+  // round is also an item of the kit object he held when he fired it (`kitItems`, `rolledItem`).
+  for (const f of rec.fires) {
+    if (f.nid == null || !f.weapon) continue;
+    const life = (livesByNid(rec.lives).byNid.get(f.nid) ?? []).find(l => l.soldier && l.created <= f.t + 0.5 && f.t < l.destroyed);
+    if (!life) continue;
+    life.kitItems ??= [{ t: life.created, items: [] }];
+    let made = life.kitItems[0];
+    for (const m of life.kitItems) { if (m.t > f.t) break; made = m; }
+    if (!made.items.includes(f.weapon)) made.items.push(f.weapon);
+  }
 
   // Each soldier's death: the score stream's death for his player, else the
   // moment his player stopped controlling him while the body stayed (to his
@@ -3006,6 +3025,47 @@ function kitRow(tmpl) {
  * ground swaps every item (`BFSoldier::pickupKit` 0x08279390), so from the
  * pickup on he holds the new kit's weapons.
  */
+/**
+ * The item objects a kit object was made with, by template. The engine makes
+ * each child of a kit right after it (`BundleTemplate::addBundleChilds`,
+ * lnxded 0x081a8300), so the file numbers them on from the kit's id
+ * (qmdbfsw5se: kit 851, its Nambu 853, its `RandomSmokeItem4Type113` 854 and
+ * three signal flares, then the next man 858): every object made within a
+ * second of the kit, up to the next man or kit, past a gap of two ids at most
+ * (an item the file never sent).
+ */
+function kitItemsOf(rec, kit) {
+  const out = [];
+  const byNid = livesByNid(rec.lives).byNid;
+  for (let nid = kit.nid + 1, gap = 0; gap <= 2 && nid <= kit.nid + 64; nid++) {
+    const item = (byNid.get(nid) ?? []).find(l => Math.abs(l.created - kit.created) <= 1);
+    if (!item) { gap++; continue; }
+    if (item.soldier || item.kit) break;
+    gap = 0;
+    if (item.tmpl) out.push(item.tmpl);
+  }
+  return out;
+}
+
+/**
+ * What `name`, an item of `row` (his kit's `loadouts.json` row), is in his
+ * hands at `t`. A rolled bundle (`row.random`, FHSW's `RandomSmokeItem4Type11`)
+ * is never an object (ledger KIT-1): it is the variant his kit object was made
+ * with (`life.kitItems`), else the first the row declares (a man the file saw
+ * no kit object of: the counter's first hand-out). Anything else is itself.
+ */
+export function rolledItem(life, row, t, name) {
+  if (!name) return name;
+  const entry = (row?.random ?? []).find(r => String(r?.template ?? '').toLowerCase() === String(name).toLowerCase());
+  if (!entry) return name;
+  const variants = (entry.variants ?? []).filter(Boolean);
+  const made = life?.kitItems ?? [];
+  let items = made[0]?.items ?? [];
+  for (const m of made) { if (t === undefined || m.t > t) break; items = m.items; }
+  const have = new Set(items.map(i => String(i).toLowerCase()));
+  return variants.find(v => have.has(v.toLowerCase())) ?? variants[0] ?? name;
+}
+
 export function kitAt(life, t) {
   const kits = life?.kits;
   if (!kits?.length) return life?.kitTemplate ?? null;
@@ -3120,7 +3180,8 @@ export function primaryWeaponFor(life, loadouts = null, t = undefined) {
   const kits = loadouts?.kits;
   if (kits) {
     const entry = kits[kit] ?? Object.entries(kits).find(([name]) => name.toLowerCase() === kit.toLowerCase())?.[1];
-    if (entry?.primary) return entry.primary;
+    // A primary that is a rolled bundle (FHSW's tank commanders' `RandomGerTankcommander`) is never a weapon; the variant is.
+    if (entry?.primary) return rolledItem(life, entry, t, entry.primary);
   }
   const at = kitRow(kit);
   return at ? NATION_PRIMARIES[at.nation][at.row] : null;
