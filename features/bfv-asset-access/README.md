@@ -81,50 +81,98 @@ container there that comes without resources.
 
 1. **DNS**: MagicDNS on, and **HTTPS Certificates** on. The proxy serves a
    `*.ts.net` certificate.
-2. **Access controls**: merge this into the policy file. Replace
-   `their-login@example.com` with the address they sign in to Tailscale with.
+2. **Access controls**: the whole policy file below replaces the default one.
+   Put their Tailscale login in place of `their-login@example.com` and yours in
+   place of `you@example.com`. It keeps the default `ssh` block as it was.
 
    ```jsonc
    {
-     "tagOwners": {
-       "tag:k8s-operator": [],
-       "tag:k8s": ["tag:k8s-operator"]
-     },
-     "groups": {
-       "group:bfv-pushers": ["their-login@example.com"]
-     },
-     "grants": [
-       // bfv's site owner: the cluster's API proxy on 443 and nothing else, and
-       // inside it only the Kubernetes group bfv-asset-pushers.
-       {
-         "src": ["group:bfv-pushers"],
-         "dst": ["tag:k8s-operator"],
-         "ip": ["tcp:443"],
-         "app": {
-           "tailscale.com/cap/kubernetes": [
-             { "impersonate": { "groups": ["bfv-asset-pushers"] } }
-           ]
-         }
-       }
-     ],
-     "tests": [
-       {
-         "src": "their-login@example.com",
-         "accept": ["tag:k8s-operator:443"],
-         // put one of your own machines' tailnet IPs here
-         "deny": ["tag:k8s-operator:22", "100.x.y.z:22", "100.x.y.z:443"]
-       }
-     ]
+   	"tagOwners": {
+   		"tag:k8s-operator": [],
+   		"tag:k8s":          ["tag:k8s-operator"],
+   	},
+
+   	"groups": {
+   		"group:bfv-pushers": ["their-login@example.com"],
+   	},
+
+   	"grants": [
+   		// You (and any admin): your machines, the cluster's tags and each other.
+   		// Not bfv's owner's machines, so their client never lists yours.
+   		// A LAN behind a subnet router goes in dst too, e.g. "192.168.1.0/24".
+   		{
+   			"src": ["autogroup:owner", "autogroup:admin"],
+   			"dst": ["autogroup:owner", "autogroup:admin", "tag:k8s-operator", "tag:k8s"],
+   			"ip":  ["*"],
+   		},
+   		// Your exit nodes, as before.
+   		{
+   			"src": ["autogroup:owner", "autogroup:admin"],
+   			"dst": ["autogroup:internet"],
+   			"ip":  ["*"],
+   		},
+
+   		// bfv's site owner: the cluster's API proxy on 443 and nothing else,
+   		// and inside it only the Kubernetes group bfv-asset-pushers.
+   		{
+   			"src": ["group:bfv-pushers"],
+   			"dst": ["tag:k8s-operator"],
+   			"ip":  ["tcp:443"],
+   			"app": {
+   				"tailscale.com/cap/kubernetes": [
+   					{"impersonate": {"groups": ["bfv-asset-pushers"]}},
+   				],
+   			},
+   		},
+   	],
+
+   	"ssh": [
+   		{
+   			"action": "check",
+   			"src":    ["autogroup:member"],
+   			"dst":    ["autogroup:self"],
+   			"users":  ["autogroup:nonroot", "root"],
+   		},
+   	],
+
+   	// The console refuses to save a policy that fails these.
+   	"tests": [
+   		{
+   			"src":    "their-login@example.com",
+   			"accept": ["tag:k8s-operator:443"],
+   			"deny":   ["tag:k8s-operator:22", "you@example.com:22", "you@example.com:443"],
+   		},
+   		{
+   			"src":    "you@example.com",
+   			"accept": ["you@example.com:22", "tag:k8s-operator:443"],
+   		},
+   	],
    }
    ```
 
-   **Before inviting anyone, remove the default allow-all rule.** A new
-   tailnet's policy carries `{"action": "accept", "src": ["*"], "dst": ["*:*"]}`
-   (or the grants form, `"src": ["*"], "dst": ["*"], "ip": ["*"]`). With that in
-   place a new member reaches every machine you own. Narrow its `src` to
-   yourself (your login, or `autogroup:admin`) and check nothing else names `*`
-   or `autogroup:member` as a source. The `tests` block makes the console refuse
-   to save a policy that would let them reach anything but the proxy.
+   Why each part:
+   - **The default allow-all grant has to go before anyone is invited.** A new
+     tailnet's policy carries `{"src": ["*"], "dst": ["*"], "ip": ["*"]}`; with it
+     a new member reaches every machine you own.
+   - **Your grant names its destinations instead of `*`.** Tailscale lists a
+     machine in a member's client when it may connect to them. With `"dst":
+     ["*"]` your machines could reach theirs, so their `tailscale status` would
+     list your machines' names and your login, though they could not connect to
+     any of them. `autogroup:owner` and `autogroup:admin` are separate groups
+     (Owner role, Admin role), so both are named.
+   - **The old `*` also covered subnet routes and exit nodes.** Exit nodes keep
+     working through `autogroup:internet`; a subnet route you use has to be
+     added to your grant's `dst` by its range.
+   - **No tagged machines lose anything.** Before this the policy defined no
+     tags, so no machine carried one.
+   - **The `ssh` block is the default and stays.** It only lets a member reach
+     their own machines.
+   - **Tests** take a user, group, tag or Tailscale IP as a destination, never a
+     CIDR, autogroup or `*`. If the console will not evaluate a test for a user
+     who has not joined yet, save without the first test and add it back once
+     they have.
+
+   Plan limits (Personal): up to 6 users and 3 ACL groups. This uses one of each.
 3. **Trust credentials → OAuth client**: write scope for **Devices → Core**,
    **Keys → Auth Keys** and **General → Services**, each with tag
    `tag:k8s-operator`. Keep the client id and secret for step 2.
@@ -171,6 +219,10 @@ And in the Tailscale console the device `bfstats-k8s` appears, tagged
 
 Users → Invite users, role **Member** (never Admin). Their address must match the
 one in `group:bfv-pushers`. If device approval is on, approve their machine.
+
+Members cannot open the admin console, and with the policy above their client
+lists only `bfstats-k8s`. What they do see is the tailnet's name when they join,
+which for a personal tailnet can be the login it was made with.
 
 ### 6. What they do
 
