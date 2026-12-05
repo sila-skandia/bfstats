@@ -403,7 +403,9 @@ export function createVehicleHits(page) {
     const node = page.damageVisuals?.get(vehicle.owner)?.node;
     if (!spec || !node) return null;
     const at = node.getWorldPosition(splashPos);
-    const record = deathBlastRecord(spec, [at.x, at.y, at.z]);
+    // The dying hull is the call's object: its own body (and the wreck in
+    // it) shields nobody from this blast (`deathBlastRecord`'s `object`).
+    const record = deathBlastRecord(spec, [at.x, at.y, at.z], vehicle.owner);
     if (!record) return null;
     const attacker = vehicle.lastHitPlayer ?? null;
     return applyBlast(record, attacker, null);
@@ -440,12 +442,13 @@ export function createVehicleHits(page) {
    * `checkForHitOnSoldier`'s samples with a clear line to the blast.
    *
    * `soldier-exposure.js` carries the tables and the addresses; this only hands
-   * it the collider. The firer is excluded from the ray the way the engine's own
-   * filter holds the source object's root parent (0x0815b616).
+   * it the collider. The blast's object is excluded from the ray the way the
+   * engine's own filter holds its root parent (0x0815b616): `skipOwner`, the
+   * dying hull for a death blast (`deathBlastRecord`'s `object`), else none.
    */
-  function soldierExposureFor(target, blast) {
+  function soldierExposureFor(target, blast, skipOwner = -1) {
     if (!page.collider) return 1;
-    const blocked = worldBlocker(page.collider, { skipOwner: -1 });
+    const blocked = worldBlocker(page.collider, { skipOwner });
     return soldierExposure({ x: blast[0], y: blast[1], z: blast[2] },
                            target, target.pose ?? 0, blocked);
   }
@@ -598,7 +601,8 @@ export function createVehicleHits(page) {
     const splashed = page.vehicleDamage.applySplash(record, splashTargets(), {
       materials: page.guns?.materials ?? page.world?.damageTables?.materials ?? null,
       modifiers: page.guns?.modifiers ?? page.world?.damageTables?.modifiers ?? null,
-      exposure: soldierExposureFor, attacker, scale, wrecks: true,
+      exposure: (target, blast) => soldierExposureFor(target, blast, record?.object ?? -1),
+      attacker, scale, wrecks: true,
     });
     for (const hit of splashed) {
       if (hit.wreck) {

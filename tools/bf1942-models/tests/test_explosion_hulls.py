@@ -154,6 +154,18 @@ class DeathBlastPathTests(unittest.TestCase):
         self.assertEqual([1, 2], run["died"])
         self.assertEqual(7, run["footBotLastHit"])
 
+    def test_the_dying_hull_shields_nobody(self) -> None:
+        # Each hull's body round its origin blocks every ray from it but its
+        # own blast's: the man 4 m off the tank dies on the page and in a
+        # room as he does with no collider (`checkIfRayHitsSoldier` leaves
+        # the blast's object out), and the jeep and the boat are priced alike.
+        for key in ("pageShell", "roomShell"):
+            with self.subTest(key):
+                self.check_scene(self.out[key])
+        self.assertIn({"id": "footBot", "lost": 30, "attacker": "p1"}, self.out["pageShell"]["landed"])
+        # The record carries the hull it came from; none without an owner.
+        self.assertEqual(-1, self.out["words"]["shermanRecord"]["object"])
+
     def test_a_tree_without_the_table_blows_nothing(self) -> None:
         run = self.out["pageOldTree"]
         self.assertEqual(9, run["hp"]["jeep"])

@@ -128,7 +128,29 @@ function scene() {
   return { set, hulls, at, bodies, players };
 }
 
-function pageRun() {
+/**
+ * A collider in which each hull's own body surrounds its origin, as a
+ * two-sided hull mesh does: every ray that starts at an origin meets that
+ * hull, unless the cast skips its owner. A destroyed Armor's blast starts at
+ * its origin, and retail's soldier rays leave the blast's object out
+ * (`checkIfRayHitsSoldier` 0x0815b5e0, `deathBlastRecord`'s `object`), so the
+ * man beside it is not shielded by the hull that blew.
+ */
+function shellCollider(at) {
+  return {
+    cast(ox, oy, oz, dx, dy, dz, reach, skipOwner = -1) {
+      for (const [owner, p] of Object.entries(at)) {
+        if (Number(owner) === skipOwner) continue;
+        if (Math.hypot(p[0] - ox, p[1] - oy, p[2] - oz) < 1e-6) {
+          return { kind: 'object', t: Math.min(0.5, reach), owner: Number(owner) };
+        }
+      }
+      return null;
+    },
+  };
+}
+
+function pageRun(shell = false) {
   const { set, hulls, at, bodies, players } = scene();
   const damageVisuals = new Map(Object.entries(at).map(([o, p]) => [Number(o), { node: nodeAt(...p) }]));
   // The boat's passenger seat reaches a SeatObject; the far tank's driver's
@@ -156,7 +178,7 @@ function pageRun() {
     optOnFoot: { checked: false }, optPilot: { checked: false },
     guns: { materials: tables.materials, modifiers: tables.modifiers },
     camera: { position: { toArray: () => [0, 0, 0] } },
-    collider: null,
+    collider: shell ? shellCollider(at) : null,
     applyDamage() {}, applyDamageToPlayer() {},
     damageLanded: (id, lost, attacker) => landed.push({ id, lost: round(lost, 4), attacker }),
     showDamageTier() {}, wreckVehicle: v => wrecked.push(v.owner), raiseHitIndication() {},
@@ -175,6 +197,7 @@ function pageRun() {
   };
 }
 out.page = pageRun();
+out.pageShell = pageRun(true);
 
 // The same tank killed on a tree published before the `armors` table: no
 // blast, nothing pushed (the page does not guess).
@@ -186,7 +209,7 @@ out.pageOldTree = (() => {
 
 // --- the room server --------------------------------------------------------------
 
-function roomRun() {
+function roomRun(shell = false) {
   const { set, hulls, at, bodies, players } = scene();
   const boatSeat = { seatObjects: [{ matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, -6, 1] } }] };
   const tankSeat = { seatObjects: [] };
@@ -203,7 +226,8 @@ function roomRun() {
   };
   const rows = [];
   const room = {
-    instance: { world, ownerRoots: new Map(), table: [], ownerToEntry: new Map(), collider: null,
+    instance: { world, ownerRoots: new Map(), table: [], ownerToEntry: new Map(),
+                collider: shell ? shellCollider(at) : null,
                 ownerOf: () => null },
     levelData: { damageTables: tables, name: 'x' },
     authority: { dead: new Set(), mayInput: () => true },
@@ -230,5 +254,6 @@ function roomRun() {
   };
 }
 out.room = roomRun();
+out.roomShell = roomRun(true);
 
 process.stdout.write(JSON.stringify(out));

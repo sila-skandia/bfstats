@@ -708,8 +708,16 @@ export function armorExplosion(tables, template) {
  * `calcDamage` never scales it, HP-9c) and `explosionForce` (+0x104). Null
  * when the damage is not above 0.001 or the spec is missing. `at` is the
  * object's origin `[x, y, z]`.
+ *
+ * `object` is the collider owner of the dying hull: the call's `IObject`
+ * argument is the Armor's own object (`[this+0x34]`, 0x08173dc5), which
+ * `handleExplosionOnObject` and `checkForHitOnSoldier` hand on to
+ * `checkIfRayHitsSoldier` (0x0815b5e0), whose ray predicate leaves that
+ * object's root out. So the hull (and the wreck standing in it) never shields
+ * a soldier from its own blast; every other hull and wreck still does. -1
+ * (none) where the caller has no owner.
  */
-export function deathBlastRecord(spec, at) {
+export function deathBlastRecord(spec, at, object = -1) {
   if (!spec || !(spec.explosionDamage > DEATH_BLAST_DAMAGE_MIN)) return null;
   if (!Array.isArray(at) || !at.every(Number.isFinite)) return null;
   return {
@@ -720,6 +728,7 @@ export function deathBlastRecord(spec, at) {
     splashDamage: spec.explosionDamage,
     splashForce: spec.explosionForce,
     firer: null,
+    object: Number.isInteger(object) ? object : -1,
   };
 }
 

@@ -360,7 +360,8 @@ export function createRoomHits({ room, onRow }) {
    * hull it priced, for the caller to settle.
    */
   function applyBlast(record, attacker, scale, deaths = null) {
-    const blocked = worldBlocker(instance.collider, { skipOwner: -1 });
+    // A death blast's own hull shields nobody (`deathBlastRecord`'s `object`).
+    const blocked = worldBlocker(instance.collider, { skipOwner: record?.object ?? -1 });
     const splashed = world.vehicleDamage.applySplash(record, splashTargets(), {
       materials: tables?.materials ?? null,
       modifiers: tables?.modifiers ?? null,
@@ -409,7 +410,7 @@ export function createRoomHits({ room, onRow }) {
       if (!vehicle) continue;
       const spec = armorExplosion(tables, vehicle.template ?? vehicle.name);
       const pose = world.vehiclePose(vehicle.owner);
-      const record = pose ? deathBlastRecord(spec, [pose.x, pose.y, pose.z]) : null;
+      const record = pose ? deathBlastRecord(spec, [pose.x, pose.y, pose.z], vehicle.owner) : null;
       if (!record) continue;
       blasts++;
       const priced = [];
