@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using api.Auth;
 using api.GameSignIn.Models;
 using api.PlayerTracking;
+using api.StatsCollectors;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -47,6 +49,13 @@ public sealed class GameSignInService(
     public const int PollIntervalSeconds = 5;
     public const string DefaultVerificationUri = "https://bfstats.io/link";
 
+    /// <summary>
+    /// The hourly writer holds the one SQLite lock for 1–2 minutes. 5s is enough for this
+    /// one-row INSERT to fail and let the game retry instead of parking the HTTP request
+    /// until the writer yields.
+    /// </summary>
+    internal const int WriteTimeoutSeconds = 5;
+
     /// <summary>A token's last use is written at most this often, not on every request.</summary>
     private static readonly Duration UseResolution = Duration.FromMinutes(5);
 
@@ -87,7 +96,11 @@ public sealed class GameSignInService(
             ExpiresAt = now + CodeLifetime,
             IntervalSeconds = PollIntervalSeconds,
         });
-        await db.SaveChangesAsync(ct);
+        if (!await TryWriteAsync(() => db.SaveChangesAsync(ct), "start"))
+        {
+            DetachGameDeviceCodes(EntityState.Added);
+            return Busy<GameLinkStartResponse>();
+        }
 
         var shown = GameSignInRules.FormatUserCode(userCode);
         var uri = VerificationUri;
@@ -120,20 +133,29 @@ public sealed class GameSignInService(
         if (row.LastPolledAt is { } last && now - last < Duration.FromSeconds(row.IntervalSeconds))
         {
             var slower = Math.Min(row.IntervalSeconds + 5, 60);
-            await db.GameDeviceCodes.Where(c => c.Id == row.Id).ExecuteUpdateAsync(set => set
+            await TryWriteAsync(() => db.GameDeviceCodes.Where(c => c.Id == row.Id).ExecuteUpdateAsync(set => set
                 .SetProperty(c => c.LastPolledAt, (Instant?)now)
-                .SetProperty(c => c.IntervalSeconds, slower), ct);
+                .SetProperty(c => c.IntervalSeconds, slower), ct), "poll");
             return GameSignInResult.Fail<GameLinkTokenResponse>(400, "slow_down", $"Poll every {slower} seconds");
         }
-        await db.GameDeviceCodes.Where(c => c.Id == row.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(c => c.LastPolledAt, (Instant?)now), ct);
+        await TryWriteAsync(() => db.GameDeviceCodes.Where(c => c.Id == row.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.LastPolledAt, (Instant?)now), ct), "poll");
         if (row.UserId is not { } userId || row.ApprovedAt is null)
             return GameSignInResult.Fail<GameLinkTokenResponse>(400, "authorization_pending", "Waiting for the player to approve on the site");
 
         // Claim it with one conditional update, so two racing polls cannot both take a token.
-        var claimed = await db.GameDeviceCodes
-            .Where(c => c.Id == row.Id && c.ClaimedAt == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(c => c.ClaimedAt, (Instant?)now), ct);
+        int claimed;
+        try
+        {
+            claimed = await WithWriteTimeoutAsync(() => db.GameDeviceCodes
+                .Where(c => c.Id == row.Id && c.ClaimedAt == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.ClaimedAt, (Instant?)now), ct));
+        }
+        catch (Exception ex) when (SqliteBusy.IsBusy(ex))
+        {
+            logger.LogWarning("Game link claim locked");
+            return Busy<GameLinkTokenResponse>();
+        }
         if (claimed == 0)
             return GameSignInResult.Fail<GameLinkTokenResponse>(400, InvalidGrant, "This sign-in was already completed");
 
@@ -153,9 +175,17 @@ public sealed class GameSignInService(
             LastUsedAt = now,
         };
         db.GameTokens.Add(token);
-        await db.SaveChangesAsync(ct);
-        await db.GameDeviceCodes.Where(c => c.Id == row.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(c => c.TokenId, (Guid?)token.Id), ct);
+        if (!await TryWriteAsync(() => db.SaveChangesAsync(ct), "token"))
+        {
+            foreach (var entry in db.ChangeTracker.Entries<GameToken>())
+            {
+                if (entry.State == EntityState.Added)
+                    entry.State = EntityState.Detached;
+            }
+            return Busy<GameLinkTokenResponse>();
+        }
+        await TryWriteAsync(() => db.GameDeviceCodes.Where(c => c.Id == row.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.TokenId, (Guid?)token.Id), ct), "token");
 
         logger.LogInformation("Game signed in for user {UserId} as connection {TokenId}", userId, token.Id);
         return GameSignInResult.Ok(new GameLinkTokenResponse(
@@ -180,15 +210,24 @@ public sealed class GameSignInService(
 
         // Once: the update only matches a code nobody has decided yet.
         var now = clock.GetCurrentInstant();
-        var decided = approve
-            ? await db.GameDeviceCodes
-                .Where(c => c.Id == row.Id && c.ApprovedAt == null && c.DeniedAt == null && c.ClaimedAt == null)
-                .ExecuteUpdateAsync(set => set
-                    .SetProperty(c => c.ApprovedAt, (Instant?)now)
-                    .SetProperty(c => c.UserId, userId), ct)
-            : await db.GameDeviceCodes
-                .Where(c => c.Id == row.Id && c.ApprovedAt == null && c.DeniedAt == null && c.ClaimedAt == null)
-                .ExecuteUpdateAsync(set => set.SetProperty(c => c.DeniedAt, (Instant?)now), ct);
+        int decided;
+        try
+        {
+            decided = approve
+                ? await WithWriteTimeoutAsync(() => db.GameDeviceCodes
+                    .Where(c => c.Id == row.Id && c.ApprovedAt == null && c.DeniedAt == null && c.ClaimedAt == null)
+                    .ExecuteUpdateAsync(set => set
+                        .SetProperty(c => c.ApprovedAt, (Instant?)now)
+                        .SetProperty(c => c.UserId, userId), ct))
+                : await WithWriteTimeoutAsync(() => db.GameDeviceCodes
+                    .Where(c => c.Id == row.Id && c.ApprovedAt == null && c.DeniedAt == null && c.ClaimedAt == null)
+                    .ExecuteUpdateAsync(set => set.SetProperty(c => c.DeniedAt, (Instant?)now), ct));
+        }
+        catch (Exception ex) when (SqliteBusy.IsBusy(ex))
+        {
+            logger.LogWarning("Game link decide locked");
+            return Busy<GameLinkInfoResponse>();
+        }
         if (decided == 0) return Used();
 
         logger.LogInformation("Game link {Decision} by user {UserId}", approve ? "approved" : "denied", userId);
@@ -206,9 +245,9 @@ public sealed class GameSignInService(
         var now = clock.GetCurrentInstant();
         if (now - row.LastUsedAt >= UseResolution)
         {
-            await db.GameTokens.Where(t => t.Id == row.Id)
-                .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastUsedAt, now), ct);
-            row.LastUsedAt = now;
+            if (await TryWriteAsync(() => db.GameTokens.Where(t => t.Id == row.Id)
+                    .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastUsedAt, now), ct), "last-used"))
+                row.LastUsedAt = now;
         }
         return row;
     }
@@ -289,6 +328,67 @@ public sealed class GameSignInService(
         var gone = oldest.Where(c => c.ExpiresAt + Duration.FromHours(1) <= now).ToList();
         if (gone.Count == 0) return;
         db.GameDeviceCodes.RemoveRange(gone);
-        await db.SaveChangesAsync(ct);
+        if (await TryWriteAsync(() => db.SaveChangesAsync(ct), "sweep")) return;
+        DetachGameDeviceCodes(EntityState.Deleted);
     }
+
+    private async Task<bool> TryWriteAsync(Func<Task> write, string hop)
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await WithWriteTimeoutAsync(write);
+            return true;
+        }
+        catch (Exception ex) when (SqliteBusy.IsBusy(ex))
+        {
+            logger.LogWarning(
+                "Game link {Hop} locked after {ElapsedMs}ms",
+                hop, (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            return false;
+        }
+    }
+
+    private async Task<T> WithWriteTimeoutAsync<T>(Func<Task<T>> write)
+    {
+        var relational = db.Database.IsRelational();
+        int? previous = null;
+        if (relational)
+        {
+            previous = db.Database.GetCommandTimeout();
+            db.Database.SetCommandTimeout(WriteTimeoutSeconds);
+        }
+
+        try
+        {
+            return await write();
+        }
+        finally
+        {
+            if (relational)
+                db.Database.SetCommandTimeout(previous);
+        }
+    }
+
+    private Task WithWriteTimeoutAsync(Func<Task> write) =>
+        WithWriteTimeoutAsync(async () =>
+        {
+            await write();
+            return 0;
+        });
+
+    private void DetachGameDeviceCodes(EntityState state)
+    {
+        foreach (var entry in db.ChangeTracker.Entries<GameDeviceCode>())
+        {
+            if (entry.State == state)
+                entry.State = state == EntityState.Added ? EntityState.Detached : EntityState.Unchanged;
+        }
+    }
+
+    private static GameSignInResult<T> Busy<T>() =>
+        GameSignInResult.Fail<T>(
+            StatusCodes.Status503ServiceUnavailable,
+            "temporarily_unavailable",
+            "The stats database is busy updating; try again in a minute");
 }
