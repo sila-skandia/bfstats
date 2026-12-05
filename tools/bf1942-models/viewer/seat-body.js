@@ -243,9 +243,14 @@ export function createSeatBodies(ctx) {
       ik: bindSeatIkChains(seat, scene, found.animations, rootId),
       body: null, dead: false, disposed: false,
     };
+    // Dressed before it is handed out to be drawn: undressed, the first
+    // frames in the seat drew a bare head while the helmet loaded.
     if (kit && ctx.dresser) {
-      ctx.dresser.dress(scene, kit, () => !sb.disposed)
-        .catch(err => console.warn('seat kit:', err));
+      try {
+        await ctx.dresser.dress(scene, kit, () => !sb.disposed);
+      } catch (err) {
+        console.warn('seat kit:', err);
+      }
     }
     return sb;
   }

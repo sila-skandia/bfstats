@@ -321,7 +321,7 @@ export function createRemoteRenderer(ctx) {
           lastPos: null, lastSpeed: 0, seq: 0, lastAlive: null, corpseLeft: 0,
           assets: null, seat: null, seatLoading: null, dropped: false };
     const seq = ++s.seq;
-    soldierAssets(team, kit, held).then(assets => {
+    soldierAssets(team, kit, held).then(async assets => {
       if (s.dropped || seq !== s.seq) return;
       if (!assets) {
         // No pose pair: the plain body model stands in, unanimated, rather
@@ -339,9 +339,16 @@ export function createRemoteRenderer(ctx) {
       s.rig = { scene, mixer: null, families: null,
                 weaponNode: weaponNodeOf(scene, assets.pair.weaponName ?? assets.weapon) };
       buildGaitRig(s, scene, assets.pair.animations, assets.gaits);
+      // Dressed before he is drawn, not bare for the frames the helmet loads.
+      if (kit) {
+        try {
+          await ctx.soldierDress?.dress(scene, kit, () => !s.dropped && s.rig?.scene === scene);
+        } catch (err) {
+          console.warn(`remote kit ${kit}:`, err);
+        }
+      }
+      if (s.dropped || s.rig?.scene !== scene) return;
       group.add(scene);
-      if (kit) ctx.soldierDress?.dress(scene, kit, () => !s.dropped && s.rig?.scene === scene)
-        .catch(err => console.warn(`remote kit ${kit}:`, err));
     });
     return s;
   }

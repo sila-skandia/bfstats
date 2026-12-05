@@ -524,7 +524,8 @@ export function createBotVisuals(page) {
     askCanopy();
 
     const built = await buildHeld(vis, bot, drawnWeaponOf(bot));
-    if (!built || botVisuals.get(bot.playerId) !== vis) return vis;
+    if (!built) return vis;
+    if (botVisuals.get(bot.playerId) !== vis) { page.disposeFootBodyScene(built.scene); return vis; }
     wear(vis, bot, built);
     return vis;
   }
@@ -566,7 +567,17 @@ export function createBotVisuals(page) {
     const rig = buildHalfBodyRig(scene, gaits, weapon, stateMachine, soldierName, bot.playerId)
       ?? buildStillRig(scene, pair.animations, gaits);
     rig.weaponNode = weaponNodeOf(scene, pair.weaponName ?? weapon);
-    return { asked: held, soldierName, weapon, scene, rig, gaits };
+    // Dressed before he goes on stage: a body swapped in bare and dressed
+    // after drew a bare head for the frames the helmet took to load, on every
+    // weapon change -- and a paused replay kept that frame, which is how the
+    // cover of njc3t8vbux came out with the medic's helmet missing (T-0020).
+    const kit = bot.kit ?? vis.kit;
+    try {
+      await page.soldierDress?.dress(scene, kit, () => botVisuals.get(bot.playerId) === vis);
+    } catch (err) {
+      console.warn(`bot kit for ${bot.name}:`, err);
+    }
+    return { asked: held, soldierName, weapon, scene, rig, gaits, kit };
   }
 
   /**
@@ -610,11 +621,8 @@ export function createBotVisuals(page) {
     vis.weapon = built.weapon;
     vis.asked = built.asked;
     vis.clips = built.gaits;
-    vis.kit = bot.kit ?? vis.kit;
-    // The kit on his bones, and on nobody else's if he is gone by then.
-    const scene = built.scene;
-    page.soldierDress?.dress(scene, vis.kit, () => vis.rig?.scene === scene)
-      .catch(err => console.warn(`bot kit for ${bot.name}:`, err));
+    // The kit already on his bones (`buildHeld`).
+    vis.kit = built.kit;
   }
 
   /**
@@ -978,9 +986,15 @@ export function createBotVisuals(page) {
       settle(dt => rig.step({}, dt));
       const weaponNode = weaponNodeOf(scene, pair.weaponName ?? held);
       if (weaponNode) weaponNode.visible = false;   // `c_AsmHideWeapon`
+      // Dressed before he is laid: a corpse put down bare and dressed after
+      // lies helmetless for the frames the parts take to load.
+      try {
+        await page.soldierDress?.dress(scene, spec.kit ?? null, () => !corpse.gone);
+      } catch (err) {
+        console.warn(`corpse kit ${spec.name}:`, err);
+      }
+      if (corpse.gone) { page.disposeFootBodyScene(scene); return; }
       group.add(scene);
-      page.soldierDress?.dress(scene, spec.kit ?? null, () => !corpse.gone)
-        .catch(err => console.warn(`corpse kit ${spec.name}:`, err));
       corpse.family = played;
       corpse.mixer = rig.mixer;
       corpse.step = dt => rig.step({}, dt);
