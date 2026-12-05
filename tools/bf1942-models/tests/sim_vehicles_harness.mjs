@@ -1502,6 +1502,49 @@ recipes.armouredTrain = async function armouredTrain() {
            samples: samples.length, trace: samples };
 };
 
+// --- A ship's landing craft respawned: back on her spawner's hold ---------------
+//
+// Wake's Shokaku holds her Daihatsus on her davits (every vanilla ship
+// spawner's `holdObject 1`, `spawned-craft.js`): each rides her until its helm
+// opens the throttle (FEEDBACK 83). One let go and sailed off, then respawned
+// (`respawnVehicleBody`) with her 120 m on from where she lay: `spawnObject`
+// 0x083140a0 sets the hold on every spawn, so it comes back on the hold where
+// she is now and goes with her as she sails on. Until 2026-12-06 the page
+// floated it at its draft there and left the hold let go, and she sailed off
+// without it.
+recipes.craftRespawn = async function craftRespawn() {
+  const match = await start('wake', 1, SEED);
+  freezeOthers(match, []);
+  const hb = match.stage.hullBodies;
+  const { THREE } = M;
+  const V = () => new THREE.Vector3();
+  const named = (node, re) => re.test(node.userData?.control ?? node.name ?? '');
+  const recs = hb.heldCraft.filter(r => named(r.node, /^daihatsu/i) && named(r.host, /^shokaku/i) && !r.node.userData?.heldSlot);
+  const rec = recs[0];
+  const ship = rec.host;
+  const water = match.stage.collider.waterLevel;
+  const holdAt = () => { ship.updateWorldMatrix(true, false); return V().setFromMatrixPosition(ship.matrixWorld.clone().multiply(rec.local)); };
+  const offHold = () => round(rec.node.getWorldPosition(V()).distanceTo(holdAt()));
+  const atLoad = { held: !rec.released, offHold: offHold(), overWater: round(rec.node.getWorldPosition(V()).y - water) };
+  // Its coxswain opened the throttle and took it 60 m off; she sailed 120 m on.
+  rec.released = true;
+  if (rec.hold) rec.hold.released = true;
+  rec.node.position.x += 60;
+  rec.node.updateMatrixWorld(true);
+  ship.position.x += 120;
+  ship.updateMatrixWorld(true);
+  const owner = match.stage.collider.statics.ownerOf(rec.node);
+  hb.respawnVehicleBody(owner);
+  const p = rec.node.getWorldPosition(V());
+  const respawned = { held: !rec.released, holdLetGo: rec.hold?.released ?? null, offHold: offHold(),
+                      overWater: round(p.y - water) };
+  // She sails on another 50 m: it goes with her.
+  ship.position.x += 50;
+  ship.updateMatrixWorld(true);
+  run(match, 1);
+  return { craft: recs.length, atLoad, respawned, rides: { held: !rec.released, offHold: offHold() } };
+};
+
 const fn = recipes[recipe];
 if (!fn) throw new Error(`unknown recipe ${recipe} (${Object.keys(recipes).join(', ')})`);
 process.stdout.write(JSON.stringify(await fn()) + '\n');

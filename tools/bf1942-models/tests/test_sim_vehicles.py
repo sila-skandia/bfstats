@@ -199,6 +199,26 @@ class SimVehicleTests(unittest.TestCase):
         self.assertLess(abs(low - r["waterLevel"]), 3.0, "afloat")
         self.assertLess(abs(high - r["waterLevel"]), 3.0, "afloat")
 
+    def test_a_respawned_landing_craft_rides_her_ships_spawner_again(self) -> None:
+        # Wake's Shokaku holds her Daihatsus on her davits until a helm opens
+        # the throttle (FEEDBACK 83). `spawnObject` sets the hold on every
+        # spawn, so one respawned while she is under way comes back on that
+        # hold where she is now and goes with her. Until 2026-12-06 the page
+        # floated it at its draft and left the hold let go: 1.8 m off it, and
+        # 50 m behind once she sailed on 50 m.
+        r = recipe("craftRespawn")
+        self.assertEqual(r["craft"], 2)
+        self.assertTrue(r["atLoad"]["held"])
+        self.assertLess(r["atLoad"]["offHold"], 0.01)
+        self.assertGreater(r["atLoad"]["overWater"], 2.0, "on her davits")
+        back = r["respawned"]
+        self.assertTrue(back["held"])
+        self.assertFalse(back["holdLetGo"])
+        self.assertLess(back["offHold"], 0.01)
+        self.assertAlmostEqual(back["overWater"], r["atLoad"]["overWater"], places=2)
+        self.assertTrue(r["rides"]["held"])
+        self.assertLess(r["rides"]["offHold"], 0.01)
+
     def test_a_fixed_gun_fires_and_its_rounds_land(self) -> None:
         r = recipe("fixedGun")
         self.assertEqual(r["kind"], "gun")

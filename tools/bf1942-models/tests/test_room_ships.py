@@ -13,8 +13,10 @@ bots swam from their carriers. This pins what the room does now, on the tree's
 own Wake:
 
 * the load: every floating hull at its float nodes' draft
-  (`body-float.js` `equilibriumRootY`), the ships' craft split off as vehicles
-  of their own after the level's rows, each room's deck points its own;
+  (`body-float.js` `equilibriumRootY`) but a landing craft her spawner holds,
+  which hangs on that hold as her deck aircraft do (`spawned-craft.js`,
+  FEEDBACK 83), the ships' craft split off as vehicles of their own after the
+  level's rows, each room's deck points its own;
 * the helm: one `Ship` a hull, sailed by the helmsman's input word, the pose
   on the wire hers, and that pose the bare law's on the same input;
 * the hull box her drag and float damping read (COL-14), which the server's
@@ -65,21 +67,34 @@ class RoomShipsTests(unittest.TestCase):
 
     # --- the load ---------------------------------------------------------------
 
-    def test_every_floating_hull_lies_at_its_draft(self) -> None:
+    def test_every_floating_hull_lies_at_its_draft_or_on_its_hold(self) -> None:
         load = self.part("load")
         self.assertEqual(load["water"], 95)
         self.assertEqual(sorted(d["template"] for d in load["drafts"] if not d["copy"]),
                          ["Daihatsu"] * 4 + ["Hatsuzuki", "Shokaku"])
         # Two more of each Daihatsu: its spawner's other slots (SPAWN-24).
         self.assertEqual(sum(1 for d in load["drafts"] if d["copy"]), 8)
+        # A landing craft rides her ship's spawner until its helm opens the
+        # throttle (every vanilla ship spawner's `holdObject 1`, FEEDBACK 83):
+        # each Daihatsu, baked or a copy, on its hold on her davits, over its
+        # draft. Until 2026-12-06 the round's first stand-up floated the four
+        # baked ones, and the Hatsuzuki's two, as she never moves, stayed
+        # afloat while the Shokaku's went back up.
+        held = [d for d in load["drafts"] if d["held"]]
+        self.assertEqual(sorted(d["template"] for d in held), ["Daihatsu"] * 12)
+        for hull in held:
+            self.assertAlmostEqual(hull["y"], hull["hold"], places=3, msg=hull["template"])
+            self.assertGreater(hull["y"] - hull["rest"], 1.5, hull["template"])
         for hull in load["drafts"]:
-            self.assertAlmostEqual(hull["y"], hull["rest"], places=3, msg=hull["template"])
+            if not hull["held"]:
+                self.assertAlmostEqual(hull["y"], hull["rest"], places=3, msg=hull["template"])
         # The Hatsuzuki's pad is 0.19 m over her draft and the Daihatsus hang
         # on their davits: the level's poses are not the float law's.
-        by = {d["template"]: d["y"] for d in load["drafts"]}
-        self.assertAlmostEqual(by["Hatsuzuki"], 89.363, places=2)
-        self.assertAlmostEqual(by["Shokaku"], 95.318, places=2)
-        self.assertAlmostEqual(by["Daihatsu"], 95.985, places=2)
+        by = {d["template"]: d for d in load["drafts"] if not d["copy"]}
+        self.assertAlmostEqual(by["Hatsuzuki"]["y"], 89.363, places=2)
+        self.assertAlmostEqual(by["Shokaku"]["y"], 95.318, places=2)
+        # Where a Daihatsu floats once it is let go.
+        self.assertAlmostEqual(by["Daihatsu"]["rest"], 95.985, places=2)
 
     def test_a_ships_craft_are_vehicles_of_their_own_after_the_levels_rows(self) -> None:
         load = self.part("load")
@@ -102,7 +117,8 @@ class RoomShipsTests(unittest.TestCase):
         self.assertTrue(load["craftLast"])
         self.assertTrue(load["ids"])
         self.assertEqual(load["ships"], ["daihatsu"] * 4 + ["shokaku"])
-        self.assertEqual(load["heldOnShip"], ["AichiVal", "Zero"])
+        # Her deck aircraft and every landing craft, the spawners' copies too.
+        self.assertEqual(load["heldOnShip"], ["AichiVal"] + ["Daihatsu"] * 12 + ["Zero"])
 
     def test_each_room_has_its_own_deck_points(self) -> None:
         load = self.part("load")
@@ -312,10 +328,15 @@ class RoomShipsTests(unittest.TestCase):
         self.assertIsNotNone(second["after"])
         self.assertGreater(second["after"], 5)
         self.assertLess(second["after"], 26)
-        # Beside her where she is now (she sailed on from her pad), afloat.
+        # Beside her where she is now (she sailed on from her pad), on its
+        # spawner's hold: it rides her until its coxswain opens the throttle
+        # (`spawnObject` sets the hold on every spawn). Until 2026-12-06 it
+        # was floated at its draft there, 0.99 m up, and left behind.
         self.assertAlmostEqual(second["fromShip"], second["offsetAtLoad"], delta=2.0)
         self.assertGreater(second["fromLoad"], 40)
-        self.assertAlmostEqual(second["afloat"], 0.99, delta=0.1)
+        self.assertTrue(second["held"])
+        self.assertLess(second["offHold"], 0.01)
+        self.assertGreater(second["afloat"], 2.0)
         self.assertEqual(len(second["rows"]), 1)
         self.assertEqual(second["state"], ["live", "live", "out"])
 

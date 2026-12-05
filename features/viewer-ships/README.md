@@ -1421,3 +1421,43 @@ Measured:
 - The shoal test's resting Fletcher used to creep upward the same way, 0.17 m
   in 30 s as her trim pivoted her. She now creeps 0.008 m. Every other ship
   test is unchanged. Top speeds were not touched (§7).
+
+## 27. A landing craft respawned or stood goes back on her davits (2026-12-06)
+
+Since 63a5bbe6b (FEEDBACK 83) a ship's landing craft is held on its spawner as
+her deck aircraft are (`spawned-craft.js`: every vanilla ship spawner sets
+`holdObject 1`). It rides her until its helm opens the throttle, and
+`ObjectSpawner::handleFrameUpdate` 0x083138c0 keeps it at the spawner's absolute
+transform until then. The load (`floatPlacedVehicles`, `pinHeldCraft`; the
+room's `floatSeaHulls`) puts every Daihatsu and LCVP there. Two paths that stand
+a craft again still floated it the old way.
+
+- **The page's respawn** (`hull-bodies.js` `respawnVehicleBody`) floated a
+  respawned landing craft at its draft and left its hold let go. She sailed off
+  without it, which is the bug FEEDBACK 83 reported. `spawnObject` 0x083140a0
+  sets the hold on every spawn, so it is now held again on the hold where she
+  is, as a deck aircraft is. A craft no spawner holds still floats at its draft.
+- **The room's stand-up** (`room-ships.mjs` `launched`) floated every landing
+  craft. The round's first stand-up took the Hatsuzuki's two off their hold.
+  She never moves, so the hold, which rewrites a parked craft only when its
+  ship has moved, never put them back. The Shokaku's craft went back up on her
+  first tick. A held craft is now re-armed here as a deck aircraft is.
+
+Measured on Wake:
+
+- `sim_vehicles_harness.mjs craftRespawn`: a Shokaku Daihatsu let go, then
+  respawned with her 120 m on. Before, it lay 1.8 m off its hold at its draft,
+  the hold let go, and it was 50 m behind once she sailed another 50 m. Now it
+  is on the hold (0 m), 2.76 m over the water as at load, and goes with her.
+- `room_ships_harness.mjs`: all twelve Daihatsus (four baked, eight spawner
+  copies) are now on their holds at load, 1.8 to 2.0 m over their draft. The
+  spawner's second craft stands on its hold beside her where she is now.
+  Before, it was floated there at 0.99 m. A craft sailed off still floats at
+  0.99 m.
+
+`test_room_ships` had failed on both counts since 63a5bbe6b, which left its
+load expectations at the old float. They now pin the hold. The vehicle suite's
+`test_a_landing_craft_sails_on_the_water_map` failed before 63a5bbe6b as well.
+Its hand-picked goal 150 m off the bow is a route the bot cannot plan, from the
+water as from the davit. A bot on its own order opens the throttle and is let go
+within a second.

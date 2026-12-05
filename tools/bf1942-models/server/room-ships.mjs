@@ -759,14 +759,27 @@ export function createRoomShips(data, { floatHosts, deckHosts }) {
 
   /**
    * A craft a ship's spawner has just stood (`room-pads.mjs` `standUp`, at
-   * the spawner's pose): a landing craft at its own draft, as the load puts
-   * one (the page's `refloatHull`); an aircraft back on the spawner's hold
-   * (`spawnObject` 0x083140a0 sets the hold on every spawn). Then told to
-   * the collider, whose index has it where the level baked it.
+   * the spawner's pose): back on the spawner's hold when it holds one
+   * (`spawnObject` 0x083140a0 sets the hold on every spawn), a deck aircraft
+   * and a landing craft alike (`spawned-craft.js`: every vanilla ship
+   * spawner's `holdObject 1`), riding her until its helm opens the throttle
+   * (`held-craft.mjs`), as the load and the page's `respawnVehicleBody` hold
+   * it; a landing craft no spawner holds at its own draft (the page's
+   * `refloatHull`). Then told to the collider, whose index has it where the
+   * level baked it.
+   *
+   * Until 2026-12-06 every landing craft was floated here: the round's first
+   * stand-up took the Hatsuzuki's two off their hold, and as she never moves
+   * the hold never put them back, while the Shokaku's went back up on her
+   * first tick.
    */
   function launched(entry) {
     const node = entry.root;
-    if (isSeaHull(node)) {
+    const rec = instance?.held?.records.find(r => r.node === node);
+    if (rec) {
+      rec.released = false;
+      rec.hostAt = null;
+    } else if (isSeaHull(node)) {
       const floats = floatNodesOf(node);
       node.updateWorldMatrix(true, false);
       const y = floats.length && Number.isFinite(collider?.waterLevel) ? equilibriumRootY(floats, collider.waterLevel) : NaN;
@@ -775,11 +788,10 @@ export function createRoomShips(data, { floatHosts, deckHosts }) {
         node.updateMatrix();
         node.updateMatrixWorld(true);
       }
+    }
+    if (isSeaHull(node)) {
       const host = hostOf.get(node);
       if (host) host.sinking = null;
-    } else {
-      const rec = instance?.held?.records.find(r => r.node === node);
-      if (rec) { rec.released = false; rec.hostAt = null; }
     }
     instance?.publishHullNode?.(entry.owner);
   }

@@ -2184,10 +2184,25 @@ export function createHullBodies(page) {
     // (`spawnObject` 0x083140a0 creates it at the spawner's absolute
     // position), not where the level's bake had the two of them.
     if (scene.sea) {
+      // One its ship's spawner holds (`spawned-craft.js`: every vanilla ship
+      // spawner's `holdObject 1`) is held again, as a deck aircraft is below:
+      // `spawnObject` sets the hold on every spawn, so it rides her until its
+      // helm opens the throttle. Floated at its draft instead, a respawned one
+      // was left behind once she steamed off (FEEDBACK 83). One no spawner
+      // holds floats at its draft where the spawner stands it.
+      const held = heldCraft.find(rec => rec.node === node);
       const spawner = craftSpawnerOf(node);
-      if (spawner) setNodeWorld(node, _holdMatrix.multiplyMatrices(hostMatrix(spawner.host), spawner.local));
-      refloatHull(scene.node);
-      if (spawner) {
+      if (held) {
+        setReleased(held, false);
+        setNodeWorld(node, holdMatrix(held));
+        held.hostAt = _hostMatrix.clone();
+        const host = floatHosts.find(h => h.node === node);
+        if (host) { host.sinking = null; host.sinkOffsets = null; }
+      } else {
+        if (spawner) setNodeWorld(node, _holdMatrix.multiplyMatrices(hostMatrix(spawner.host), spawner.local));
+        refloatHull(scene.node);
+      }
+      if (held || spawner) {
         node.updateWorldMatrix(true, false);
         const e = node.matrixWorld.elements;
         publishMovedHull(owner, scene, node, [e[12], e[13], e[14]]);

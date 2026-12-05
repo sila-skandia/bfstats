@@ -4,8 +4,9 @@
 // and the Hatsuzuki's two Daihatsus).
 //
 //   load    every floating hull at its float nodes' own draft before the
-//           index bakes it, the ships' craft as table rows after the level's
-//           own, each room's deck points its own arrays
+//           index bakes it, a landing craft its ship's spawner holds on that
+//           hold, the ships' craft as table rows after the level's own, each
+//           room's deck points its own arrays
 //   helm    a human at the Shokaku's helm: her one `Ship`, sailed by the
 //           input word; the snapshot's row of her; her deck points, her held
 //           Zero and a soldier on her deck going with her; another room's
@@ -128,8 +129,12 @@ const flagOf = (room, name) => room.instance.flags.findIndex(f => new RegExp(nam
     if (!node || !isSeaHull(node)) continue;
     const floats = floatNodesOf(node);
     if (!floats.length) continue;
+    // A craft its ship's spawner holds: where the hold puts it (`held-craft.mjs`).
+    const rec = ra.instance.held.records.find(r => r.node === node);
+    const hold = rec ? new THREE.Matrix4().multiplyMatrices(rec.host.matrixWorld, rec.local).elements[13] : null;
     drafts.push({ template: node.userData?.control ?? node.name, y: r3(worldPos(node)[1]),
-                  rest: r3(equilibriumRootY(floats, water)), copy: node.userData?.heldSlot > 0 });
+                  rest: r3(equilibriumRootY(floats, water)), copy: node.userData?.heldSlot > 0,
+                  held: !!rec && !rec.released, hold: hold == null ? null : r3(hold) });
   }
   const table = ra.instance.table;
   const firstCraft = table.findIndex(v => v.pad == null && isSeaHull(v.root) && /daihatsu/i.test(v.template));
@@ -425,8 +430,13 @@ const flagOf = (room, name) => room.instance.flags.findIndex(f => new RegExp(nam
     if (stoodAt == null && second.live) {
       stoodAt = i / 30;
       const p = worldPos(second.root), sh = worldPos(ship.root);
+      // On its spawner's hold, as the load holds the first: where the hold
+      // puts it (`held-craft.mjs`), riding her until its coxswain opens up.
+      const rec = room.instance.held.records.find(r => r.node === second.root);
+      const hold = rec ? new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(rec.host.matrixWorld, rec.local)) : null;
       stood2 = { fromShip: r3(Math.hypot(p[0] - sh[0], p[2] - sh[2])), afloat: r3(p[1] - room.instance.collider.waterLevel),
-                 fromLoad: r3(dist(p, record.homes[1].position.toArray())) };
+                 fromLoad: r3(dist(p, record.homes[1].position.toArray())),
+                 held: !!rec && !rec.released, offHold: hold ? r3(dist(p, hold.toArray())) : null };
     }
   });
   o.second = { after: stoodAt, ...stood2, offsetAtLoad: r3(offset0), rows: spawnRows(), state: state() };
