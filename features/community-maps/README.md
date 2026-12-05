@@ -100,6 +100,7 @@ it over the base archive (Strasbourg's replaces Conquest's spawners).
 | strasbourg | `Strasbourg Fix 28-12-2021.zip` plus `strasbourg_003.rfa` (Conquest spawner patch) | 2026-10-20 | 2026-10-20 |
 | 76 levels, listed below | `community-mappack-by-michaels/` (78 archives) | 2026-11-09 | 2026-11-09 |
 | strasbourg_day_two | `Strasbourg Day Two/strasbourg_day_two.rfa` (2024-09-03 release, renamed from `strasbourg_day2.rfa`) | 2026-12-05 | 2026-12-05 |
+| strasbourg_day_three | `Strasbourg Day Three/strasbourg_day_three.rfa` (2024-09-03 release) | 2026-12-05 | 2026-12-05 |
 
 The michaels pack holds 78 archives. `Invasion_of_the_Philippines.rfa` is
 byte-identical to retail's (same SHA-1) and was left out, and
@@ -233,6 +234,31 @@ the page raised no errors and no asset was unpublished. The one "gap" is
 `assets.json`, the optional prefetch list that no level on the volume has yet.
 `spot_check_live.mjs` spawned at German Barracks with the SG44 rig, boarded a
 Sherman and drove it 36 m.
+
+## Strasbourg Day Three (2026-12-05)
+
+Day Two's town with the additions from the 2024 changelog, all present in the
+bake:
+
+* two more control points beside the city-bridge flags, `Railroads` (Axis at
+  start) and `Crossroads` (neutral);
+* a Priest, a Sherman and a Willy/Kubelwagen pad at Crossroads;
+* five Allied paratrooper spawns, about 100 m above Crossroads (spawn group 9).
+
+It ran the same way as Day Two, from `~/.cache/community-bake-sdth`, with the
+skins pass over a fresh header-only stage. Its archive ships its own
+`spitfire_a.dds` as Strasbourg's does. Neither Day Two nor Day Three spawns a
+Spitfire (their air pads became an M10 and a Tiger), so that texture paints
+nothing a page mounts, and the skin row holds only the five Pak40 textures.
+Every texture the bake wrote was already on the volume, from Day Two. The publish
+sent the level folder and the registries only, so the registry now lists 79
+levels.
+
+No recording of the level exists yet (the feed's 82 recordings hold none).
+`spot_check_live.mjs` played it live from both sides: Axis at German Barracks
+with the SG44 rig, Allies at Allied Main Base with the BAR. Each side boarded a
+Sherman and drove it 36 m, with no page errors. The only 404 was the optional
+`assets.json`.
 
 ## A batch from a machine without vanilla's tree (2026-11-09)
 
