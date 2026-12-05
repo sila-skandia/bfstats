@@ -361,6 +361,7 @@ folder answers.
 - [username-password-auth](username-password-auth/README.md): First-party username + password sign-in next to Discord
 - [password-reset](password-reset/README.md): forgotten passwords: a one-time link through Cloudflare Email Service, or a Discord notice to the owner when the account has no email
 - [bfv-through-bfstats](bfv-through-bfstats/README.md): bfv.bfstats.io signs in, uploads and gets Shorts through bfstats; a recording's game read from its header picks its checks and its disk
+- [bfv-asset-access](bfv-asset-access/README.md): bfv's site owner pushes assets over Tailscale: the operator's API proxy impersonates them, RBAC allows only exec into bfv-files-0
 - [discord-oauth-backend-setup](discord-oauth-backend-setup/DISCORD_OAUTH_BACKEND_SETUP.md): Discord OAuth Backend Setup Guide
 - [discord-oauth-quick-start](discord-oauth-quick-start/DISCORD_OAUTH_QUICK_START.md): Discord OAuth - Quick Start
 - [logout-csrf-cors-mismatch](logout-csrf-cors-mismatch/README.md): Logout CSRF vs leftover old-domain.example CORS origin

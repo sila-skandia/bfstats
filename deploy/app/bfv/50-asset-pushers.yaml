@@ -1,0 +1,39 @@
+# Who may push assets into bfv.bfstats.io's volume: anyone the Tailscale API
+# server proxy sends with the Kubernetes group `bfv-asset-pushers`. The tailnet
+# policy's grant (features/bfv-asset-access/README.md) is the only thing that
+# puts a person in that group; nothing here names a person.
+#
+# The one door is `kubectl exec` into bfv-files-0, which mounts bfv's own volume
+# (/mnt/bfv-data/site) at /data and nothing else: no network in or out, no
+# service account token, non-root, read-only root filesystem. No list, no logs,
+# no secrets, no other pod, no other namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: bfv-asset-pusher
+  namespace: bfv
+rules:
+  # kubectl exec reads the pod first to find its container.
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: ["bfv-files-0"]
+    verbs: ["get"]
+  # create for SPDY, get for the WebSocket upgrade older API servers authorise as get.
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    resourceNames: ["bfv-files-0"]
+    verbs: ["create", "get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: bfv-asset-pushers
+  namespace: bfv
+subjects:
+  - kind: Group
+    apiGroup: rbac.authorization.k8s.io
+    name: bfv-asset-pushers
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: bfv-asset-pusher

@@ -1,0 +1,79 @@
+# Tailscale Kubernetes operator, for one job: its API server proxy in auth mode,
+# so a tailnet user reaches the API server as their own Tailscale identity and
+# RBAC decides what they may do. Used by features/bfv-asset-access.
+#
+# Not applied by any pipeline. Apply by hand, in this order:
+#   1. this file (namespace, limits, HelmChart; the pod waits for its secret)
+#   2. the OAuth secret, created by the owner and never committed:
+#        kubectl -n tailscale create secret generic operator-oauth \
+#          --from-file=client_id=<file> --from-file=client_secret=<file>
+# k3s's helm-controller installs the chart from the HelmChart below.
+#
+# One pod: the API server proxy runs inside the operator (mode "true"), not as
+# a ProxyGroup. Measured peak goes in the limit once it has run for a day.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tailscale
+  labels:
+    # The operator itself needs nothing beyond baseline. Baseline also refuses
+    # the privileged proxy pods the operator would make if a Service or Ingress
+    # were ever exposed through it, which this cluster does not do.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+# Any pod the operator creates here without its own resources still gets a
+# bound (CLAUDE.md: every container has requests and limits).
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tailscale-defaults
+  namespace: tailscale
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 200m
+        memory: 64Mi
+      defaultRequest:
+        cpu: 5m
+        memory: 16Mi
+      max:
+        memory: 256Mi
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: tailscale-operator
+  namespace: kube-system
+spec:
+  repo: https://pkgs.tailscale.com/helmcharts
+  chart: tailscale-operator
+  version: 1.106.4
+  targetNamespace: tailscale
+  valuesContent: |-
+    # No oauth.clientId / clientSecret: the chart then mounts the Secret
+    # `operator-oauth` (keys client_id, client_secret), made by hand.
+    operatorConfig:
+      # The proxy's tailnet name: https://bfstats-k8s.<tailnet>.ts.net
+      hostname: bfstats-k8s
+      logging: info
+      resources:
+        requests: { cpu: 10m, memory: 48Mi }
+        limits: { cpu: 300m, memory: 160Mi }
+      extraEnv:
+        # Go does not size its heap from the cgroup; this is its back-pressure.
+        - name: GOMEMLIMIT
+          value: 128MiB
+      podSecurityContext:
+        seccompProfile: { type: RuntimeDefault }
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: { drop: [ALL] }
+    apiServerProxyConfig:
+      mode: "true"
+    # Nothing here is exposed through Tailscale but the API server.
+    ingressClass:
+      enabled: false
