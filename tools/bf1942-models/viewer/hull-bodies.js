@@ -916,7 +916,7 @@ export function createHullBodies(page) {
    * its `onTick` publishes the seats and the renderer's snapshot, and before
    * the bots read the tick; `setupVehicleBodies` hooks it): each held craft is
    * put back on its pad on its ship, with the ship's velocity there, until
-   * its pilot's throttle reaches 0.1 or it is destroyed. A parked craft is
+   * its pilot's engine has spooled to 0.1 or it is destroyed. A parked craft is
    * only rewritten when its ship has moved or its body is awake; a driven
    * one every tick, as its drive has just integrated.
    */

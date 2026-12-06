@@ -376,19 +376,32 @@ out.beached = run(900, { throttle: 1, seaBed: 17.0 });
   out.grind = { struck: struck >= 0, track, slid: +(-ship.state.position.z - z0).toFixed(2), speed: +ship.state.velocity.length().toFixed(4), rose: +(peak - 20.225).toFixed(3) };
 }
 
-// A craft her ship's spawner holds does not integrate (its pose and her velocity are the hold's), and runs once it is let go.
+// A craft her ship's spawner holds stays where the hold put her (her pose and her velocity are the hold's) while her Engine spools
+// from the helm's throttle (`ObjectSpawner::handleFrameUpdate` tests those revs against 0.1), and runs once she is let go. A closed
+// throttle spools nothing.
 {
-  const { hull, scene } = buildFletcher();
-  const ship = new Ship(hull, scene, { waterLevel: WATER, cockpit: false });
-  ship.autoFirstPerson = false;
-  ship.held = true;
-  ship.setInput('c_PIThrottle', 1);
-  const at = ship.state.position.clone();
-  for (let i = 0; i < 90; i++) ship.integrate(1 / 30);
-  const held = { moved: +ship.state.position.distanceTo(at).toFixed(6), speed: +ship.state.velocity.length().toFixed(6), holdRevs: ship.holdRevs };
-  ship.held = false;
-  for (let i = 0; i < 90; i++) ship.integrate(1 / 30);
-  out.craftHold = { held, released: { moved: +ship.state.position.distanceTo(at).toFixed(3) } };
+  const hold = throttle => {
+    const { hull, scene } = buildFletcher();
+    const ship = new Ship(hull, scene, { waterLevel: WATER, cockpit: false });
+    ship.autoFirstPerson = false;
+    ship.held = true;
+    ship.setInput('c_PIThrottle', throttle);
+    const at = ship.state.position.clone();
+    ship.integrate(1 / 30);
+    const firstRevs = ship.holdRevs;
+    let spooledAt = -1;
+    for (let i = 1; i < 90; i++) {
+      ship.integrate(1 / 30);
+      if (spooledAt < 0 && ship.holdRevs >= 0.1) spooledAt = i;
+    }
+    const held = { moved: +ship.state.position.distanceTo(at).toFixed(6), speed: +ship.state.velocity.length().toFixed(6),
+                   firstRevs: +firstRevs.toFixed(4), holdRevs: +ship.holdRevs.toFixed(4), spooledAt };
+    ship.held = false;
+    for (let i = 0; i < 90; i++) ship.integrate(1 / 30);
+    return { held, released: { moved: +ship.state.position.distanceTo(at).toFixed(3) } };
+  };
+  out.craftHold = hold(1);
+  out.craftHoldIdle = hold(0);
 }
 
 // A hull dropped a metre above its draft comes back down to it and stays.

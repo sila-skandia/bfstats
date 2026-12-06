@@ -907,10 +907,10 @@ export class Ship extends Aircraft {
     return this.floats.map(float => float.sinkOffset || 0);
   }
 
-  /** What a holding spawner tests against 0.1: the helm's throttle (a ship's
-   *  Engine register only turns while she integrates, which she does not on
-   *  the hold). */
-  get holdRevs() { return Math.abs(this.input('c_PIThrottle')); }
+  /** What a holding spawner tests against 0.1: `fabs` of her Engine's revs
+   *  (`ObjectSpawner::handleFrameUpdate`, Mac 001510a0, reads `+0xa0`), which
+   *  spool on the hold (`#heldLaw`). A hull off the law: the helm's throttle. */
+  get holdRevs() { return Math.abs(this.law ? this.law.revs : this.input('c_PIThrottle')); }
 
   #pinned() {
     const law = this.law;
@@ -922,13 +922,46 @@ export class Ship extends Aircraft {
     law.sleepiness = 100;
   }
 
+  /**
+   * A craft her ship's spawner holds. `ObjectSpawner::handleFrameUpdate`
+   * (Mac 001510a0) puts her hull back on its pad every frame, but her
+   * children still run their handleUpdate: the Engine spools from the helm's
+   * throttle (what the spawner tests, `holdRevs`), with the load her screw
+   * finds at the ship's speed, and the rudders and the ramp turn. Each law
+   * tick runs whole where the hold stood her and the body is put back; the
+   * law is pinned for the moment she is let go.
+   */
+  #heldLaw(dt) {
+    const s = this.state, law = this.law;
+    if (!law) { this.#pinned(); return; }
+    law.clock += Math.max(0, dt);
+    let ticks = Math.floor(law.clock / SHIP_TICK + 1e-6);
+    law.clock = Math.max(0, law.clock - ticks * SHIP_TICK);
+    if (ticks > 8) ticks = 8;
+    for (let i = 0; i < ticks; i++) {
+      const b = this.#save();
+      shipTick(this, law, this.input('c_PIThrottle'), this.input('c_PIYaw'), this.engineRunning !== false);
+      s.position.copy(b.position); s.orientation.copy(b.orientation);
+      s.velocity.copy(b.velocity); s.angularVelocity.copy(b.angularVelocity);
+      this.advanceSurfaces(SHIP_TICK);
+    }
+    this.#pinned();
+    s.grounded = false;
+    this.revs = law.revs;
+    this.load = law.load;
+    s.throttle = law.engine.reg.angle / law.engine.maxRotation;
+    this.advancePropeller(dt, this.engineRunning !== false);
+    s.airspeed = s.velocity.length();
+    this.applyRig();
+  }
+
   /** The engine's own per-tick contact latch, cleared once a tick.
    *  Also latches `beachedThisTick` on the frame the keel first touches. */
   integrate(dt) {
     // On her ship's davit (`hull-bodies.js` `holdSpawnedCraft` sets her pose and
-    // her ship's velocity each tick): no physics, and a fresh law when she is
-    // let go. `holdRevs` below is the helm's word the spawner tests.
-    if (this.held ?? spawnHoldOf(this.node)?.released === false) { this.#pinned(); return; }
+    // her ship's velocity each tick): her children update, her hull does not
+    // move, and a fresh law when she is let go.
+    if (this.held ?? spawnHoldOf(this.node)?.released === false) { this.#heldLaw(dt); return; }
     const wasAground = this.aground;
     this._touchedBed = false;
     if (this.law) this.#integrateLaw(dt);

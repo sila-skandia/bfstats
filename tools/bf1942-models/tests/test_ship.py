@@ -476,13 +476,26 @@ class ShipGrindTests(unittest.TestCase):
 
     def test_a_craft_on_its_spawners_hold_stays_where_it_is_put(self):
         """`hull-bodies.js` `holdSpawnedCraft` pins a held hull's pose and her
-        ship's velocity each tick: the law does not run, the helm's throttle is
-        what the spawner tests, and when she is let go she makes way."""
+        ship's velocity each tick, and when she is let go she makes way."""
         hold = self.out["craftHold"]
         self.assertEqual(hold["held"]["moved"], 0)
         self.assertEqual(hold["held"]["speed"], 0)
-        self.assertEqual(hold["held"]["holdRevs"], 1)
         self.assertGreater(hold["released"]["moved"], 2.0)
+
+    def test_a_held_craft_spools_her_engine_for_the_spawner(self):
+        """`ObjectSpawner::handleFrameUpdate` (Mac 001510a0) lets go once
+        `fabs` of the Engine's revs (`+0xa0`) reaches 0.1, and the held
+        object's Engine keeps running its handleUpdate: the revs climb from
+        the helm's throttle over some ticks, not on the tick it opens. A
+        closed throttle spools nothing, so she stays held."""
+        hold = self.out["craftHold"]["held"]
+        self.assertLess(hold["firstRevs"], 0.1)
+        self.assertGreater(hold["spooledAt"], 1)
+        self.assertGreater(hold["holdRevs"], 0.1)
+        idle = self.out["craftHoldIdle"]["held"]
+        self.assertEqual(idle["holdRevs"], 0)
+        self.assertEqual(idle["spooledAt"], -1)
+        self.assertEqual(idle["moved"], 0)
 
 
 class ShipReefTests(unittest.TestCase):
