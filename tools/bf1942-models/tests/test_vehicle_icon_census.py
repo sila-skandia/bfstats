@@ -321,6 +321,7 @@ class InstalledArchivesTests(unittest.TestCase):
     def test_every_level_picture_is_in_its_trees_pack(self) -> None:
         from extract_models import mod_chain
         missing = []
+        checked = 0
         for mod, mod_name, _, pack_rel in [
                 ("bf1942", "bf1942", None, "_shared/hud"),
                 ("xpack1", "XPack1", None, "mods/xpack1/_shared/hud"),
@@ -328,10 +329,19 @@ class InstalledArchivesTests(unittest.TestCase):
             pack = census.Pack(VIEWER, mod, pack_rel)
             if not pack.sprites:
                 self.skipTest("no extracted sprite pack here")
+            # A tree whose own pack was never extracted here (its folder holds
+            # no `pack.json`, say only a `nametag-offsets.json`) would be read
+            # as vanilla's pack and every level picture of its own reported
+            # missing: there is nothing of that tree to check.
+            if mod != "bf1942" and not (pack.mod_dir / "pack.json").is_file():
+                continue
+            checked += 1
             for art in ehp.collect_level_art(GAME_DIR, mod_chain(GAME_DIR, mod_name)):
                 keys = {art.name, f"{Path(art.rel).parent.name.lower()}_{art.name}"}
                 if not keys & set(pack.sprites):
                     missing.append(f"{mod}:{art.level}:{art.rel}")
+        if not checked:
+            self.skipTest("no extracted sprite pack here")
         self.assertEqual([], missing)
 
     def test_no_level_picture_collides_with_a_different_one(self) -> None:

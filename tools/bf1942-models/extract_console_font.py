@@ -16,8 +16,9 @@ fonts already use, so `viewer/console.js` can draw from the game's own glyphs.
     python3 extract_console_font.py --out /tmp/probe   # anywhere else
     python3 extract_console_font.py --mod FHSW         # a mod's own face
 
-The installed vanilla `Font.rfa` is a 2012 double-size replacement (256x256,
-Height 20); the untouched 2004 file is kept beside it in
+The installed vanilla `Font.rfa` is a double-size replacement: the 2012 copy
+(256x256, Height 20) until 2026-11-09, an edited one since (256x256, Height 26,
+BetweenWidth 2, SpaceWidth 2, 189 rows); the untouched 2004 file is kept beside it in
 `Mods/bf1942/Archives/Font-Original.zip` (128x128, Height 11).  `--original`
 reads that instead.  The user's reference capture was taken on the installed
 copy, so the default is the installed one.

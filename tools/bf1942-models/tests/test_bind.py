@@ -67,7 +67,9 @@ GeometryTemplate.file Gunmag_m1
             ref, "TestMag", WEAPON_SKELETON, WEAPON_SKELETON.index("base"), report)
 
         self.assertIsNotNone(bind)
-        _, translation, bone = bind
+        _, translation, bone, hand = bind
+        # Rooted at `Bip01 R Hand`: a hand weapon's part (`_bind_pose`'s fourth word).
+        self.assertTrue(hand)
         self.assertEqual("mag", bone)
         # The bone's own local offset, Z mirrored into mesh space; the hand and
         # body offsets above it cancel against the main bone.

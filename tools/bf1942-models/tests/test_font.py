@@ -136,7 +136,11 @@ class HudFontTests(unittest.TestCase):
 
 @unittest.skipUnless(FONT_RFA.exists(), "needs the BF1942 install")
 class LiveHudFontTests(unittest.TestCase):
-    """`Font/BF1942.font` out of the live `Font.rfa` - the "2012" copy."""
+    """`Font/BF1942.font` out of the installed `Font.rfa`. Since 2026-11-09 the
+    install holds an edited copy (256 px, BetweenWidth 2, SpaceWidth 2, Height 26,
+    189 rows, beside a `Copy of BF1942.font`), the face the published console data
+    (`hud/console/bf1942.json`) carries; the 2012 copy before it was 0, 5, 20 and
+    190 rows."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -147,18 +151,18 @@ class LiveHudFontTests(unittest.TestCase):
 
     def test_header(self) -> None:
         self.assertEqual((256, 256), (self.font.texture_width, self.font.texture_height))
-        self.assertEqual((0, 5, 20), (self.font.between_width, self.font.space_width, self.font.height))
+        self.assertEqual((2, 2, 26), (self.font.between_width, self.font.space_width, self.font.height))
 
     def test_glyph_count_and_a_known_row(self) -> None:
-        self.assertEqual(190, len(self.font.glyphs))
+        self.assertEqual(189, len(self.font.glyphs))
         bang = self.font.glyphs[ord("!")]
-        self.assertEqual((0.0, 0.0, 3.0), (bang.x0, bang.y, bang.x1))
-        self.assertEqual(4, bang.width)
+        self.assertEqual((0.0, 0.0, 2.0), (bang.x0, bang.y, bang.x1))
+        self.assertEqual(3, bang.width)
 
     def test_space_is_a_dummy_rect_advanced_by_space_width(self) -> None:
         self.assertEqual((0.0, 0.0, 0.0), tuple(
             getattr(self.font.glyphs[0x20], f) for f in ("x0", "y", "x1")))
-        self.assertEqual(5, self.font.advance(0x20))
+        self.assertEqual(2, self.font.advance(0x20))
 
 
 @unittest.skipUnless(FONT_ORIGINAL_ZIP.exists(), "needs Font-Original.zip")
