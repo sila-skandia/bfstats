@@ -83,8 +83,9 @@ container there that comes without resources.
 1. **DNS**: MagicDNS on, and **HTTPS Certificates** on. The proxy serves a
    `*.ts.net` certificate.
 2. **Access controls**: the whole policy file below replaces the default one.
-   Put their Tailscale login in place of `their-login@example.com` and yours in
-   place of `you@example.com`. It keeps the default `ssh` block as it was.
+   The addresses are placeholders: put the invited person's Tailscale login in
+   place of `pusher-y3omh@example.com` and the admin's in place of
+   `admin-f6g6m@example.com`. It keeps the default `ssh` block as it was.
 
    ```jsonc
    {
@@ -94,7 +95,7 @@ container there that comes without resources.
    	},
 
    	"groups": {
-   		"group:bfv-pushers": ["their-login@example.com"],
+   		"group:bfv-pushers": ["pusher-y3omh@example.com"],
    	},
 
    	"grants": [
@@ -139,13 +140,13 @@ container there that comes without resources.
    	// The console refuses to save a policy that fails these.
    	"tests": [
    		{
-   			"src":    "their-login@example.com",
+   			"src":    "pusher-y3omh@example.com",
    			"accept": ["tag:k8s-operator:443"],
-   			"deny":   ["tag:k8s-operator:22", "you@example.com:22", "you@example.com:443"],
+   			"deny":   ["tag:k8s-operator:22", "admin-f6g6m@example.com:22", "admin-f6g6m@example.com:443"],
    		},
    		{
-   			"src":    "you@example.com",
-   			"accept": ["you@example.com:22", "tag:k8s-operator:443"],
+   			"src":    "admin-f6g6m@example.com",
+   			"accept": ["admin-f6g6m@example.com:22", "tag:k8s-operator:443"],
    		},
    	],
    }
@@ -203,7 +204,7 @@ The Role is harmless on its own: nobody is in its group until the policy says
 so. Then check, impersonating exactly what the proxy will send:
 
 ```bash
-k() { kubectl --context hetzner --as=probe@example.com --as-group=bfv-asset-pushers "$@"; }
+k() { kubectl --context hetzner --as=pusher-y3omh@example.com --as-group=bfv-asset-pushers "$@"; }
 k -n bfv auth can-i --list                       # only get pods/bfv-files-0, pods/exec
 k -n bfv exec bfv-files-0 -- ls /data            # works
 k -n bfv get secrets                             # Forbidden
@@ -223,7 +224,8 @@ one in `group:bfv-pushers`. If device approval is on, approve their machine.
 
 Members cannot open the admin console, and with the policy above their client
 lists only `bfstats-k8s`. What they do see is the tailnet's name when they join,
-which for a personal tailnet is the login it was made with: here the alias.
+which for a personal tailnet is the login it was made with. Use a tailnet whose
+login you are happy for them to see (see "Moving the operator").
 
 ### 6. What they do
 
@@ -236,6 +238,16 @@ which for a personal tailnet is the login it was made with: here the alias.
    kubectl config set-context --current --namespace=bfv
    ```
    `kubectl exec bfv-files-0 -- ls /data` should list the site's folders.
+
+   This is needed even with kubectl already set up: it adds an entry for the
+   proxy, `https://bfstats-k8s.<tailnet>.ts.net`, to the existing kubeconfig,
+   with no credentials (the proxy knows them by their Tailscale login), and
+   makes it the current context. `kubectl config get-contexts` lists it beside
+   their other clusters and `kubectl config use-context` switches back. The
+   script takes the context by name without switching:
+   `BFV_CONTEXT=<that context> ./bfv-push.sh ./models/ models`. On a Mac where
+   `tailscale` is not on the PATH, the app's own binary takes the same arguments:
+   `/Applications/Tailscale.app/Contents/MacOS/Tailscale configure kubeconfig bfstats-k8s`.
 3. Push with [`bfv-push.sh`](bfv-push.sh) (rsync over `kubectl exec`):
    ```bash
    ./bfv-push.sh ./models/ models
@@ -283,7 +295,7 @@ Cloudflare may hold an old copy of a changed file until its cache expires.
   `kubectl apply --dry-run=server` (the LimitRange checked in another namespace,
   since `tailscale` does not exist yet). Nothing persisted.
 - Applied 2026-12-06. Impersonating the proxy's headers
-  (`--as=probe@example.com --as-group=bfv-asset-pushers`): `can-i --list` in
+  (`--as=pusher-y3omh@example.com --as-group=bfv-asset-pushers`): `can-i --list` in
   `bfv` gives only `get pods/bfv-files-0` and `create, get pods/exec` on it;
   exec into `bfv-files-0` works and `bfv-push.sh -n` runs through it; listing
   pods or secrets, getting the site pod, exec into it, deleting `bfv-files-0`,
@@ -338,17 +350,16 @@ console can be revoked there.
 
 ## Operator, measured
 
-- Running 2026-12-06 in the owner's alias tailnet: `bfstats-k8s.tail68ce44.ts.net`,
+- Running 2026-12-06 as `bfstats-k8s.<tailnet>.ts.net`,
   `API server proxy in auth mode is listening on :443`, registered tagged (its
   login is its own node name), 19-23Mi and 2-3m CPU after start, no restarts,
   no errors.
 - It runs as root inside its container (tsnet keeps its files under
   `/root/.config`), with no capabilities, no privilege escalation and the
   RuntimeDefault seccomp profile; hence the namespace's `restricted` warning.
-- **Which tailnet.** It first joined the owner's personal tailnet, whose name
-  is the personal Gmail login every member sees on joining. The owner moved it
-  the same day to a tailnet made with the alias login (same policy, tests naming
-  the alias). Nobody had been invited to the first one.
+- **Which tailnet.** It first joined a tailnet whose name was a login the
+  owner did not want members to see, and was moved the same day to one made for
+  this (same policy). Nobody had been invited to the first.
 
 ## Moving the operator to another tailnet
 
@@ -382,10 +393,10 @@ bfstats-k8s` works the same for anyone in the new tailnet.
 - [x] Steps 1.1, 1.3 and 3: HTTPS certificates, the OAuth client and the
       `operator-oauth` Secret (owner); operator restarted, Running, on the tailnet.
 - [x] The old annotations: removed, live and in the repo (2026-12-06).
-- [x] Moved to the alias tailnet (2026-12-06): new OAuth client and Secret,
-      old identity dropped, operator on `tail68ce44.ts.net`.
-- [ ] The old personal tailnet: remove `bfstats-k8s`, delete the OAuth client,
+- [x] Moved to a tailnet made for this (2026-12-06): new OAuth client and
+      Secret, old identity dropped, operator signed in to the new tailnet.
+- [ ] The first tailnet: remove `bfstats-k8s`, delete the OAuth client,
       revoke leftover `tag:k8s` keys (owner).
-- [ ] Step 5: the invite, from the alias tailnet (owner).
+- [x] Step 5: invited (2026-12-06).
 - [ ] First real push through the tailnet by them, then the operator's measured
       memory peak written into its limit.
