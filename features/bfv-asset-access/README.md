@@ -81,7 +81,13 @@ container there that comes without resources.
 ### 1. Tailscale admin console (owner)
 
 1. **DNS**: MagicDNS on, and **HTTPS Certificates** on. The proxy serves a
-   `*.ts.net` certificate.
+   `*.ts.net` certificate. A new tailnet starts with HTTPS off. While it is
+   off, the client reaches the machine but the TLS handshake fails, and the
+   operator logs `TLS handshake error ... your Tailscale account does not
+   support getting TLS certs` for every attempt. Turning it on fixes this
+   with no restart: the setting reaches the operator in its next netmap,
+   and the first handshake after that takes a few seconds while the
+   certificate is issued.
 2. **Access controls**: the whole policy file below replaces the default one.
    The addresses are placeholders: put the invited person's Tailscale login in
    place of `pusher-y3omh@example.com` and the admin's in place of
@@ -370,7 +376,8 @@ The operator keeps its tailnet identity in the Secret `operator` (namespace
 nothing, because it signs back in with the saved identity. To move it:
 
 1. In the new tailnet: the policy's `tagOwners` and grants (step 1.2), MagicDNS
-   and HTTPS certificates, and an OAuth client as in step 1.3.
+   and HTTPS certificates (off by default in a new tailnet; see step 1.1), and
+   an OAuth client as in step 1.3.
 2. Overwrite the credentials (prompts without echo):
    ```bash
    printf 'client id: '; read -rs TS_ID; echo; printf 'client secret: '; read -rs TS_SECRET; echo; kubectl --context hetzner -n tailscale create secret generic operator-oauth --from-file=client_id=<(printf %s "$TS_ID") --from-file=client_secret=<(printf %s "$TS_SECRET") --dry-run=client -o yaml | kubectl --context hetzner apply -f -; unset TS_ID TS_SECRET
@@ -397,6 +404,9 @@ bfstats-k8s` works the same for anyone in the new tailnet.
 - [x] The old annotations: removed, live and in the repo (2026-12-06).
 - [x] Moved to a tailnet made for this (2026-12-06): new OAuth client and
       Secret, old identity dropped, operator signed in to the new tailnet.
+- [ ] HTTPS certificates in the new tailnet (owner). The invited person's
+      first try reached the proxy, but every handshake failed because the
+      setting is off there (2026-12-06).
 - [ ] The first tailnet: remove `bfstats-k8s`, delete the OAuth client,
       revoke leftover `tag:k8s` keys (owner).
 - [x] Step 5: invited (2026-12-06).
