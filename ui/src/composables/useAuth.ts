@@ -17,10 +17,13 @@ export function useAuth() {
 
   const handleAuthSuccess = (event: CustomEvent) => {
     authState.value = event.detail;
-    // Setup auto-refresh when authentication succeeds
     authService.setupAutoRefresh();
-    // Redirect to V4 dashboard after successful sign-in.
-    router.push('/v4/dashboard');
+    // DiscordCallback owns the post-OAuth destination (return path, play.bfstats.io).
+    // Pushing the dashboard from here leaves /auth/discord/callback?code= in
+    // history; Back re-POSTs the spent Discord code and pages Seq.
+    const path = router.currentRoute.value.path;
+    if (path === '/auth/discord/callback' || path === '/auth/discord/start') return;
+    router.replace('/v4/dashboard');
   };
 
   const handleAuthError = (_event: CustomEvent) => {
