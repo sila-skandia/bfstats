@@ -189,10 +189,17 @@ export const SWIM_ACCEL_GAIN = 5.0;
  *     exactly 2.0 m/s off the standing row — and a swimming soldier moving at
  *     about a walk is the observable everyone who has played the game has.
  *
- * So the ceiling is the shipped walk factor, and the arithmetic above is written
+ * So the ceiling was the shipped walk factor, and the arithmetic above is written
  * out so that whoever reads `checkVsTerrain` can replace it with the real thing.
+ *
+ * MEASURED, 2026-12-06 (live game, classic 1.6 server, Market Garden): a
+ * retail swimmer on full forward holds 2.27 m/s over 27 s, to within 0.02 m/s
+ * in every two-second window (the server's own positions for a swimming player,
+ * 10 Hz). 2.27 / 6 = 0.378, so the ceiling is that, not the 2.0 m/s the walk
+ * factor gave. At 2.0 a predicted swimmer fell 0.27 m/s behind the server,
+ * and every acknowledgement pulled him forward again: a steady judder.
  */
-export const SWIM_SPEED_CEILING_FACTOR = 1 / 3;
+export const SWIM_SPEED_CEILING_FACTOR = 0.378;
 
 /**
  * `MaterialManager` index 1 is water.
