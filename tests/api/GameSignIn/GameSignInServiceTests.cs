@@ -261,6 +261,24 @@ public sealed class GameSignInServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Authenticate_NotesLastUsedAtMostEveryFiveMinutes()
+    {
+        var (token, _) = await SignInAsync();
+        var created = (await db.GameTokens.AsNoTracking().SingleAsync()).LastUsedAt;
+
+        await service.AuthenticateAsync(token.AccessToken);
+        Assert.Equal(created, (await db.GameTokens.AsNoTracking().SingleAsync()).LastUsedAt);
+
+        clock.Advance(299);
+        await service.AuthenticateAsync(token.AccessToken);
+        Assert.Equal(created, (await db.GameTokens.AsNoTracking().SingleAsync()).LastUsedAt);
+
+        clock.Advance(1);
+        await service.AuthenticateAsync(token.AccessToken);
+        Assert.True((await db.GameTokens.AsNoTracking().SingleAsync()).LastUsedAt > created);
+    }
+
+    [Fact]
     public async Task ThePublicName_IsNeverTheAddress()
     {
         var noName = await CreateUserAsync("secret@example.com", username: null);
