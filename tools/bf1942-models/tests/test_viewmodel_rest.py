@@ -147,7 +147,7 @@ def rigs():
             yield name, Rig(path)
 
 
-@unittest.skipUnless(FH.is_dir(), "FH viewmodels are not extracted here")
+@unittest.skipUnless(any(rigs()), "FH's rifle viewmodels are not on disk here")
 class RifleRestTests(unittest.TestCase):
     def test_a_shot_ends_where_the_idle_begins(self) -> None:
         seen = 0

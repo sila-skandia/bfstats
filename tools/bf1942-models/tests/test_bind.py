@@ -67,13 +67,54 @@ GeometryTemplate.file Gunmag_m1
             ref, "TestMag", WEAPON_SKELETON, WEAPON_SKELETON.index("base"), report)
 
         self.assertIsNotNone(bind)
-        _, translation, bone, hand = bind
-        # Rooted at `Bip01 R Hand`: a hand weapon's part (`_bind_pose`'s fourth word).
-        self.assertTrue(hand)
+        _, translation, bone, placed = bind
+        # Set by retail's rule (`_bind_pose`'s fourth word).
+        self.assertTrue(placed)
         self.assertEqual("mag", bone)
         # The bone's own local offset, Z mirrored into mesh space; the hand and
         # body offsets above it cancel against the main bone.
         for got, want in zip(translation, (0.0, -0.07, -0.055)):
+            self.assertAlmostEqual(want, got, places=6)
+
+    def test_a_part_sits_at_its_bones_local_matrix_whatever_the_main(self) -> None:
+        """`AnimatedBundle::updateAnimations` sets a bound child to
+        `rotateToRef2Axis . L . rotateToRef2Axis`, L its bone's local matrix
+        (`+8`, the one `Skeleton::transform` leaves), so a part bound to the
+        main bone itself sits at that bone's offset from its parent (GCMOD's
+        grenades bind their whole body to `Base`), not at the origin."""
+        report = Report("Test", "complex", 0)
+        ref = self.library.object("TestComplex").children[0]
+        ref.skeleton_part = "base"
+
+        bind = assembler(self.library)._bind_pose(
+            ref, "TestMag", WEAPON_SKELETON, WEAPON_SKELETON.index("base"), report)
+
+        _, translation, bone, placed = bind
+        self.assertTrue(placed)
+        self.assertEqual("base", bone)
+        # (0.07, 0.03, 0.0) parsed: x through the half turn's X mirror.
+        for got, want in zip(translation, (-0.07, 0.03, 0.0)):
+            self.assertAlmostEqual(want, got, places=6)
+
+    def test_no_root_name_is_tested(self) -> None:
+        """Retail's loop tests no bone name: DesertCombat's M203 roots its
+        skeleton at `Bip01 R Ha`, FH's Springfield sniper at `dummyROT`, and
+        their parts are placed as every hand weapon's are."""
+        skeleton = ske.parse(pack_ske([
+            ("dummyROT", -1, (-0.05, 0.14, -0.39)),
+            ("Bip01 R Hand", 0, (0.305, 0.0, 0.0)),
+            ("base", 1, (0.07, 0.03, 0.0)),
+            ("mag", 2, (0.02, -0.07, 0.055)),
+        ]), "dummy.ske")
+        report = Report("Test", "complex", 0)
+        ref = self.library.object("TestComplex").children[0]
+
+        bind = assembler(self.library)._bind_pose(ref, "TestMag", skeleton, 1, report)
+
+        _, translation, bone, placed = bind
+        self.assertTrue(placed)
+        self.assertEqual("mag", bone)
+        for got, want in zip(translation, (-0.02, -0.07, -0.055)):
             self.assertAlmostEqual(want, got, places=6)
 
     def test_an_unknown_bone_is_recorded_rather_than_guessed(self) -> None:

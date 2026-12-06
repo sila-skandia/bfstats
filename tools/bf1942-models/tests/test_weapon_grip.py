@@ -6,7 +6,7 @@ A pose's grip hangs the weapon from a clip-posed hand as `W . CLIP_WORLD_YAW`
 geometry meets its skeleton. A part bound to a weapon bone has to land where
 welding the weapon at that bone would put it, which is the part's parsed
 transform conjugated by the X mirror; the model extractor places every hand
-weapon's parts so (`assemble.is_hand_weapon_skeleton`). Secret Weapons' knives
+weapon's parts so (`assemble._bind_pose`). Secret Weapons' knives
 hang their whole blade off `Mag`, 6 cm to the side of the `Base` they are
 welded by: without it the blade lay 10.5 cm from the right palm, up the
 sleeve.

@@ -22,8 +22,12 @@ is right-multiplied by `B^-1 . rule(B)`. `B` is read from the weapon's own
 `.ske` through the mod's templates, the main bone found as the exporter finds
 it (`Assembler._skeleton_scope`).
 
-A node the exporter placed by the rule, or this script already moved, carries
-`extras.handWeaponPart` and is left alone, so a second run changes nothing.
+A node the exporter placed by retail's rule, or this script already moved,
+carries `extras.handWeaponPart: "local"` and is left alone, so a second run
+changes nothing. One marked `true` holds the 2026-11-28 rule (against the main
+bone, and only under a `Bip01 R Hand` root) and is moved on to retail's: the
+bound part at its bone's own local matrix, conjugated by `rotateToRef2Axis`
+(`AnimatedBundle::updateAnimations`), which differs for some mods' weapons.
 First-person rigs (`viewmodels/`) are skipped: `extract_viewmodel.py` sets
 their parts itself. Files are rewritten in place, through their own inode,
 and their `.glb.gz` (and `.glb.br`, where there is one) is refreshed. A level that is remote-only
@@ -41,7 +45,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from bf42 import glbbr, glbopt, pose, ske  # noqa: E402
-from bf42.assemble import is_hand_weapon_skeleton  # noqa: E402
 from patch_flag_cloth import MODS, glbs_under, json_chunk_mentions, tree_roots  # noqa: E402
 from patch_flag_cloth import rewrite_in_place as _rewrite_gz  # noqa: E402
 from extract_models import DEFAULT_GAME_DIR  # noqa: E402
@@ -105,9 +108,14 @@ class ModSkeletons:
 
 
 def correction(doc: dict, index: int, parents: dict[int, int], mod: ModSkeletons) -> pose.RT | None:
-    """`B^-1 . rule(B)` in glTF for node `index`, or None when it is not a
-    hand weapon's part this script can place."""
+    """`B^-1 . rule(L)` in glTF for node `index`, or None when it is not a
+    bound part this script can place. `B` is what the exporter wrote: the
+    parsed rest against the main bone for an unmarked node, that conjugated by
+    the X mirror for one marked `handWeaponPart: true` (the 2026-11-28 rule);
+    `rule(L)` is retail's, the bone's own local matrix so conjugated
+    (`assemble._bind_pose`)."""
     nodes = doc["nodes"]
+    marker = (nodes[index].get("extras") or {}).get("handWeaponPart")
     bone_name = (nodes[index].get("extras") or {}).get("boundBone")
     # The nearest `createSkeleton` at or above the part.
     skel_index = index
@@ -116,7 +124,7 @@ def correction(doc: dict, index: int, parents: dict[int, int], mod: ModSkeletons
     if skel_index is None:
         return None
     skeleton = mod.skeleton(nodes[skel_index]["extras"]["skeleton"])
-    if skeleton is None or not is_hand_weapon_skeleton(skeleton):
+    if skeleton is None:
         return None
     # The main bone's name: the nearest `useSkeletonPartAsMain` at or above it.
     main_name = None
@@ -132,18 +140,21 @@ def correction(doc: dict, index: int, parents: dict[int, int], mod: ModSkeletons
     if main_index is None or bone_index is None:
         return None
     bind = skeleton.relative(bone_index, main_index)
-    placed = pose.hand_weapon_part(bind)
+    if marker:
+        bind = pose.hand_weapon_part(bind)
+    bone = skeleton.bones[bone_index]
+    placed = pose.hand_weapon_part((bone.rotation, bone.translation))
     return _conv(pose.rt_mul(pose.rt_inverse(bind), placed))
 
 
 def patch_doc(doc: dict, mod: ModSkeletons) -> tuple[int, int]:
-    """Move every unmarked hand-weapon part in `doc`; (moved, left)."""
+    """Move every bound part in `doc` not yet at retail's rule; (moved, left)."""
     nodes = doc.get("nodes", [])
     parents = {child: i for i, node in enumerate(nodes) for child in node.get("children", [])}
     moved = left = 0
     for i, node in enumerate(nodes):
         extras = node.get("extras") or {}
-        if not extras.get("boundBone") or extras.get("handWeaponPart"):
+        if not extras.get("boundBone") or extras.get("handWeaponPart") == "local":
             continue
         fix = correction(doc, i, parents, mod)
         if fix is None:
@@ -162,7 +173,7 @@ def patch_doc(doc: dict, mod: ModSkeletons) -> tuple[int, int]:
                       for r in range(3))
         node["translation"] = [round(v, 7) for v in new_t]
         node["rotation"] = [round(v, 7) for v in _matrix_to_quat(new_r)]
-        extras["handWeaponPart"] = True
+        extras["handWeaponPart"] = "local"
         node["extras"] = extras
         moved += 1
     return moved, left

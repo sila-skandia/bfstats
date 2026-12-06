@@ -192,6 +192,9 @@ class SharedCatalogueMutationTests(unittest.TestCase):
 
     def model(self, name: str) -> tuple[Path, dict]:
         entry = self.entries[name]
+        if not (CATALOGUE / entry["glb"]).is_file():
+            # Listed but not on disk: evicted to the remote tree (`evict_levels.py`).
+            self.skipTest(f"{entry['glb']} is not on disk here")
         report_path = CATALOGUE / (entry["glb"][:-4] + ".report.json")
         report = json.loads(report_path.read_text()) if report_path.is_file() else {}
         return CATALOGUE / entry["glb"], report

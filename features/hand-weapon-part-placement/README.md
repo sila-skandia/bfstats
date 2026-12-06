@@ -127,3 +127,39 @@ level with only sub-5 mm parts keeps them until its next bake.
 The re-extracted models carry committed exporter work that had not been
 published: `fireArms.ammoType`, `barrelsDeclared` and `addRootSpeed`, which
 the page's HUD already reads.
+
+## Retail tie-break (2026-12-06)
+
+The rule above was found by measuring grips. The server binary now settles it.
+`AnimatedBundle::updateAnimations` (lnxded; Mac 000c6938) sets each child bound
+with `bindToSkeletonPart` to `rotateToRef2Axis . L . rotateToRef2Axis`. L is the
+bone's **local** matrix: `+8` of its bone record, which `Skeleton::transform`
+(0x08349160) leaves alone while it writes the skeleton-space matrix to `+0x48`.
+`rotateToRef2Axis` is diag(-1, 1, -1): a half turn about Y, set up by the static
+initializer at 0x0826F730. Neither the bone nor the root is tested by name.
+`useSkeletonPartAsMain` (0x0826DEC0) only sets a flag and reads no argument. A
+flagged bundle (a `HandFireArms` root, since `FireArmsTemplate` derives from
+`AnimatedBundleTemplate`) stands itself at
+`rotateToRef2Axis . (bone 1) . (bone 0)`, using bone 1 whatever the script
+names.
+
+In the parsed convention that is `pose.hand_weapon_part` of the bone's own
+transform. `assemble._bind_pose` now places every rigid bound part that way.
+`is_hand_weapon_skeleton` and its `Bip01 R Hand` test are gone, and so is the
+"relative to the main bone" step.
+
+- **Base game and both expansions:** all 223 bound parts are unchanged, because
+  each sits directly under the main bone.
+- **Mods:** about 40 parts move.
+  - GCMOD's grenades, A295, Flechette, Kylan and Razor bind their whole body to
+    the main bone itself: 11 to 15 cm.
+  - FH's Springfield sniper roots at `dummyROT` and binds below `BaseNo4`: 16
+    and 21 cm.
+  - FH's and FHSWEurope's Stens, G43s and VK1-5 have a main bone that isn't
+    orthonormal, so inverting it was inexact: 0.2 to 4 cm.
+  - DC's M203 roots at `Bip01 R Ha`, so the old name test missed it: 0.4 cm.
+
+The exporter marks such a node `handWeaponPart: "local"`. `patch_weapon_parts.py`
+moves a node marked `true` (the 2026-11-28 rule) or unmarked on to this rule.
+It hasn't been run: the mods' published models take it at their next import or
+patch.

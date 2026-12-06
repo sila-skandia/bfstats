@@ -1058,13 +1058,6 @@ class Report:
         }
 
 
-def is_hand_weapon_skeleton(skeleton: ske.Skeleton | None) -> bool:
-    """Whether `skeleton` is a hand weapon's: rooted at `Bip01 R Hand`, the
-    bone the engine grafts onto the soldier's hand (`pose.py`)."""
-    return bool(skeleton and skeleton.bones
-                and ske.canonical(skeleton.bones[0].name) == "bip01 r hand")
-
-
 def is_foreign_skeleton_part(child: con_mod.ObjectTemplate,
                              parent: con_mod.ObjectTemplate) -> bool:
     """Is this child bound to a skeleton its parent cannot pose?
@@ -3435,7 +3428,8 @@ class Assembler:
                    report: Report,
                    ) -> tuple[ske.Matrix3, ske.Vector3, str, bool] | None:
         """Where `bindToSkeletonPart` puts this child, or None to leave it alone:
-        `(rotation, translation, bone, hand_weapon)`.
+        `(rotation, translation, bone, placed)`, `placed` True for a part set by
+        retail's rule (every rigid one).
 
         A rigid `StandardMesh` sub-part carries no placement of its own, so the
         bone's rest pose *is* its placement — a bazooka rocket is modelled along
@@ -3461,17 +3455,28 @@ class Assembler:
             report.bound_parts.append(
                 f"{child_name} -> {ref.skeleton_part} (no such bone)")
             return None
-        rotation, translation = skeleton.relative(index, main_index)
-        hand = is_hand_weapon_skeleton(skeleton)
-        if hand:
-            # A hand weapon's part, where the engine draws it against the
-            # weapon's own geometry (`pose.hand_weapon_part`): not the parsed
-            # rest, which mirrors a part off the weapon's centre plane.
-            rotation, translation = pose_mod.hand_weapon_part((rotation, translation))
-        main = skeleton.bones[main_index].name if main_index is not None else "root"
+        # `AnimatedBundle::updateAnimations` (lnxded, its loop over the bound
+        # children) sets each one to `rotateToRef2Axis . L . rotateToRef2Axis`:
+        # L is the bone's LOCAL matrix, `+8` of its bone record
+        # (`Skeleton::transform` 0x08349160 writes the skeleton-space one to
+        # `+0x48` and leaves `+8`), and `rotateToRef2Axis` is diag(-1, 1, -1),
+        # a half turn about Y (its static initializer 0x0826F730). No bone or
+        # root name is tested and the main bone does not enter: the weapon's
+        # root, flagged by `useSkeletonPartAsMain` (whose name is not read),
+        # stands at bone 1, and its parts hang from it at their own locals. In
+        # the parsed (Z-mirror) convention that is the bone's own transform
+        # conjugated by the X mirror (`pose.hand_weapon_part`). For every part
+        # of the base game and both expansions it equals the part relative to
+        # its weapon's main bone; a mod's part bound to the main bone itself
+        # (GCMOD's grenades) or below a bone the main is not (FH's Springfield
+        # sniper), or whose main bone is not orthonormal (FH's Stens), sits
+        # where retail draws it only so.
+        bone = skeleton.bones[index]
+        rotation, translation = pose_mod.hand_weapon_part((bone.rotation, bone.translation))
+        parent = skeleton.bones[bone.parent].name if 0 <= bone.parent < len(skeleton.bones) else "root"
         report.bound_parts.append(
-            f"{child_name} -> {skeleton.bones[index].name} (relative to {main})")
-        return rotation, translation, skeleton.bones[index].name, hand
+            f"{child_name} -> {bone.name} (local to {parent})")
+        return rotation, translation, bone.name, True
 
     def _alternative_is_first_person(self, template: con_mod.ObjectTemplate,
                                      ref: con_mod.ChildRef) -> bool:
@@ -4533,9 +4538,10 @@ class Assembler:
             node_rotation = gltf.quat_mul(node_rotation, gltf.quat_from_matrix(r_bind))
             extras["boundBone"] = bone
             if rule and rule[0]:
-                # Placed by `pose.hand_weapon_part`: `patch_weapon_parts.py`
-                # leaves such a node alone.
-                extras["handWeaponPart"] = True
+                # "local": at its bone's local matrix, retail's rule (`_bind_pose`),
+                # which `patch_weapon_parts.py` leaves alone; True was the
+                # 2026-11-28 rule, against the main bone.
+                extras["handWeaponPart"] = "local"
         if aligned := self._part_alignment(template, body_skin):
             r_rel, t_rel, bone = aligned
             px, py, pz = position
