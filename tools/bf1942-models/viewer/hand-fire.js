@@ -1106,16 +1106,13 @@ export function createHandFire(page) {
     // The world camera is the other: zoom switches it to the weapon's
     // `zoomFov`, a whole field of view in the unit `renderer.fieldOfView 1`
     // uses (radians; the Thompson's 0.5 = 28.6°, a sniper's 0.1 = 5.7°), and
-    // back to FOOT_FOV. INFERRED [zoomFov unit]: read off the vehicleFov path
-    // (`Camera::setVehicleFOV` replaces the render view's FOV wholesale), not
-    // off the camera-mode switch itself, which is a raw-byte read
-    // (0x004fc8b6). Whether that side eases or snaps is unread, so it borrows
-    // the arms' 0.7/0.3 ease. OPEN [stand-in].
+    // back to FOOT_FOV, at once: `FireArms::setZoom` (client 0x005391b0)
+    // writes `zoomFov` straight into `RenderView::setFieldOfView` and the
+    // unzoom writes the saved FOV back, with no ease (VIEW-12). Only the
+    // arms' factor above eases.
     const worldTarget = zoomed && hw.data?.zoom?.fov
       ? hw.data.zoom.fov / DEG_TO_RAD : FOOT_FOV;
-    hw.worldFov = Math.abs(worldTarget - hw.worldFov) <= FOV_SNAP
-      ? worldTarget
-      : 0.7 * hw.worldFov + 0.3 * worldTarget;
+    hw.worldFov = worldTarget;
     page.camera.fov = hw.worldFov;
     page.camera.updateProjectionMatrix();
     // And displaces the rig from its hip pose to its zoom pose, eased 25% of

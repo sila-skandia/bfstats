@@ -137,11 +137,6 @@ const TEMP_CAMERA_SLACK = 1.0;
 /** Seconds either side the soldier's velocity is differenced over. */
 const FOOT_VELOCITY_HALF = 0.1;
 
-/** A zoom's lens eases 0.3 of the way a frame and snaps within this, degrees
- *  (hand-fire.js `FOV_SNAP`, the arms' `BFSoldier::handleVisualUpdate` law the
- *  world lens borrows). */
-const ZOOM_EASE = 0.3;
-const ZOOM_SNAP = 0.001;
 
 /** Radians of view per recorded degree of aim pitch and torso twist
  *  (replay-recording.js `AIM_PITCH_SCALE`, `AIM_TWIST_SCALE`). */
@@ -460,8 +455,7 @@ export class ReplayCamera {
     // the look-around offset.
     this.pov = { yaw: 0, pitch: 0, ready: false, lookYaw: 0, lookPitch: 0, life: null };
     this.shotAxes = new WeakMap();  // soldier life -> his rounds' axes off his recorded aim
-    this.footFov = FOOT_LENS.fov;   // the first person's lens, degrees: his zoom's, eased
-    this.zoomLife = null;
+    this.footFov = FOOT_LENS.fov;   // the first person's lens, degrees: his zoom's
     this.looking = false;        // a drag is turning the first-person view
     this.keys = new Set();       // held movement keys (KeyW ..., ShiftLeft)
     this.stick = null;           // the free camera's thumbstick: { x, y } in the unit disc, y ahead
@@ -1762,10 +1756,9 @@ export class ReplayCamera {
       // His zoom (replay-recording.js `ZOOM_BIT`): the weapon's own lens.
       const zoom = player.hud?.zoomOf?.(life, t);
       const target = zoom?.zoomed && zoom.fov ? zoom.fov : FOOT_LENS.fov;
-      const fresh = this.lens !== 'foot' || this.zoomLife !== life;
-      this.zoomLife = life;
-      this.footFov = fresh || Math.abs(target - this.footFov) <= ZOOM_SNAP
-        ? target : this.footFov + (target - this.footFov) * ZOOM_EASE;
+      // At once: `FireArms::setZoom` writes `zoomFov` straight into the render view's field of view
+      // (ledger VIEW-12, client 0x005391b0); only the arms' own FOV factor eases (VIEW-2).
+      this.footFov = target;
     } else if (life.camera) {
       // His own spectator camera (the recording player on the spawn screen):
       // what he was looking at.
