@@ -261,6 +261,35 @@ public sealed class GameSignInServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Authenticate_NotesLastUse_WhenPastResolution()
+    {
+        var (token, _) = await SignInAsync();
+        var previous = (await db.GameTokens.AsNoTracking().SingleAsync()).LastUsedAt;
+        clock.Advance(6 * 60);
+
+        var authenticated = await service.AuthenticateAsync(token.AccessToken);
+
+        Assert.NotNull(authenticated);
+        db.ChangeTracker.Clear();
+        var stored = await db.GameTokens.AsNoTracking().SingleAsync();
+        Assert.True(stored.LastUsedAt > previous);
+        Assert.Equal(clock.Now, stored.LastUsedAt);
+    }
+
+    [Fact]
+    public async Task Authenticate_DoesNotWriteLastUse_WithinResolution()
+    {
+        var (token, _) = await SignInAsync();
+        var previous = (await db.GameTokens.AsNoTracking().SingleAsync()).LastUsedAt;
+        clock.Advance(60);
+
+        await service.AuthenticateAsync(token.AccessToken);
+
+        db.ChangeTracker.Clear();
+        Assert.Equal(previous, (await db.GameTokens.AsNoTracking().SingleAsync()).LastUsedAt);
+    }
+
+    [Fact]
     public async Task ThePublicName_IsNeverTheAddress()
     {
         var noName = await CreateUserAsync("secret@example.com", username: null);

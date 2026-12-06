@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using api.Auth;
 using api.GameSignIn.Models;
 using api.PlayerTracking;
+using api.StatsCollectors;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -46,6 +48,13 @@ public sealed class GameSignInService(
     public static readonly Duration CodeLifetime = Duration.FromMinutes(10);
     public const int PollIntervalSeconds = 5;
     public const string DefaultVerificationUri = "https://bfstats.io/link";
+
+    /// <summary>
+    /// LastUsedAt is bookkeeping. The hourly writer holds the one SQLite lock for 1–2
+    /// minutes, and the process-wide CommandTimeout(60) would park GET /stats/game/me
+    /// until that writer yields. 2s is enough to skip and still return the account.
+    /// </summary>
+    internal const int LastUsedWriteTimeoutSeconds = 2;
 
     /// <summary>A token's last use is written at most this often, not on every request.</summary>
     private static readonly Duration UseResolution = Duration.FromMinutes(5);
@@ -205,11 +214,7 @@ public sealed class GameSignInService(
 
         var now = clock.GetCurrentInstant();
         if (now - row.LastUsedAt >= UseResolution)
-        {
-            await db.GameTokens.Where(t => t.Id == row.Id)
-                .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastUsedAt, now), ct);
-            row.LastUsedAt = now;
-        }
+            await TrySaveLastUsedAsync(row, now, ct);
         return row;
     }
 
@@ -281,6 +286,40 @@ public sealed class GameSignInService(
 
     private static GameLinkInfoResponse Describe(string userCode, GameDeviceCode row) =>
         new(GameSignInRules.FormatUserCode(GameSignInRules.NormalizeUserCode(userCode)!), row.Device, row.ExpiresAt);
+
+    /// <summary>
+    /// Notes the use when the writer is free. A lock skips it: the token is already
+    /// authenticated, and the next call five minutes later will try again.
+    /// </summary>
+    private async Task TrySaveLastUsedAsync(GameToken row, Instant now, CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var relational = db.Database.IsRelational();
+        int? previous = null;
+        if (relational)
+        {
+            previous = db.Database.GetCommandTimeout();
+            db.Database.SetCommandTimeout(LastUsedWriteTimeoutSeconds);
+        }
+
+        try
+        {
+            await db.GameTokens.Where(t => t.Id == row.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastUsedAt, now), ct);
+            row.LastUsedAt = now;
+        }
+        catch (Exception ex) when (SqliteBusy.IsBusy(ex))
+        {
+            logger.LogWarning(
+                "Skipping game token last-used write after {ElapsedMs}ms; database is locked",
+                (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        finally
+        {
+            if (relational)
+                db.Database.SetCommandTimeout(previous);
+        }
+    }
 
     /// <summary>Codes an hour past their expiry go, the oldest first, a batch per start.</summary>
     private async Task SweepAsync(Instant now, CancellationToken ct)
