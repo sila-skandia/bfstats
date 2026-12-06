@@ -229,6 +229,8 @@ login you are happy for them to see (see "Moving the operator").
 
 ### 6. What they do
 
+The short version to hand over is [PUSHING.md](PUSHING.md).
+
 1. Install Tailscale, accept the invite, sign in.
 2. Set up kubectl for the cluster and default it to `bfv`:
    ```bash
