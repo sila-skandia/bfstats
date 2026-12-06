@@ -365,6 +365,7 @@ folder answers.
 - [discord-oauth-backend-setup](discord-oauth-backend-setup/DISCORD_OAUTH_BACKEND_SETUP.md): Discord OAuth Backend Setup Guide
 - [discord-oauth-quick-start](discord-oauth-quick-start/DISCORD_OAUTH_QUICK_START.md): Discord OAuth - Quick Start
 - [logout-csrf-cors-mismatch](logout-csrf-cors-mismatch/README.md): Logout CSRF vs leftover old-domain.example CORS origin
+- [discord-callback-spent-code](discord-callback-spent-code/README.md): Discord callback Back-button re-POSTs a spent OAuth code and pages Seq
 - [discord-alerts](discord-alerts/discord-alerts-setup.md): Discord Alerts Setup
 
 ### Graph analytics (Neo4j)
