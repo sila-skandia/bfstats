@@ -73,6 +73,8 @@ WEAPON_SOUND_LEVEL = "high"
 # The patch `FireArms::EjectClip` triggers (ledger FA-7, SND-35): the seventh,
 # after Fire, Reload, Release, Shell Bounce, MG distance and Fire Loop.
 EJECT_SLOT = 6
+# `MGdist.ssc`'s patch, the report heard from a far gun: the fifth (ledger SND-12, SND-16).
+DISTANT_PATCH = 4
 
 
 def _ramp_at(params: list[float], x: float) -> float:
@@ -325,6 +327,21 @@ def extract_weapon_sound(name: str, library: con_mod.ObjectLibrary,
             idle = []
         if idle:
             entry["idle"] = idle
+    # Patch 4 of a hand weapon's script is `MGdist.ssc`: the report a far
+    # listener hears (`mgdist1..14` on a distance ramp), which the retail
+    # client plays at a burst's end, behind its 0.5..1.5 s gate, for a gun it
+    # hears from afar. Shipped as layers the same way as the firing patch.
+    # A rifle's or a pack's patch 4 is a `silence.wav` placeholder: no layer.
+    far = _non_silence(patches[DISTANT_PATCH].samples) if len(patches) > DISTANT_PATCH else []
+    if (template.kind or "").lower() != "activekitpart" and far:
+        try:
+            write = sample_writer(out, out, sounds=sounds)
+            distant = _sound_layers(far, sounds, write, patches=patches)
+        except Exception as exc:        # noqa: BLE001 - a far report must not cost the armoury
+            print(f"  {name}: distant layers skipped ({exc})", file=sys.stderr)
+            distant = []
+        if distant:
+            entry["distant"] = distant
     picks = _alternates(name, sample, patches, sounds, out, previous)
     if picks:
         entry["randomPlay"] = picks
