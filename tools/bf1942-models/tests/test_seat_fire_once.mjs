@@ -4,7 +4,9 @@
  * the trigger first reads held, or never. A held trigger fires one round, a
  * press inside the fire cycle is refused and not fired when the cycle runs
  * out, and presses after the cycle each fire. A gun without the word keeps
- * firing at `roundOfFire` while held. Vanilla's horns, Elco80 and Type38
+ * firing at `roundOfFire` while held. The latch follows the trigger, not the
+ * shot: a trigger held through a reload or overheat fires nothing when it
+ * ends (`handleUpdate` +0x214). Vanilla's horns, Elco80 and Type38
  * torpedoes and its mine launcher carry it. Run by
  * `tests/test_seat_fire_once.py`.
  */
@@ -31,6 +33,22 @@ function run(g, ticks, press) {
   const guns = { groups: [g], fireShot() { shots.push(tick); } };
   for (; tick < ticks; tick++) {
     g.firing = press(tick);
+    advanceGroups(guns, FIRE_TICK);
+  }
+  return shots;
+}
+
+/** As `run`, with the fire state's gate: `press(tick)` gives the trigger
+ *  (`held`) and whether the reload and overheat let it fire (`can`), the two
+ *  words `world-vehicle-tick.js` hands `setFiring`. */
+function runGated(g, ticks, press) {
+  const shots = [];
+  let tick = 0;
+  const guns = { groups: [g], fireShot() { shots.push(tick); } };
+  for (; tick < ticks; tick++) {
+    const { held, can } = press(tick);
+    g.triggerHeld = held;
+    g.firing = held && can;
     advanceGroups(guns, FIRE_TICK);
   }
   return shots;
@@ -65,6 +83,21 @@ test('each press after the cycle fires', () => {
   const shots = run(group('Type38_Torpedos', { roundOfFire: 1, fireOnce: true }), 130,
     t => t % 40 === 0);
   assert.deepEqual(shots, [0, 40, 80, 120]);
+});
+
+test('a trigger held through a reload fires nothing when it ends', () => {
+  // Pressed at tick 0 and held to tick 59; the reload refuses ticks 1-39.
+  // The latch stays set through the refusal, so tick 40 is no press. Let go
+  // at 60, pressed at 70: that one fires.
+  const shots = runGated(group('Elco80_Torpedos', { roundOfFire: 1, fireOnce: true }), 90,
+    t => ({ held: t < 60 || t >= 70, can: t === 0 || t >= 40 }));
+  assert.deepEqual(shots, [0, 70]);
+});
+
+test('a held gun without the word fires again when the reload ends', () => {
+  const shots = runGated(group('Browning', { roundOfFire: 1 }), 90,
+    t => ({ held: true, can: t === 0 || t >= 40 }));
+  assert.deepEqual(shots, [0, 40, 70]);
 });
 
 test('a hand weapon group is left to hand-fire.js', () => {

@@ -347,8 +347,12 @@ export class GunFire {
    * also the engine's own order: GUN-5 lists the `roundOfFire` cooldown as
    * one of `isReadyToUseFire`'s gates in its own right, alongside the reload
    * and overheat timers, not as something the trigger edge clears. */
-  setFiring(group, on) {
-    if (!group || group.firing === !!on) return false;
+  setFiring(group, on, pulled = on) {
+    if (!group) return false;
+    // The trigger as held, whether or not the gun can fire it: a `fireOnce`
+    // gun's latch reads it (`gun-cycle.js` `pressTaken`, GUN-22).
+    group.triggerHeld = !!pulled;
+    if (group.firing === !!on) return false;
     group.firing = !!on;
     return true;
   }
@@ -371,6 +375,7 @@ export class GunFire {
   release(group) {
     if (!group) return false;
     group.firing = false;
+    group.triggerHeld = false;
     // A shot still pending its `fireDelay` goes with the gun (FA-13).
     group.delayPending = false;
     const index = this.groups.indexOf(group);

@@ -352,7 +352,7 @@ export function vehicleTick(world, player, dt, integrators) {
     // lockout (fire-state.js `trigger`, GUN-18).
     state.trigger(pulled);
     if (inControl) state.step(dt);
-    world.guns?.setFiring(group, pulled && state.canFire);
+    world.guns?.setFiring(group, pulled && state.canFire, pulled);
   }
   // The active seat's own FireArms: per weapon, one trigger per declared
   // input (c_PIFire / c_PIAltFire), gated on the same HP-15 byte.
@@ -372,7 +372,7 @@ export function vehicleTick(world, player, dt, integrators) {
     state.trigger(!!group && trigger);
     state.step(dt);
     if (!group) continue;
-    world.guns?.setFiring(group, trigger && state.canFire);
+    world.guns?.setFiring(group, trigger && state.canFire, trigger);
   }
 }
 

@@ -173,8 +173,13 @@ export function advanceGroups(guns, dt) {
     // not fired when the cycle runs out, held or let go. A horn honks once a
     // press, an Elco80 launches one torpedo. Only a group collected with
     // `fireOnce: true` (`SEAT_GUN_OPTIONS`): a hand weapon's is `hand-fire.js`'s.
+    // The latch is the trigger as held (`triggerHeld`, `setFiring`'s third
+    // word), not `firing`, which the reload and overheat gates turn off:
+    // message 6 stamps its time (`+0x20c`) before those gates and
+    // `handleUpdate` latches `+0x214` on a tick that carries the stamp, so a
+    // trigger held through a reload or overheat fires nothing when it ends.
     const pressTaken = !(group.fireOnce && group.onceHeld);
-    if (group.fireOnce) group.onceHeld = !!group.firing;
+    if (group.fireOnce) group.onceHeld = !!(group.triggerHeld ?? group.firing);
     if (group.firing) {
       active = true;
       // `handleMessage` marks the trigger held (`+0x225`) on every tick the
