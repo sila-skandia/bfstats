@@ -46,6 +46,22 @@ line and any maintainer note, and ignore its siblings.
    side, which build) and the repo cannot answer it. Put those under
    `## Questions`, at most three, each saying what was already ruled out.
 
+## Update the published child
+
+A running investigation may have opened its ticket file before the owner published or split the issues.
+Read the latest child list from the parent with `python3 ../bf42-feedback/bf42_feedback.py show <parent-id>`.
+For each child you investigate, run `python3 ../bf42-feedback/bf42_feedback.py show <child-id>` and take the
+public ID from its publication receipt. Check its symptom and current status with
+`python3 ../bfstats-unreal/tools/bf1942-unreal/issues.py show <public-id>`. Merged observations can have
+separate cards. Keep findings for children without their own published card in the ticket file.
+
+Use the same tracker helper for each verified result. Use `note <public-id> --note "..."` for a finding,
+`stage <public-id> --note "..."` for a verified game fix awaiting release, and
+`close <public-id> --version <shipped-version>` once that fix ships. Preserve existing relevant maintainer
+notes and read back the row after each change. Public wording describes the symptom, verified finding and
+release timing. Keep private notes, player details, logs and report text in the handoff. Check an
+already-fixed report against the fix commit and the version the player can download.
+
 ## Rules
 
 - Report what was observed. Never restate a player's diagnosis as a finding.
