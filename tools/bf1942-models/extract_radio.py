@@ -499,6 +499,10 @@ def decode_chat_layout(ingame: bytes, menu_con: str, options_con: str,
     kill = _gated_top(root, "KillMessage/ShowKillMessage")
     kill_color = next(n for n in kill.children() if n.cls == "EffectNode")["Effect"]
     kill_timeout = next(n for n in kill.children() if n.cls == "TimeoutActionNode")
+    server = _gated_top(root, "ServerMessage/ShowServerMessage")
+    server_icon = next((n for n in server.children() if n.cls == "TransformNode" and any(c.cls == "PictureNode" for c in n.children())), None) if server else None
+    server_timeout = next((n for n in server.children() if n.cls == "TimeoutActionNode"), None) if server else None
+    server_color = next((n for n in server.children() if n.cls == "EffectNode"), None) if server else None
     colours = {k: [float(v) for v in vals[0].split("/")]
                for k, vals in _con_settings(menu_con, "Game.set").items()
                if k.endswith("Color")}
@@ -523,6 +527,14 @@ def decode_chat_layout(ingame: bytes, menu_con: str, options_con: str,
             "color": [default_value(kill_color[c]) for c in ("Red", "Green", "Blue")],
             "seconds": kill_timeout["Timeout time"],
         },
+        # `GameClient::handleChatMessage` sends a server-flagged line here (`BfMenu::outputServerMessage`): one line, ten seconds.
+        "serverMessage": ({
+            "rect": [server["X"], server["Y"], server["Width"], server["Height"]],
+            "color": ([default_value(server_color["Effect"][c]) for c in ("Red", "Green", "Blue")] if server_color else None),
+            "seconds": server_timeout["Timeout time"] if server_timeout else 10.0,
+            "icon": "Ingame/Icon_server_msg_16x16",
+            "iconOffset": ([server_icon["X"], server_icon["Y"], server_icon["Width"], server_icon["Height"]] if server_icon else None),
+        } if server else None),
         "strings": {k: lexicon[k] for k in CHAT_STRING_KEYS if k in lexicon},
     }
 

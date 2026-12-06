@@ -222,6 +222,8 @@ SPRITES: list[str] = [
     "Texture/Ingame/Icon_tank_turn_body_32x32",
     "Texture/Ingame/Icon_tank_turn_pipe_16x32",
     "Texture/Ingame/Icon_server_msg_16x16",
+    # The vote prompt's backing picture (`menu/InGame` Scoreboard/ShowVoteMessageIngame, `menu::VoteFeedback`).
+    "Texture/ToolTip/tooltip_256x128",
     # A submarine's HUD (`submarine-hud.js`, SUB-1..SUB-4): the periscope and
     # the bearing scale under it (the artillery spotter's grid, marker and
     # zero mark, which `menu/InGame` reuses), the cockpit picture behind the
