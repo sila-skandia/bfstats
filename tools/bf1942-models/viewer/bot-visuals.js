@@ -850,7 +850,14 @@ export function createBotVisuals(page) {
    */
   botBodies.botFireHeld = (bot, recorded = null) => {
     const vis = botVisuals.get(bot?.playerId);
-    if (vis?.rig?.anim?.upper?.action === 'fire') return;
+    // A fire already playing in his pose runs on; one left from the pose he
+    // has just left gives way. The recording player's torso keeps its action
+    // through a stance change (`firstPerson`), and the recording then names
+    // the new pose's fire: Bocage rn299rgm7c pid 0 heals lying, gets up at
+    // 231.06 s under `Ub_FireMedPack`, and was drawn healing lying down,
+    // standing and running to 232.8 s.
+    const u = vis?.rig?.anim?.upper;
+    if (u?.action === 'fire' && /^Ub_Lie/.test(u.name ?? '') === (vis.rig.anim.stance === 'prone')) return;
     // The recording's own fire state: it outranks a flinch (`fire` `state`).
     botBodies.botFired(bot, recorded, { state: true });
   };
