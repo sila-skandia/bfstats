@@ -459,6 +459,7 @@ export class ReplaySoldiers {
 
   /** What `place` works out again from the recording at a new instant. */
   forget(actor) {
+    actor.spanLife = null;
     actor.state.dead = false;
     actor.state.falling = false;
     actor.state.down = false;
@@ -530,10 +531,7 @@ export class ReplaySoldiers {
       const place = () => { drawn = this.place(actor, pid, nid, at, hulls, loadouts); };
       if (guard) guard.item(`player ${pid}'s soldier`, actor, place);
       else place();
-      if (drawn) {
-        this.drawn.push(actor);
-        actor.shownAt = at;
-      }
+      if (drawn) this.drawn.push(actor);
     }
     if (!this.bodies) return;
     for (const actor of this.drawn) {
@@ -544,7 +542,6 @@ export class ReplaySoldiers {
     // Whoever the recording has nothing of this frame (out of the client's
     // range, spawning, gone) is not drawn at his last pose.
     const shown = new Set(this.drawn.map(a => a.playerId));
-    this.shownLast = shown;
     for (const [id, vis] of this.bodies.botVisuals ?? []) {
       if (shown.has(id)) continue;
       vis.group.visible = false;
@@ -1016,13 +1013,18 @@ export class ReplaySoldiers {
     // A pose that is not all numbers draws nothing, and the renderer and
     // the name tags read him from it.
     if (!pose || !pose.p.every(Number.isFinite) || !pose.q.every(Number.isFinite)) return false;
-    // Back in the client's scope after it lost him (the recorder's `d`, then
-    // an `o` of the same object), hidden since, on a frame that is no seek:
-    // his torso drops what it was playing out when he left
+    // A new soldier of the same object: the client deleted his ghost (out of
+    // its scope, or into a seat: the recorder's `d`) and built it again (an
+    // `o`, a new replicated span). On the first frame on foot in that span,
+    // no seek, his torso drops what it was playing out when he left
     // (`SoldierActions.rejoin`). Aberdeen 2gn4qyjpxy pid 30 came back
-    // strafing at 2094.16 s and was drawn finishing the reload he left in.
-    if (span && actor.shownAt < span[0] && !this.shownLast?.has(actor.playerId) && !this.snap && !this.dragging) {
-      this.bodies?.botRejoin?.(actor);
+    // strafing at 2094.16 s and was drawn finishing the reload he left in;
+    // Midway x4qfucew66 pid 5 got out of his seat at 35.31 s and finished
+    // the flinch he boarded in.
+    if (span && !seated) {
+      if (actor.spanLife === life && actor.spanFrom !== span[0] && !this.snap && !this.dragging) this.bodies?.botRejoin?.(actor);
+      actor.spanLife = life;
+      actor.spanFrom = span[0];
     }
     const s = actor.state.soldier;
     s.x = pose.p[0]; s.y = pose.p[1]; s.z = pose.p[2];
