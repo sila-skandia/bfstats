@@ -3276,6 +3276,28 @@ export function stateEntries(rec, nid, t) {
   return out;
 }
 
+/** The upper state soldier `nid` was in before the one he is in at `t`, and
+ *  when the recording entered it: `{ upper, at }` (its name; the earliest
+ *  record of its run, looking back `STATE_ENTRY_LOOKBACK` at most), or null.
+ *  A fresh fire state reads it to tell a fire the recording went back into
+ *  from the one before (`SoldierActions.firePlays`). */
+export function upperBefore(rec, nid, t) {
+  const list = rec.stances?.get(nid);
+  const i = latestIndex(list, t);
+  if (i < 0) return null;
+  const now = list[i].upper;
+  let prev = null, at = null;
+  for (let j = i - 1; j >= 0; j--) {
+    const row = list[j];
+    if (prev === null) {
+      if (row.upper !== now) { prev = row.upper; at = row.t; }
+    } else if (row.upper === prev) at = row.t;
+    else break;
+    if (row.t < t - STATE_ENTRY_LOOKBACK) break;
+  }
+  return prev === null ? null : { upper: rec.animStates?.[prev]?.name ?? null, at };
+}
+
 /** A soldier's recorded body at `t` (v4 `st`), read through the state table:
  *  `{ stance, lower, upper, firing, stabbing, reloading, pitch, item }` and whether
  *  his chute is open (`chuteOpen`) and his weapon zoomed (`zoomed`), or

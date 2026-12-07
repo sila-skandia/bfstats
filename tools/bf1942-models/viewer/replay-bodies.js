@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 import {
   aimAt, bodyAt, controlledAt, deathStance, hpAt, lateRiseAt, isReplicated, kitAt, latestIndex, lifeAt, lowerHeldByLod, nameAt, primaryWeaponFor, recordedDeath,
-  kitHeatAt, recordedFlight, rootOf, shooterViewLag, soldierLivesOf, stateEntries, teamAt,
+  kitHeatAt, recordedFlight, rootOf, shooterViewLag, soldierLivesOf, stateEntries, teamAt, upperBefore,
 } from './replay-recording.js';
 import { motionAt, poseAt } from './replay-kinematics.js';
 import { settledTime } from './replay-recording.js';
@@ -121,6 +121,9 @@ const HURT_FRESH = 0.5;
 /** Seconds after a recorded fire state starts a frame may still enter it:
  *  a seek into a throw's middle plays none of it. */
 const FIRE_STATE_FRESH = 0.25;
+/** A recorded torso state that is a fire, as `bodyAt` reads `firing`: not
+ *  its end, and not the stab. */
+const firingState = name => /fire/i.test(name) && !/end$/i.test(name) && !/^ub_(lie)?altfire/i.test(name);
 
 /** The hand items whose fire is a held loop only their user hears. */
 const PACK_LOOP = /^(medpack|repairpack)$/i;
@@ -1097,11 +1100,17 @@ export class ReplaySoldiers {
     // entered as playback crosses its start, unless a fire already plays (a
     // round's `fire` drew it). On ku8gdc58b6 (Omaha) 21 of 683 recorded fires,
     // 13 of them grenade throws, had no round and were drawn as the run
-    // (audit_replay_states.mjs).
+    // (audit_replay_states.mjs). A fire the page still plays from before a
+    // state the recording went to between is over, and this one starts
+    // (`left`, `SoldierActions.firePlays`).
     const fireState = body?.firing && !dead && !seated ? body.upper : null;
     if (fireState && fireState !== actor.fireState && this.player.playing && !this.dragging) {
       const since = stateEntries(rec, life.nid, t)?.upper ?? t;
-      if (t - since <= FIRE_STATE_FRESH) this.bodies?.botFireHeld?.(actor, body.upper);
+      if (t - since <= FIRE_STATE_FRESH) {
+        const before = upperBefore(rec, life.nid, t);
+        const left = before?.upper && !firingState(before.upper) ? t - before.at : null;
+        this.bodies?.botFireHeld?.(actor, body.upper, { left });
+      }
     }
     actor.fireState = fireState;
     // A stab is the torso's alternate-fire state: the recording writes a

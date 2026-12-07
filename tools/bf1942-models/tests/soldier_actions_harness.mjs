@@ -794,6 +794,24 @@ results.lateRecorded = (() => {
   out.hitAgain = { firstAt, againAt: twice.upper.time, againName: twice.upper.name,
                    resumedAt, keptAt: resumedHit.upper.time };
   out.leftDive = { diving: leftDiving, lower: leftDive.lower.name, base: leftDive.lower.base, upperAction: leftDive.upper.action, stance: leftDive.stance };
+  // A fire state the recording goes back into after a state between (Omaha
+  // ku8gdc58b6 pid 11, 121.87 s): a fire still playing from before that
+  // state gives way (`left`, how long ago the recording entered it); with
+  // none between, one entered before the fire began, or one a sample late,
+  // it runs on. A fire in the other pose never counts.
+  const again = new SoldierActions(rig(NO4));
+  step(again, {});
+  again.fire('Ub_FireGrenadeAllies', { state: true });
+  for (let i = 0; i < 54; i++) step(again, {});
+  const fireAt = again.upper.time;
+  out.fireAgain = {
+    fireAt, action: again.upper.action,
+    none: again.firePlays('Ub_FireGrenadeAllies'),
+    before: again.firePlays('Ub_FireGrenadeAllies', fireAt + 0.3),
+    sampleLate: again.firePlays('Ub_FireGrenadeAllies', fireAt - 0.1),
+    since: again.firePlays('Ub_FireGrenadeAllies', fireAt - 0.3),
+    lying: again.firePlays('Ub_LieFireGrenadeAllies'),
+  };
   // A fire state the recording names keeps its own pose while the flags
   // still read lying (rn299rgm7c pid 0 at 231.06 s, `Ub_FireMedPack` up
   // through `Lb_LieToStand`); a round alone fires in the body's stance.

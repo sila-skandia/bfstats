@@ -271,6 +271,12 @@ export const MORPH_CUT = 1000;
  *  its own and still be that flinch (`hit` `at`): a body's flinch starts on
  *  the frame the replay asks, up to a recorded row after the engine's. */
 export const HIT_SAME_BLOW = 0.25;
+
+/** How much longer a fire may have played than the recording has been out of
+ *  it and still be the fire it left (`firePlays` `left`): a recorded state
+ *  begins up to a sample (0.1 s) after the engine entered it, and a round's
+ *  fire starts on the frame playback crosses the round. */
+export const FIRE_SAME_SHOT = 0.15;
 /** Die states: `setMorphFactor 20` on all but the seated and free-fall ones. */
 export const DIE_MORPH = 20;
 
@@ -679,6 +685,30 @@ export class SoldierActions {
     // An automatic already firing keeps its loop running.
     if (u.name === name && u.loop && !u.base) return;
     this.enter(u, this.rig.swing?.(name, recorded) ?? name, 'fire');
+  }
+
+  /**
+   * A fire already plays in the pose of the recorded fire state `recorded`
+   * (`firePose`, not the flags': they lag a get-up), so the replay's ask for
+   * that state runs it on (`botFireHeld`). One left from the pose he has just
+   * left gives way: the recording player's torso keeps its action through a
+   * stance change (`firstPerson`), and the recording then names the new
+   * pose's fire (Bocage rn299rgm7c pid 0 heals lying, gets up at 231.06 s
+   * under `Ub_FireMedPack`, and was drawn healing lying down to 232.8 s).
+   * So does one older than the state the recording went to between
+   * (`left`, how long ago it entered the non-fire state before `recorded`):
+   * that fire is over in the engine, and this is the next. Omaha ku8gdc58b6
+   * pid 11 threw a grenade at 120.95 s, strafed from 121.25 s and went back
+   * into `Ub_FireGrenadeAllies` at 121.87 s for 1.35 s with no round; the
+   * page's first throw ran to 122.40 s, the second was taken for it, and he
+   * was drawn running to 123.25 s. Across the 48 recordings 19,061 of 92,393
+   * fresh fire states follow a non-fire state entered after the last fire
+   * began, most of them a pack's, a grenade's or a mine's next use.
+   */
+  firePlays(recorded = null, left = null) {
+    const u = this.upper;
+    if (u.action !== 'fire' || /^Ub_Lie/.test(u.name ?? '') !== (firePose(recorded, this.stance) === 'prone')) return false;
+    return !(left !== null && u.time > left + FIRE_SAME_SHOT);
   }
 
   /**

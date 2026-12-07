@@ -51,7 +51,7 @@ import { SWIM_CLIPS, switchFamily } from './swim.js';
 import { EXPLOSION_CLIPS, EXPLOSION_DEATHS, HELD_HIDES_WEAPON, canopyClipFor } from './knockback.js';
 import { canopyPosition } from './soldier-body.js';
 import { rigBones, rigCapsules } from './rig-capsules.js';
-import { DEFAULT_MORPH, FAMILY_HALVES, MORPH_CUT, MorphBlend, SoldierActions, firePose, stateInfo, swingClipFor } from './soldier-actions.js';
+import { DEFAULT_MORPH, FAMILY_HALVES, MORPH_CUT, MorphBlend, SoldierActions, stateInfo, swingClipFor } from './soldier-actions.js';
 import { trackNodes } from './clip-nodes.js';
 import { TORSO_ROOT_BONE, bendTorso, makeAimBend, stanceBends, unbendTorso } from './replay-gait.js';
 import { leanBody, makeStrafeLean, unleanBody } from './strafe-lean.js';
@@ -848,17 +848,11 @@ export function createBotVisuals(page) {
    * one -- the engine enters a one-shot fire state again on every round
    * while the trigger stays down, and an automatic's loop just runs on.
    */
-  botBodies.botFireHeld = (bot, recorded = null) => {
+  botBodies.botFireHeld = (bot, recorded = null, { left = null } = {}) => {
     const vis = botVisuals.get(bot?.playerId);
-    // A fire already playing in his pose runs on; one left from the pose he
-    // has just left gives way. The recording player's torso keeps its action
-    // through a stance change (`firstPerson`), and the recording then names
-    // the new pose's fire: Bocage rn299rgm7c pid 0 heals lying, gets up at
-    // 231.06 s under `Ub_FireMedPack`, and was drawn healing lying down,
-    // standing and running to 232.8 s.
-    const u = vis?.rig?.anim?.upper;
-    // The pose is the recorded fire state's own (`firePose`), not the flags'.
-    if (u?.action === 'fire' && /^Ub_Lie/.test(u.name ?? '') === (firePose(recorded, vis.rig.anim.stance) === 'prone')) return;
+    // A fire already playing in his pose runs on, unless it is older than the
+    // state the recording went to between (`left`): `SoldierActions.firePlays`.
+    if (vis?.rig?.anim?.firePlays(recorded, left)) return;
     // The recording's own fire state: it outranks a flinch (`fire` `state`).
     botBodies.botFired(bot, recorded, { state: true });
   };
@@ -873,7 +867,14 @@ export function createBotVisuals(page) {
     const vis = botVisuals.get(bot?.playerId);
     if (!vis?.rig?.anim || bot.vehicle) return true;
     const held = bot.weaponAi?.name ?? null;
-    if (held && vis.weapon && held.toLowerCase() !== vis.weapon.toLowerCase()) return true;
+    // The item in his hands changed on this record, and the new one's body
+    // goes on in the visuals' own step, after this: asked again on the next
+    // frame, once it is on. Aberdeen 9qua8a26aj pid 30 put his Colt away
+    // straight into the No4 sniper's reload at 163.49 s (`Ub_StandReload`,
+    // then `Ub_StandReloadNo4Sniper`); taken as done on the Colt's body, the
+    // reload was never drawn, and the Colt's fire ran on to 164.38 s. 274 of
+    // the 48 recordings' 20,545 reloads start on the record the item changes.
+    if (held && vis.weapon && held.toLowerCase() !== vis.weapon.toLowerCase()) return false;
     if (vis.rig.anim.upper.action === 'reload') return true;
     // A held pair (a ladder's, the parachute's) still on his torso refuses
     // the change (`SoldierActions.reload`), and so does the water he has just

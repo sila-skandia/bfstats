@@ -597,6 +597,19 @@ class LateRecordedStateTests(unittest.TestCase):
         self.assertLess(d["againAt"], 0.05)
         self.assertAlmostEqual(d["resumedAt"], d["keptAt"], places=9)
 
+    def test_a_fire_gone_back_into_after_a_state_between_starts_again(self) -> None:
+        # Omaha ku8gdc58b6 pid 11 threw at 120.95 s, strafed from 121.25 s
+        # and threw again at 121.87 s: the page's first throw, still
+        # playing, was taken for the second.
+        d = self.r["fireAgain"]
+        self.assertEqual("fire", d["action"])
+        self.assertGreater(d["fireAt"], 0.8)
+        self.assertTrue(d["none"])
+        self.assertTrue(d["before"])
+        self.assertTrue(d["sampleLate"])
+        self.assertFalse(d["since"])
+        self.assertFalse(d["lying"])
+
     def test_a_lie_down_left_before_he_lay_gets_no_get_up(self) -> None:
         d = self.r["leftDive"]
         self.assertTrue(d["diving"].endswith("ToLie"))
