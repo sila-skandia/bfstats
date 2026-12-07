@@ -794,40 +794,6 @@ class ReplayStateEntryTests(unittest.TestCase):
         self.assertLessEqual(r["long"]["upper"], 39.0 - r["lookback"])
 
 
-class ReplayStateWeaponTests(unittest.TestCase):
-    """The weapon his recorded torso names: the engine's own switches between
-    the explosive pack and its Detonator never reach the recorded item
-    (Market Garden ggtqfha8gp soldier 6341 lays packs under item 11)."""
-
-    results: dict
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.results = run_harness()["stateWeapon"]
-
-    def test_the_state_names_the_kit_weapon_by_its_suffix(self) -> None:
-        r = self.results
-        self.assertEqual("ExpPack", r["pack"])
-        self.assertEqual("Detonator", r["plunger"])
-        self.assertEqual("No4Bayonet", r["bayonet"])   # the longest that fits
-        self.assertEqual("No4", r["rifle"])
-        self.assertEqual("KnifeAllies", r["swing"])    # a swing's number
-        self.assertIsNone(r["flinch"])
-        self.assertIsNone(r["bare"])
-        self.assertIsNone(r["none"])
-
-    def test_the_latest_naming_state_since_the_item_changed(self) -> None:
-        h = self.results["held"]
-        self.assertEqual("Detonator", h["plunger"])
-        self.assertEqual("ExpPack", h["raise"])
-        self.assertEqual("ExpPack", h["lay"])
-        self.assertEqual("ExpPack", h["flinch"])       # a flinch names none
-        self.assertIsNone(h["itemMoved"])              # the item rules again
-        self.assertEqual("No4", h["rifle"])
-        self.assertIsNone(h["before"])
-        self.assertIsNone(h["nobody"])
-
-
 class ReplaySoldierFeetTests(unittest.TestCase):
     """A replayed soldier stands on the ground.
 

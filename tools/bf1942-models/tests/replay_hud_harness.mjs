@@ -35,8 +35,7 @@ const deg = r => (r * 180) / Math.PI;
 // 4 recorded degrees of pitch), changes magazine at 8 s, is refilled at 20 s.
 const q = yaw => [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
 const states = [[0, 'Lb_Stand', 0], [1, 'Lb_RunForward', 0], [2, 'Ub_StandAimBar1918', 0],
-                [3, 'Ub_FireBar1918', 0], [4, 'Ub_StandReloadBar1918', 0], [5, 'Lb_Crouch', 0x20],
-                [6, 'Ub_StandRaiseWeaponGrenadeAllies', 0]];
+                [3, 'Ub_FireBar1918', 0], [4, 'Ub_StandReloadBar1918', 0], [5, 'Lb_Crouch', 0x20]];
 const lines = [
   line({ k: 'h', v: 5, start: '', hz: 10 }),
   line({ k: 'anim', t: 0, states }),
@@ -60,8 +59,7 @@ lines.push(line({ k: 'st', t: 6, o: [[50, 0, 2, 4, 6, 3, 0]] }));
 lines.push(line({ k: 'st', t: 8, o: [[50, 0, 4, 0, 0, 3, 0]] }));
 lines.push(line({ k: 'st', t: 9, o: [[50, 0, 2, 0, 0, 3, 0]] }));
 lines.push(line({ k: 'st', t: 12, o: [[50, 1, 2, 0, 0, 3, 0]] }));
-// He changes to his grenade: the item and its raise on one row.
-lines.push(line({ k: 'st', t: 16, o: [[50, 5, 6, 0, 0, 4, 0]] }));
+lines.push(line({ k: 'st', t: 16, o: [[50, 5, 2, 0, 0, 4, 0]] }));
 // The burst. His camera's axis is recorded with each round (fireInCameraDof):
 // straight ahead and level for the first two; the third where his twist and
 // pitch have turned it. The recorded 6 and 4 are a third and 0.4 of the

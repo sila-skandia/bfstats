@@ -38,7 +38,7 @@ import { FireState, crossGunOf } from './fire-state.js';
 import { fireCycle } from './fire-timer.js';
 import { SOLDIER_AMMO_VARS, STANCE_TEXTURE, writeSoldierAmmo } from './soldier-hud.js';
 import { reloadBarValue, weaponIconCount } from './vehicle-hud.js';
-import { ANIM_FLAGS, bodyAt, controlledAt, crewOf, heldStateWeaponAt, hpAt, kitAt, kitHeatAt, latestAt, nameAt, primaryWeaponFor, rolledItem, rootOf, teamAt } from './replay-recording.js';
+import { ANIM_FLAGS, bodyAt, controlledAt, crewOf, hpAt, kitAt, kitHeatAt, latestAt, nameAt, primaryWeaponFor, rolledItem, rootOf, teamAt } from './replay-recording.js';
 import { VehiclePlayersList, VEHICLE_PLAYERS_VARS, hudPlayerName } from './vehicle-players.js';
 import { motionAt, poseAt } from './replay-kinematics.js';
 import { hitMarkAt, inferHitMarks } from './replay-hitmarks.js';
@@ -92,18 +92,14 @@ export function kitRowOf(loadouts, kit) {
 }
 
 /**
- * The weapon in `life`'s hands at `t`: the kit weapon his recorded torso
- * names since his item last changed (`heldStateWeaponAt`: the engine's own
- * switches between the explosive pack and its Detonator never reach the
- * item), else the kit item his body record holds (`st`'s 1-based
- * `itemIndex`, `loadouts.json` `weapons[].slot`), else his kit's primary --
- * what replay-bodies.js `hold` draws in them.
+ * The weapon in `life`'s hands at `t`: the kit item his body record holds
+ * (`st`'s 1-based `itemIndex`, `loadouts.json` `weapons[].slot`), else his
+ * kit's primary -- what replay-bodies.js `hold` draws in them.
  */
 export function heldWeapon(rec, loadouts, life, t) {
   const item = latestAt(rec.stances?.get(life.nid), t)?.item;
   const row = kitRowOf(loadouts, kitAt(life, t));
-  const weapon = (item ? heldStateWeaponAt(rec, life.nid, t, row?.weapons) : null)
-    ?? row?.weapons?.find(w => w.slot === item)?.weapon;
+  const weapon = row?.weapons?.find(w => w.slot === item)?.weapon;
   // A rolled bundle in the slot is the variant his kit object was made with (`rolledItem`).
   return weapon ? rolledItem(life, row, t, weapon) : primaryWeaponFor(life, loadouts, t);
 }

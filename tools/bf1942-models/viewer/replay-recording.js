@@ -3276,61 +3276,6 @@ export function stateEntries(rec, nid, t) {
   return out;
 }
 
-/**
- * The kit weapon a recorded torso state names by its suffix
- * (`Ub_StandRaiseWeaponLandmine` -> `Landmine`, `Ub_FireKnifeAllies2` ->
- * `KnifeAllies`), the longest that fits (`K98Bayonet` over `K98`), or null.
- * `weapons` is the kit's `loadouts.json` `weapons` rows.
- */
-export function stateWeapon(state, weapons) {
-  if (typeof state !== 'string' || !state || !weapons?.length) return null;
-  const pick = name => {
-    let best = null;
-    for (const w of weapons) {
-      const n = w?.weapon;
-      if (n && name.length > n.length && name.toLowerCase().endsWith(n.toLowerCase()) && n.length > (best?.length ?? 0)) best = n;
-    }
-    return best;
-  };
-  return pick(state) ?? (/\d$/.test(state) ? pick(state.replace(/\d+$/, '')) : null);
-}
-
-/** How many of a soldier's rows back `heldStateWeaponAt` reads for a state
- *  that names his weapon. */
-export const HELD_STATE_LOOKBACK = 64;
-
-/**
- * The kit weapon soldier `nid`'s torso holds at `t` by its recorded states:
- * the latest one since his recorded item last changed that names a weapon of
- * `weapons` (`stateWeapon`), or null when none does.
- *
- * The engine plays the states of the item really in his hands, and some of
- * its own item changes never reach the recorded item index: the explosive
- * pack's alternate fire selects the Detonator and the Detonator's the pack
- * (`BFSoldier::handleMessage`, features/viewer-demolitions-and-spawn-safety),
- * so Market Garden ggtqfha8gp soldier 6341 lays three packs at 1514-1519 s
- * under item 11, his Detonator's; Aberdeen bcv83r7jc8 soldier 7550 lays
- * mines at 93.6-100.9 s under item 3, his K98's. Drawn by the item, the
- * plunger and the rifle went through every lay. Across the 48 recordings
- * the item names another weapon than the torso on 319 of 1.5 million rows,
- * and the throw a grenade finishes after the item has moved on is most of
- * the rest.
- */
-export function heldStateWeaponAt(rec, nid, t, weapons) {
-  const list = rec.stances?.get(nid);
-  const i = latestIndex(list, t);
-  if (i < 0 || !weapons?.length) return null;
-  const row = j => (list instanceof SampleTrack ? list.sample(j) : list[j]);
-  const item = row(i).item;
-  for (let j = i; j >= 0 && j > i - HELD_STATE_LOOKBACK; j--) {
-    const r = row(j);
-    if (r.item !== item) break;
-    const w = stateWeapon(rec.animStates?.[r.upper]?.name, weapons);
-    if (w) return w;
-  }
-  return null;
-}
-
 /** A soldier's recorded body at `t` (v4 `st`), read through the state table:
  *  `{ stance, lower, upper, firing, stabbing, reloading, pitch, item }` and whether
  *  his chute is open (`chuteOpen`) and his weapon zoomed (`zoomed`), or

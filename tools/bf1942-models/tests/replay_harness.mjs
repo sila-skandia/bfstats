@@ -3297,46 +3297,6 @@ const read = scene => {
   };
 }
 
-// The weapon his torso names (`stateWeapon`, `heldStateWeaponAt`): an
-// engineer lays packs under item 11 (his Detonator's) at Market Garden
-// ggtqfha8gp 1514-1519 s, a flinch between; then the item moves to his rifle.
-{
-  const line = o => JSON.stringify(o);
-  const weapons = [{ slot: 1, weapon: 'KnifeAllies' }, { slot: 3, weapon: 'No4' }, { slot: 4, weapon: 'ExpPack' },
-                   { slot: 11, weapon: 'Detonator' }, { slot: 6, weapon: 'No4Bayonet' }];
-  const st = recording.parseRecording([
-    line({ k: 'h', v: 5, plus: 'server-replay-recorder/3', start: '', hz: 30 }),
-    line({ k: 'anim', t: 1, states: [[1, 'Lb_Lie', 64], [2, 'Ub_LieDetonator', 0], [3, 'Ub_LieRaiseWeaponExpPack', 0],
-                                     [4, 'Ub_HitLie', 0], [5, 'Ub_StandRaiseWeaponNo4', 0], [6, 'Ub_LieFireExpPack', 0]] }),
-    line({ k: 'st', t: 10.0, o: [[6341, 1, 2, 0.0, 0.0, 11, 0]] }),
-    line({ k: 'st', t: 10.5, o: [[6341, 1, 3, 0.0, 0.0, 11, 0]] }),
-    line({ k: 'st', t: 11.0, o: [[6341, 1, 6, 0.0, 0.0, 11, 0]] }),
-    line({ k: 'st', t: 11.5, o: [[6341, 1, 4, 0.0, 0.0, 11, 0]] }),
-    line({ k: 'st', t: 12.0, o: [[6341, 1, 4, 0.0, 0.0, 3, 0]] }),
-    line({ k: 'st', t: 12.5, o: [[6341, 1, 5, 0.0, 0.0, 3, 0]] }),
-  ].join('\n'));
-  results.stateWeapon = {
-    pack: recording.stateWeapon('Ub_LieRaiseWeaponExpPack', weapons),
-    plunger: recording.stateWeapon('Ub_LieDetonator', weapons),
-    bayonet: recording.stateWeapon('Ub_StandAimNo4Bayonet', weapons),
-    rifle: recording.stateWeapon('Ub_StandAimNo4', weapons),
-    swing: recording.stateWeapon('Ub_FireKnifeAllies2', weapons),
-    flinch: recording.stateWeapon('Ub_HitLie', weapons),
-    bare: recording.stateWeapon('Ub_StandAim', weapons),
-    none: recording.stateWeapon(null, weapons),
-    held: {
-      plunger: recording.heldStateWeaponAt(st, 6341, 10.2, weapons),
-      raise: recording.heldStateWeaponAt(st, 6341, 10.7, weapons),
-      lay: recording.heldStateWeaponAt(st, 6341, 11.2, weapons),
-      flinch: recording.heldStateWeaponAt(st, 6341, 11.7, weapons),
-      itemMoved: recording.heldStateWeaponAt(st, 6341, 12.2, weapons),
-      rifle: recording.heldStateWeaponAt(st, 6341, 12.7, weapons),
-      before: recording.heldStateWeaponAt(st, 6341, 5, weapons),
-      nobody: recording.heldStateWeaponAt(st, 1, 11, weapons),
-    },
-  };
-}
-
 // --- the welcome lines, the map list, votes; every player's hits and refills ----
 {
   const line = o => JSON.stringify(o);

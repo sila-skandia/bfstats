@@ -22,8 +22,8 @@
 import * as THREE from 'three';
 import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 import {
-  aimAt, bodyAt, controlledAt, deathStance, heldStateWeaponAt, hpAt, lateRiseAt, isReplicated, kitAt, latestIndex, lifeAt, lowerHeldByLod, nameAt,
-  primaryWeaponFor, recordedDeath, kitHeatAt, recordedFlight, rootOf, shooterViewLag, soldierLivesOf, stateEntries, teamAt,
+  aimAt, bodyAt, controlledAt, deathStance, hpAt, lateRiseAt, isReplicated, kitAt, latestIndex, lifeAt, lowerHeldByLod, nameAt, primaryWeaponFor, recordedDeath,
+  kitHeatAt, recordedFlight, rootOf, shooterViewLag, soldierLivesOf, stateEntries, teamAt,
 } from './replay-recording.js';
 import { motionAt, poseAt } from './replay-kinematics.js';
 import { settledTime } from './replay-recording.js';
@@ -1078,7 +1078,7 @@ export class ReplaySoldiers {
         && replayBurning(before.p[1], now.p[1], after.p[1], 0.1));
     }
     actor.isFiring = t < actor.firingUntil || Boolean(body?.firing);
-    if (body?.item) this.hold(actor, body.item, loadouts, rec, life.nid, t);
+    if (body?.item) this.hold(actor, body.item, loadouts);
     // A weapon with no round to record (an engineer's wrench, a medic's
     // pack) fires by the recorded torso state alone. The engine enters its
     // one-shot fire state again on every round while the trigger is down,
@@ -1496,12 +1496,17 @@ export class ReplaySoldiers {
 
   /**
    * The item a v4 recording says he holds (the kit's 1-based `itemIndex`,
-   * `loadouts.json` `weapons[].slot`): a pistol, a grenade, the knife; or
-   * the kit weapon his recorded torso names since that item came up
-   * (`heldStateWeaponAt`), which the engine's own switches between the
-   * explosive pack and its Detonator never write to the item. His
+   * `loadouts.json` `weapons[].slot`): a pistol, a grenade, the knife. His
    * body is rebuilt holding it -- the pose pair is per weapon -- and only when
    * it changes.
+   *
+   * The item, not a weapon his torso state names, even where they disagree:
+   * across the 48 bfstats.io recordings a landmine or pack fire state under
+   * another item (a gun's, the Detonator's) placed one 5 times in 72, where
+   * one under its own item placed one 2,502 times in 2,908. The
+   * torso's names lag; the rounds the recording logs are the item's (Aberdeen
+   * bcv83r7jc8 pid 25 fires his K98 at 94.01 and 98.88 s under
+   * `Ub_FireLandmine`, and lays no mine).
    *
    * Rebuilt the way a bot's is when it changes weapon (`bot-visuals.js`
    * `followHeld`, through `heldWeapon`): the body he has stays drawn until the
@@ -1516,14 +1521,12 @@ export class ReplaySoldiers {
    * The recording says `Lb_RunJump` throughout, under
    * `Ub_StandRaiseWeaponKnifeAxis` (the draw) and then the stab.
    */
-  hold(actor, item, loadouts, rec = null, nid = null, t = 0) {
+  hold(actor, item, loadouts) {
+    if (actor.heldItem === item) return;
+    actor.heldItem = item;
     const kit = actor.kit ? (loadouts?.kits?.[actor.kit] ?? Object.entries(loadouts?.kits ?? {})
       .find(([name]) => name.toLowerCase() === actor.kit.toLowerCase())?.[1]) : null;
-    const named = rec && kit ? heldStateWeaponAt(rec, nid, t, kit.weapons) : null;
-    const key = named ?? item;
-    if (actor.heldItem === key) return;
-    actor.heldItem = key;
-    const weapon = named ?? kit?.weapons?.find(w => w.slot === item)?.weapon ?? null;
+    const weapon = kit?.weapons?.find(w => w.slot === item)?.weapon ?? null;
     if (!weapon || weapon === actor.kitPrimary) return;
     actor.kitPrimary = weapon;
     actor.weaponAi = { name: weapon };
