@@ -315,7 +315,7 @@ const RECORDED_LOWER = Object.freeze([
  * standing or crouching gait, or null. Retail does that about 270 times
  * across the 48 bfstats.io recordings (`Lb_RunStandToLie` to `Lb_Stand`
  * 129 times, to `Lb_RunForward` 90): he never lay, and no get-up follows.
- * Read from the flags, which went prone and back, it was one: Hellendoorn
+ * Read from the flags, which went prone and back, it was one: Stalingrad
  * znkznzate9 pid 6 dives at 305.84 s and runs on at 306.26 s, and was
  * drawn getting up (`Lb_LieToStand`, `Lb_CrouchToStand`) to 306.7 s.
  */

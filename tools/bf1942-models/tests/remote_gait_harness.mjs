@@ -153,7 +153,7 @@ out.recordedStanceEntryMod = {
   dive: recordedStanceEntry('Lb_RunStandToLie', 'Lb_RunForwardArisaka'),
   chainGoesOn: recordedStanceEntry('Lb_CrouchToLie', 'Lb_StandToLie'),
 };
-// A lie-down left before he lay: the gait's stance, no get-up (Hellendoorn
+// A lie-down left before he lay: the gait's stance, no get-up (Stalingrad
 // znkznzate9 pid 6, 306.26 s); a chain's own states and lying on are none.
 out.recordedDiveLeft = {
   runOn: recordedDiveLeft('Lb_RunForward', 'Lb_RunStandToLie'),
