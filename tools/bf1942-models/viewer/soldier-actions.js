@@ -266,6 +266,11 @@ export const DEFAULT_MORPH = 5.0;
 /** Above this a state is entered at full weight (`.rodata` 1000.0 at
  *  `0x0832b481`): a cut, not a blend. */
 export const MORPH_CUT = 1000;
+
+/** How much further into a flinch the torso may be than the recording is in
+ *  its own and still be that flinch (`hit` `at`): a body's flinch starts on
+ *  the frame the replay asks, up to a recorded row after the engine's. */
+export const HIT_SAME_BLOW = 0.25;
 /** Die states: `setMorphFactor 20` on all but the seated and free-fall ones. */
 export const DIE_MORPH = 20;
 
@@ -659,7 +664,11 @@ export class SoldierActions {
     // and takes the torso from the flinch: Liberation of Caen c8z2nt8m7u
     // soldier 3844 swings his knife (`Ub_FireKnifeAllies2`) at 867.48 s,
     // 0.2 s into `Ub_HitChestStand`.
-    if (u.action === 'move' && !u.base) return;
+    // And from a stance transition: 954 of the 48 recordings' 95,729 fire
+    // states start straight out of one (Kharkov 272wb7fjbj soldier 870,
+    // `Ub_CrouchToLieSg44` to `Ub_LieFireSg44` at 91.22 s); refused, the
+    // fire waited for a round, and one with none was never drawn.
+    if (u.action === 'move' && !u.base && !state) return;
     if (u.action === 'hit' && !u.base && !state) return;
     // A fire state the recording names says its own pose. The flags lag it
     // through a get-up (`Lb_LieToStand` is lying until its chain hands on):
@@ -710,13 +719,19 @@ export class SoldierActions {
    * and `Ub_RunForwardBar1918`), the weapon still put away
    * (`c_AsmHideWeapon` is the lower state's). True when the torso took it.
    */
-  hit(name, { recorded = false } = {}) {
+  hit(name, { recorded = false, at = null } = {}) {
     if (this.dead || this.heldUpper || !name || !this.rig.has(name)) return false;
     if (this.held && /^Lb_Explosion(Forward|Backward)$/.test(this.held)) return false;
     if (this.upper.action === 'reload' && !recorded) return false;
     // Already in it: a new body that resumed the recording's flinch
     // (`resumeRecorded`) is not sent back to its start by the replay's ask.
-    if (recorded && this.upper.action === 'hit' && this.upper.name === name && !this.upper.base) return true;
+    // One left from an earlier blow is (`at`, how far into the recorded
+    // flinch he is): 318 of the 48 recordings' 23,021 flinches come again
+    // under a second after the last. Caen ewz7yresu5 pid 20's second
+    // `Ub_HitChestStand` at 756.70 s, 0.1 s after the first ended, was taken
+    // for the first, still playing on the page, and was never drawn.
+    if (recorded && this.upper.action === 'hit' && this.upper.name === name && !this.upper.base
+        && !(at !== null && this.upper.time > at + HIT_SAME_BLOW)) return true;
     this.enter(this.upper, name, 'hit');
     return true;
   }

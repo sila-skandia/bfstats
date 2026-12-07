@@ -835,10 +835,10 @@ export function createBotVisuals(page) {
    * gaits carry no hit bundle. `recorded` when `name` is the state the
    * recording has him in. True when the torso took it.
    */
-  botBodies.botHit = (bot, name, { recorded = false } = {}) => {
+  botBodies.botHit = (bot, name, { recorded = false, at = null } = {}) => {
     const vis = botVisuals.get(bot?.playerId);
     if (!vis?.rig?.anim || bot.vehicle) return false;
-    return vis.rig.anim.hit(name, { recorded });
+    return vis.rig.anim.hit(name, { recorded, at });
   };
 
   /**

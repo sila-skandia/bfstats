@@ -580,6 +580,23 @@ class LateRecordedStateTests(unittest.TestCase):
         self.assertEqual(("Ub_Fire", "fire"), (d["upper"], d["action"]))
         self.assertNotEqual("Ub_Fire", d["cutUpper"])
 
+    def test_a_recorded_fire_state_takes_the_torso_out_of_a_transition(self) -> None:
+        # 954 of the 48 recordings' 95,729 fire states start straight out of
+        # a stance transition.
+        d = self.r["fireOutOfTransition"]
+        self.assertEqual("move", d["was"])
+        self.assertEqual(("Ub_LieFire", "fire"), (d["upper"], d["action"]))
+        self.assertEqual("move", d["roundAction"])
+
+    def test_a_flinch_asked_again_restarts_an_old_one(self) -> None:
+        # 318 of the 48 recordings' 23,021 flinches come again under a
+        # second after the last.
+        d = self.r["hitAgain"]
+        self.assertGreater(d["firstAt"], 0.5)
+        self.assertEqual("Ub_HitChestStand", d["againName"])
+        self.assertLess(d["againAt"], 0.05)
+        self.assertAlmostEqual(d["resumedAt"], d["keptAt"], places=9)
+
     def test_a_lie_down_left_before_he_lay_gets_no_get_up(self) -> None:
         d = self.r["leftDive"]
         self.assertTrue(d["diving"].endswith("ToLie"))

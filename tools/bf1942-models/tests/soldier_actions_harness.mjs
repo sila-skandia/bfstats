@@ -759,6 +759,40 @@ results.lateRecorded = (() => {
   crouchCut.stanceChanged('stand', 'crouch', { recorded: true });
   out.fireThroughCrouch = { lower: crouchFiring.lower.name, upper: crouchFiring.upper.name, action: crouchFiring.upper.action,
                             cutUpper: crouchCut.upper.name };
+  // A recorded fire state out of a torso transition (Kharkov 272wb7fjbj
+  // soldier 870, `Ub_CrouchToLieSg44` to `Ub_LieFireSg44` at 91.22 s) takes
+  // the torso; a round alone still waits for the transition to end.
+  const outOfDive = new SoldierActions(rig(DRAWS));
+  step(outOfDive, {});
+  outOfDive.stanceChanged('crouch', 'prone', { recorded: true });
+  step(outOfDive, { stance: 'prone', family: 'prone' });
+  const outOfDiveIn = outOfDive.upper.action;
+  outOfDive.fire('Ub_LieFireSg44', { state: true });
+  const roundInDive = new SoldierActions(rig(DRAWS));
+  step(roundInDive, {});
+  roundInDive.stanceChanged('crouch', 'prone', { recorded: true });
+  step(roundInDive, { stance: 'prone', family: 'prone' });
+  roundInDive.fire();
+  out.fireOutOfTransition = { was: outOfDiveIn, upper: outOfDive.upper.name, action: outOfDive.upper.action,
+                              roundAction: roundInDive.upper.action };
+  // A flinch asked again while an earlier one of the same name still plays
+  // (Caen ewz7yresu5 pid 20, 756.70 s): `at` says how far into the
+  // recorded one he is, so the old one gives way; a resumed one at the
+  // recording's time is kept.
+  const twice = new SoldierActions(rig(DRAWS));
+  step(twice, {});
+  twice.hit('Ub_HitChestStand', { recorded: true, at: 0 });
+  for (let i = 0; i < 40; i++) step(twice, {});
+  const firstAt = twice.upper.time;
+  twice.hit('Ub_HitChestStand', { recorded: true, at: 0.02 });
+  const resumedHit = new SoldierActions(rig(DRAWS));
+  step(resumedHit, {});
+  resumedHit.hit('Ub_HitChestStand', { recorded: true, at: 0.3 });
+  step(resumedHit, {});
+  const resumedAt = resumedHit.upper.time;
+  resumedHit.hit('Ub_HitChestStand', { recorded: true, at: 0.32 });
+  out.hitAgain = { firstAt, againAt: twice.upper.time, againName: twice.upper.name,
+                   resumedAt, keptAt: resumedHit.upper.time };
   out.leftDive = { diving: leftDiving, lower: leftDive.lower.name, base: leftDive.lower.base, upperAction: leftDive.upper.action, stance: leftDive.stance };
   // A fire state the recording names keeps its own pose while the flags
   // still read lying (rn299rgm7c pid 0 at 231.06 s, `Ub_FireMedPack` up

@@ -1274,7 +1274,7 @@ export class ReplaySoldiers {
     if (recordedHit && recordedHit !== actor.hitState && live && !dead && !seated) {
       const since = stateEntries(this.player.rec, life.nid, t)?.upper ?? t;
       if (t - since <= HURT_FRESH) {
-        pending = this.bodies?.botHit?.(actor, recordedHit, { recorded: true }) === false;
+        pending = this.bodies?.botHit?.(actor, recordedHit, { recorded: true, at: t - since }) === false;
         flinched = actor.hitAsked !== recordedHit;
         actor.hitAsked = recordedHit;
       }
