@@ -3093,7 +3093,10 @@ export function kitAt(life, t) {
  * with no more than 5 % against (a row written mid-swap), else the other
  * side's that agrees (a kit he picked up before the file began); a tie goes to the
  * kit other lives of his soldier template carry, then by name. A life with no
- * weapon-named state keeps no kit. Returns how many lives it gave one.
+ * weapon-named state keeps no kit. A life the file saw pick a kit up only after
+ * it came into view held another before it: his states up to that pickup name
+ * it, and it goes ahead of the pickup in `life.kits` (`inferred`). Returns how
+ * many lives it gave one.
  */
 export function inferKits(rec, loadouts) {
   const kits = Object.entries(loadouts?.kits ?? {}).filter(([, k]) => k?.weapons?.length);
@@ -3117,24 +3120,12 @@ export function inferKits(rec, loadouts) {
       byTemplate.set(key, (byTemplate.get(key) ?? 0) + 1);
     }
   }
-  let given = 0;
-  for (const life of rec.lives) {
-    if (!life.soldier || life.kits?.length || life.kitTemplate) continue;
-    const entries = rec.stances.get(life.nid);
-    if (!entries?.length) continue;
-    const evidence = new Map();     // `${item}|${weapon}` -> rows
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries instanceof SampleTrack ? entries.sample(i) : entries[i];
-      const weapon = weaponOf(rec.animStates?.[e.upper]?.name);
-      if (!weapon || !Number.isFinite(e.item)) continue;
-      const key = `${e.item}|${weapon}`;
-      evidence.set(key, (evidence.get(key) ?? 0) + 1);
-    }
-    if (!evidence.size) continue;
+  // The kit whose slots agree with `evidence` (`${item}|${weapon}` -> rows): his own side's kits first, then the other side's: a
+  // kit picked up off an enemy before the file began is still his (Raid on Agheila 4dbzkzc6sv: pid 8's British commando runs and
+  // jumps with a German Elite kit's Mp40 from the first tick).
+  const bestKit = (life, evidence) => {
     const team = life.team || (life.pid !== undefined ? teamAt(rec, life.pid, life.created) : 0) || 0;
     let best = null;
-    // His own side's kits first, then the other side's: a kit picked up off an enemy before the file began is still his
-    // (Raid on Agheila 4dbzkzc6sv: pid 8's British commando runs and jumps with a German Elite kit's Mp40 from the first tick).
     for (const ownSide of team ? [true, false] : [false]) {
       for (const [name, kit] of kits) {
         if (ownSide && kit.team && kit.team !== team) continue;
@@ -3156,9 +3147,38 @@ export function inferKits(rec, loadouts) {
       }
       if (best) break;
     }
-    if (!best) continue;
-    life.kitTemplate = best.name;
-    life.kitInferred = true;
+    return best?.name ?? null;
+  };
+  let given = 0;
+  for (const life of rec.lives) {
+    if (!life.soldier || (!life.kits?.length && life.kitTemplate)) continue;
+    // A life the file saw take a kit only later (a pickup off the ground) held another before it, which `kitAt` would give
+    // the first pickup's: Cassino qya2pg7ubh pid 27, a French medic in view from 5.5 s with the Sten, the Colt and the Allied
+    // grenade, drawn with the German medic kit he picked up at 88.6 s. Only his states before that pickup are his first kit's.
+    const before = life.kits?.length ? life.kits[0].t : Infinity;
+    if (!(before > life.created)) continue;
+    const entries = rec.stances.get(life.nid);
+    if (!entries?.length) continue;
+    const evidence = new Map();     // `${item}|${weapon}` -> rows
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries instanceof SampleTrack ? entries.sample(i) : entries[i];
+      if (e.t >= before) break;
+      const weapon = weaponOf(rec.animStates?.[e.upper]?.name);
+      if (!weapon || !Number.isFinite(e.item)) continue;
+      const key = `${e.item}|${weapon}`;
+      evidence.set(key, (evidence.get(key) ?? 0) + 1);
+    }
+    if (!evidence.size) continue;
+    const name = bestKit(life, evidence);
+    if (!name) continue;
+    if (life.kits?.length) {
+      if (name.toLowerCase() === life.kits[0].tmpl.toLowerCase()) continue;
+      life.kits.unshift({ t: life.created, tmpl: name, inferred: true });
+      life.kitTemplate = name;
+    } else {
+      life.kitTemplate = name;
+      life.kitInferred = true;
+    }
     given += 1;
   }
   // A press on foot by such a soldier names his kit now (`f.kitTemplate`).
@@ -3168,6 +3188,7 @@ export function inferKits(rec, loadouts) {
       const nid = controlledAt(rec, f.pid, f.t);
       const life = nid !== null ? lifeAtIn(rec.lives, nid, f.t) : null;
       if (life?.kitInferred) f.kitTemplate = life.kitTemplate;
+      else if (life?.kits?.[0]?.inferred) f.kitTemplate = kitAt(life, f.t);
     }
   }
   return given;

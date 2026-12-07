@@ -54,8 +54,12 @@ class InferredKitTests(unittest.TestCase):
     def test_a_kit_the_file_saw_is_kept(self) -> None:
         self.assertEqual(self.r["seen"], {"kit": "Us_Assault", "inferred": False})
 
+    def test_a_life_seen_before_its_first_pickup_held_the_kit_his_states_name(self) -> None:
+        self.assertEqual(self.r["beforePickup"], ["USMarine_Medic", "German_Medic", 2])
+        self.assertEqual(self.r["pickupAlready"], ["German_Medic", 1])
+
     def test_counts_what_it_gave_and_needs_a_kit_table(self) -> None:
-        self.assertEqual(self.r["given"], 4)
+        self.assertEqual(self.r["given"], 5)
         self.assertEqual(self.r["noTable"], 0)
 
 

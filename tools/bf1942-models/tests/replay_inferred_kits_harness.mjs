@@ -62,6 +62,13 @@ const rec = recordingOf([
   { tmpl: 'USSoldier', team: 2, kits: [{ t: 0, tmpl: 'Us_Assault' }], rows: [[3, 'Ub_RunForwardThompson']] },
   // 7: a weapon both sides carry: his own side's kit, though the other's name sorts first.
   { tmpl: 'GermanSoldier', team: 1, rows: [[3, 'Ub_FireK98Sniper']] },
+  // 8: in view with the Thompson before the file saw him pick up a German medic kit at 0.25 s
+  // (Cassino qya2pg7ubh pid 27): the Thompson's kit until then.
+  { tmpl: 'USSoldier', team: 2, kits: [{ t: 0.25, tmpl: 'German_Medic' }],
+    rows: [[3, 'Ub_RunForwardThompson'], [3, 'Ub_FireThompson'], [3, 'Ub_RunForwardThompson'], [3, 'Ub_RunForwardMp40']] },
+  // 9: the same, his states before the pickup already the pickup's: nothing added.
+  { tmpl: 'USSoldier', team: 2, kits: [{ t: 0.25, tmpl: 'German_Medic' }],
+    rows: [[3, 'Ub_RunForwardMp40'], [3, 'Ub_FireMp40'], [3, 'Ub_RunForwardMp40']] },
 ]);
 const given = inferKits(rec, loadouts);
 const kitOf = i => ({ kit: kitAt(rec.lives[i], 1), inferred: !!rec.lives[i].kitInferred });
@@ -75,5 +82,7 @@ console.log(JSON.stringify({
   deadOnSight: kitOf(5),
   seen: kitOf(6),
   ownSideFirst: kitOf(7),
+  beforePickup: [kitAt(rec.lives[8], 0.1), kitAt(rec.lives[8], 0.3), rec.lives[8].kits.length],
+  pickupAlready: [kitAt(rec.lives[9], 0.1), rec.lives[9].kits.length],
   noTable: inferKits(recordingOf([{ tmpl: 'USSoldier', team: 2, rows: [[3, 'Ub_RunForwardThompson']] }]), null),
 }));
