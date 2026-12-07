@@ -807,9 +807,11 @@ public sealed class ShortsControllerTests : IDisposable
         }
         Assert.Equal([18u, 27u], counts.Order());
 
-        // Flat already: left alone.
+        // Flat already: left alone, and not a Warning — Seq bfstats/Exceptions
+        // matches @Exception on LogWarning(ex) (features/seq-exception-mp4-flattener-plain).
         Assert.False(await flattener.FlattenAsync(path, default));
         Assert.Equal(after, await File.ReadAllBytesAsync(path));
+        Assert.DoesNotContain(said.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -863,11 +865,13 @@ public sealed class ShortsControllerTests : IDisposable
     public async Task Flattener_LeavesAPlainOrBrokenFile_AsItCame()
     {
         Directory.CreateDirectory(directory);
-        var flattener = new Mp4Flattener(NullLogger<Mp4Flattener>.Instance);
+        var said = new Said();
+        var flattener = new Mp4Flattener(said);
         var plain = Path.Combine(directory, "plain.mp4");
         await File.WriteAllBytesAsync(plain, Mp4);
         Assert.False(await flattener.FlattenAsync(plain, default));
         Assert.Equal(Mp4, await File.ReadAllBytesAsync(plain));
+        said.Lines.Clear();
 
         // A fragmented file cut off half way through its media.
         var fixture = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Shorts", "Fixtures", "fragmented.mp4"));
@@ -877,6 +881,7 @@ public sealed class ShortsControllerTests : IDisposable
         Assert.False(await flattener.FlattenAsync(broken, default));
         Assert.Equal(cut, await File.ReadAllBytesAsync(broken));
         Assert.Single(Directory.GetFiles(directory, "broken*"));
+        Assert.Contains(said.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
     }
 
     [Fact]
