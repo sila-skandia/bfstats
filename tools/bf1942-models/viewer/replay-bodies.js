@@ -1517,8 +1517,11 @@ export class ReplaySoldiers {
     // 30 times a second and a stab can come and go between two samples, or
     // stand in a reload state: 571.32 and 572.42 on 5txd9vj8ap) is still the
     // alternate fire's thrust, never the knife's primary swing: the round is
-    // the stab FireArms' own (`CommandoKnifeStab`, `EliteKnifeStab`).
-    if (/stab$/i.test(weapon ?? '')) {
+    // the stab FireArms' own (`CommandoKnifeStab`, `EliteKnifeStab`), or a
+    // Road to Rome bayonet's (`No4BayonetStabFireArm`, `K98BayonetStabFireArm`:
+    // qya2pg7ubh 169.62 and 171.52, thrusts the recorder sampled no
+    // `Ub_AltFire` for, were drawn as the rifle's shot).
+    if (/stab(firearms?)?$/i.test(weapon ?? '')) {
       if (!actor.stabState) this.bodies?.botStabbed?.(actor);
     } else if (!actor.stabState) {
       actor.firingUntil = t + TRIGGER_HOLD;
