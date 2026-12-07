@@ -667,5 +667,45 @@ class CompactAnimationTests(unittest.TestCase):
         self.assertNotIn("interpolation", compact._animations[0]["samplers"][0])
 
 
+class HeldStillTorsoTests(unittest.TestCase):
+    """A still crouch torso whose third-person file the install lacks (Road to
+    Rome's `Ub_CrouchStengun`, `extract_pose.STILL_HOLDS`): the engine keeps
+    the state with no third-person clip and the torso holds the pose it
+    entered with, so the grip bundle carries the crouch-walk's torso held on
+    its first frame, and a renderer still has a crouch to bind."""
+
+    def export(self, out: Path, crouch_state: bool) -> dict:
+        m = machine()
+        if crouch_state:
+            # Kept by the engine for its first-person clip; no 3P clip.
+            state = animstates.State("Ub_CrouchColt", morph_factor=0.7, return_to=None)
+            state.clips.append(animstates.ClipRef("t/1p/crouch_colt_1p.baf", 0.8, "1"))
+            m.states["ub_crouchcolt"] = state
+        return extract_pose.export_gait_clips(
+            m, FakePool(FILES), skeleton(), ["Colt"], out)
+
+    def test_the_crouch_is_the_crouch_walks_first_frame_held(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            manifest = self.export(out, crouch_state=True)
+            path = out / "gaits" / "anims.gait.glb"
+            names = [a["name"] for a in bundle(path)["animations"]]
+            self.assertIn("crouch.upper", names)
+            self.assertEqual(
+                {"anims/crouch": "anims/crouch_upper_colt.baf frame 0"}, manifest["held"])
+            times, values = keyframes(path, "crouch.upper", "Bip01 Spine", "translation")
+            walk_times, walk_values = keyframes(path, "crouchwalk.upper", "Bip01 Spine", "translation")
+            self.assertTrue(all(v == values[0] for v in values))
+            self.assertEqual(walk_values[0], values[0])
+
+    def test_a_weapon_with_no_crouch_state_gets_none(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            manifest = self.export(out, crouch_state=False)
+            names = [a["name"] for a in bundle(out / "gaits" / "anims.gait.glb")["animations"]]
+            self.assertNotIn("crouch.upper", names)
+            self.assertNotIn("held", manifest)
+
+
 if __name__ == "__main__":
     unittest.main()

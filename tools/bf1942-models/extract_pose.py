@@ -880,6 +880,31 @@ def timeline_tracks(frames: list[dict], period: float,
     return tracks
 
 
+# A still torso (`Ub_Crouch<W>`) whose third-person file the install lacks.
+# The engine keeps such a copy for its first-person clip and adds no
+# third-person one (ledger ANIM-16), and with no clip `updateAnimations` applies
+# nothing to the torso: it holds the pose it had when the state was entered,
+# over legs that play `Lb_Crouch` as usual. Road to Rome's Sten is the case:
+# `copyState2 Stengun` asks for `3PCrouchBreathUpperStengun.baf` and the
+# archive spells it `3PCrouchBreathUppeStengun.baf`. Of 665 entries into
+# `Ub_CrouchStengun` in the 2026-12 public recordings, 329 come from the fire
+# and most of the rest from a crouched move (`Ub_CrouchForward`,
+# `Ub_CrouchStrafe*`, `Ub_LieToCrouch`): the crouched aim. So the still is
+# that move's torso held on its first frame. Without it the grip had no
+# `crouch.upper`, and a renderer, finding no crouch to bind, drew every
+# crouching Sten gunner standing up (Cassino qya2pg7ubh 60-120 s: 19 of 31
+# crouches, the browser and the Unreal port alike).
+STILL_HOLDS: dict[str, str] = {"crouch": "CrouchForward"}
+
+
+def still_hold(machine: animstates.StateMachine, meshes: ArchivePool,
+               weapon: str, key: str):
+    """`(ref, animation)` of the move whose torso a missing still holds, or None."""
+    ref = machine.clip_3p(f"{UPPER_PREFIX}{STILL_HOLDS[key]}", weapon)
+    animation = read_clip(meshes, ref.path) if ref is not None else None
+    return (ref, animation) if animation is not None else None
+
+
 def clip_period(speed: float) -> float:
     """Seconds per pass of a clip at `speed`, as `clip_timeline` lays it out: a
     speed-0 clip is a hold of frame 0, given the same 1 s `clip_timeline` gives
@@ -1248,12 +1273,31 @@ def export_gait_clips(machine: animstates.StateMachine, meshes: ArchivePool,
         states: dict[str, dict] = {}
         for key, _lower_state, family in SHARED_TIMELINES:
             ref = machine.clip_3p(f"{UPPER_PREFIX}{family}", representative)
-            if ref is None:
+            kept = machine.state(f"{UPPER_PREFIX}{family}{representative}") is not None
+            if ref is None and not (kept and key in STILL_HOLDS):
                 continue
-            animation = read_clip(meshes, ref.path)
-            if animation is None:
+            animation = read_clip(meshes, ref.path) if ref is not None else None
+            held = None
+            if animation is None and key in STILL_HOLDS:
+                held = still_hold(machine, meshes, representative, key)
+            if animation is None and held is None:
                 manifest["errors"][f"{grip}/{key}"] = (
                     f"upper clip unreadable: {ref.path}")
+                continue
+            if held is not None:
+                # A still torso whose file the install lacks (STILL_HOLDS).
+                ref, animation = held
+                frames, _ = clip_timeline(animation, ref.speed, skeleton, ref.loops)
+                frames, period = frames[:1], 1.0
+                manifest.setdefault("held", {})[f"{grip}/{key}"] = (
+                    f"{ref.path} frame 0")
+                clips.append((f"{key}.upper", frames, period, True))
+                meta[key] = {"clip": ref.path, "speed": 0, "frames": 1,
+                             "period": period, "loop": True, "held": True}
+                states[f"{key}.upper"] = {
+                    **state_meta(machine.state(f"{UPPER_PREFIX}{family}{representative}"),
+                                 representative),
+                    "frames": 1, "period": period}
                 continue
             frames, period = clip_timeline(animation, ref.speed, skeleton, ref.loops)
             clips.append((f"{key}.upper", frames, period, ref.loops))
