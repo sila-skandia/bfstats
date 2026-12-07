@@ -846,11 +846,16 @@ export function createBotVisuals(page) {
    */
   botBodies.botReloaded = bot => {
     const vis = botVisuals.get(bot?.playerId);
-    if (!vis?.rig?.anim || bot.vehicle) return;
+    if (!vis?.rig?.anim || bot.vehicle) return true;
     const held = bot.weaponAi?.name ?? null;
-    if (held && vis.weapon && held.toLowerCase() !== vis.weapon.toLowerCase()) return;
-    if (vis.rig.anim.upper.action === 'reload') return;
+    if (held && vis.weapon && held.toLowerCase() !== vis.weapon.toLowerCase()) return true;
+    if (vis.rig.anim.upper.action === 'reload') return true;
+    // A held pair (a ladder's, the parachute's) still on his torso refuses
+    // the change (`SoldierActions.reload`); false asks the replay to try
+    // again once the presentation has let it go.
+    if (vis.rig.anim.heldUpper || vis.rig.anim.heldStowed) return false;
     vis.rig.anim.reload();
+    return true;
   };
 
   /** The bot's magazine for the weapon in his hands (`bot-referee.js`

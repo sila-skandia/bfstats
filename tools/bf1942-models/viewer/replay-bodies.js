@@ -457,6 +457,7 @@ export class ReplaySoldiers {
     actor.firingUntil = -Infinity;
     actor.seat = null;
     actor.reloading = false;
+    actor.reloadPending = false;
   }
 
   /** Whose ears the listener is: the followed man's in his first person
@@ -1106,11 +1107,18 @@ export class ReplaySoldiers {
     // says when a magazine went in, so none played until now.
     const reloading = Boolean(body?.reloading) && !dead;
     if (reloading && !actor.reloading) {
-      this.bodies?.botReloaded?.(actor);
+      // A reload the torso refuses only because a held pair still holds it
+      // (`botReloaded` false: he stepped off a ladder straight into the
+      // change, Aberdeen `9qua8a26aj` pid 8 at 315.95 s, before the visuals
+      // let the ladder go) is asked for again on the next frame. Taken as
+      // done on the first ask, it never played.
+      const took = this.bodies?.botReloaded?.(actor) !== false;
+      const asked = actor.reloadPending;
+      actor.reloadPending = !took;
       // And its sound: `FireArms::Reload` triggers the weapon's Reload slot
       // as the change starts (SND-17), heard at him -- only as playback walks
       // into a fresh one, not on a seek that lands mid-change.
-      if (this.player.playing && !this.dragging) {
+      if (!asked && this.player.playing && !this.dragging) {
         const weapon = actor.weaponAi?.name ?? actor.kitPrimary;
         if (weapon && actor.recordedUpperAt <= FIRE_STATE_FRESH) {
           // Every vanilla reload load stops at a metre: the followed man's is
@@ -1121,7 +1129,8 @@ export class ReplaySoldiers {
         }
       }
     }
-    actor.reloading = reloading;
+    if (!reloading) actor.reloadPending = false;
+    actor.reloading = reloading && !actor.reloadPending;
     // A blow he lives through: his grunt, and his torso's flinch.
     this.hurt(actor, life, body, t, dead, Boolean(seated));
     // His death, when playback walks across it: his cry at the blow, and
@@ -1431,6 +1440,7 @@ export class ReplaySoldiers {
     actor.heldItem = null;
     actor.heldWeapon = undefined;
     actor.reloading = false;
+    actor.reloadPending = false;
     actor.hitState = null;
     actor.hurtAt = undefined;
     actor.fireState = null;
