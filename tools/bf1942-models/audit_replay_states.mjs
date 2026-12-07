@@ -611,7 +611,19 @@ async function main() {
       // infers them (replay.js load), so the kit check judges those lives too.
       const inferred = inferKits && sampled.loadouts ? inferKits(rec, sampled.loadouts) : 0;
       // The tree's torso states with no third-person clip, which the upper check excuses.
-      const tree = w.mod && w.mod !== 'bf1942' ? `mods/${w.mod}/` : '';
+      // The pack the page plays the level in (mods.js `packWithLevel`): a client's Hellendoorn tagged bf1942 (gb8ft8napv) is
+      // Secret Weapons', whose elite knife reload has no third-person clip.
+      const family = ['bf1942', 'xpack1', 'xpack2'];
+      let pack = String(w.mod || 'bf1942').toLowerCase();
+      if (family.includes(pack) && w.level) {
+        const rowsOf = id => fetch(`${BASE}/maps/${id === 'bf1942' ? '' : `mods/${id}/`}maps.json`)
+          .then(r => (r.ok ? r.json() : null)).then(l => (Array.isArray(l) ? l : null)).catch(() => null);
+        const has = rows => rows?.some(e => String(e?.name ?? '').toLowerCase() === String(w.level).toLowerCase());
+        if (!has(await rowsOf(pack))) {
+          for (const other of family) if (other !== pack && has(await rowsOf(other))) { pack = other; break; }
+        }
+      }
+      const tree = pack !== 'bf1942' ? `mods/${pack}/` : '';
       const gaits = await fetch(`${BASE}/models/${tree}poses/gaits/gaits.json`).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const result = auditFrames(rec, frames, h, { ...opts, firstPersonOnly: gaits?.stateMachine?.firstPersonOnly ?? [] });
       result.inferredKits = inferred;
