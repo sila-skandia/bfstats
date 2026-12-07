@@ -1449,10 +1449,16 @@ export function createBotVisuals(page) {
       // His legs turned toward a strafe and his spine back to his aim
       // (`strafe-lean.js`, ledger ANIM-21), before the aim bend, which then
       // carries the pitch alone: the engine's lean takes the twist's place.
+      // A swimmer leans too: updateAnimations (lnxded 0x0826e630) skips the
+      // lean block (0x826ec59) only when +0x23c is past 100.0 and either
+      // +0x268 is clear or he sits in a vehicle, and lays it on testing only
+      // the lying flag 0x40 (the lie pitch limits). There is no swim test, so
+      // a swimmer stroking sideways leans as a runner does (cfpgwfjku8,
+      // ewz7yresu5). A held pose (a blast, the chute) still holds square.
       let aim = bot.aim;
       if (bot.strafeLean !== undefined) {
         if (vis.strafeLean?.scene !== vis.rig.scene) vis.strafeLean = makeStrafeLean(vis.rig.scene);
-        leanBody(vis.strafeLean, vis.group, swimWant || heldWant ? 0 : bot.strafeLean);
+        leanBody(vis.strafeLean, vis.group, heldWant ? 0 : bot.strafeLean);
         if (vis.strafeLean.value && aim) aim = { ...aim, twist: 0 };
       }
       if (bot.aim !== undefined) {
