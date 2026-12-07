@@ -814,6 +814,30 @@ export class SoldierActions {
   }
 
   /**
+   * Back in the client's scope after it lost him: the recorder's `d`, then an
+   * `o` of the same object. The retail client deleted his ghost and builds a
+   * new soldier when he returns, whose machines start in the states the
+   * server sends, so nothing he was playing out carries across the gap. The
+   * body here is kept, frozen where he left: each half drops the one-shot it
+   * was in (a held or swim pose is its own follower's), the states the
+   * recording holds are entered afresh (`followRecorded`), and the next step
+   * resumes the torso action the recording is in (`resumeRecorded`). Across
+   * the 48 recordings 729 men left mid-action and came back in another
+   * state; Aberdeen 2gn4qyjpxy pid 30 left mid-`Ub_StandReloadBazooka` at
+   * 2090.37 s, came back strafing at 2094.16 s, and was drawn finishing the
+   * reload to 2095.2 s.
+   */
+  rejoin() {
+    if (this.dead) return;
+    for (const h of [this.lower, this.upper]) {
+      if (h.base || h.action === 'held' || h.action === 'swim') continue;
+      this.enterBase(h, true);
+    }
+    this.recorded = { lower: null, upper: null };
+    this.resumePending = true;
+  }
+
+  /**
    * The item in the hands changed: the draw, `Ub_StandRaiseWeapon`,
    * `Ub_CrouchRaiseWeapon` or `Ub_LieRaiseWeapon` by the pose the legs hold
    * (the engine sets `Ub_<Pose>RaiseWeapon<W>` by name; each cuts in,

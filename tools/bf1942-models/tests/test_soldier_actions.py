@@ -625,6 +625,21 @@ class LateRecordedStateTests(unittest.TestCase):
         self.assertAlmostEqual(0.2, d["third"], places=6)
         self.assertIsNone(d["notReload"])
 
+    def test_a_man_back_in_scope_drops_what_he_left_in(self) -> None:
+        # Aberdeen 2gn4qyjpxy pid 30 left the recorder's scope mid-reload at
+        # 2090.37 s and came back strafing at 2094.16 s: the retail client
+        # built his ghost afresh, and the page drew the old reload to 2095.2 s.
+        d = self.r["rejoin"]
+        self.assertAlmostEqual(0.5, d["goneTime"], places=3)
+        self.assertTrue(d["dropped"]["base"])
+        self.assertIsNone(d["dropped"]["action"])
+        self.assertTrue(d["after"]["base"])
+        self.assertIsNone(d["after"]["action"])
+        # Still reloading in the recording: in again where the recording has him.
+        self.assertEqual("Ub_StandReload", d["resumed"]["name"])
+        self.assertAlmostEqual(1.2 + 1 / 60, d["resumed"]["time"], places=3)
+        self.assertTrue(d["deadKept"])
+
     def test_a_lie_down_left_before_he_lay_gets_no_get_up(self) -> None:
         d = self.r["leftDive"]
         self.assertTrue(d["diving"].endswith("ToLie"))

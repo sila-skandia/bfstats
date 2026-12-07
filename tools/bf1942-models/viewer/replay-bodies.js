@@ -530,7 +530,10 @@ export class ReplaySoldiers {
       const place = () => { drawn = this.place(actor, pid, nid, at, hulls, loadouts); };
       if (guard) guard.item(`player ${pid}'s soldier`, actor, place);
       else place();
-      if (drawn) this.drawn.push(actor);
+      if (drawn) {
+        this.drawn.push(actor);
+        actor.shownAt = at;
+      }
     }
     if (!this.bodies) return;
     for (const actor of this.drawn) {
@@ -541,6 +544,7 @@ export class ReplaySoldiers {
     // Whoever the recording has nothing of this frame (out of the client's
     // range, spawning, gone) is not drawn at his last pose.
     const shown = new Set(this.drawn.map(a => a.playerId));
+    this.shownLast = shown;
     for (const [id, vis] of this.bodies.botVisuals ?? []) {
       if (shown.has(id)) continue;
       vis.group.visible = false;
@@ -995,7 +999,8 @@ export class ReplaySoldiers {
     }
     this.bindLife(actor, life, loadouts, t);
     actor.life = life;
-    const replicated = life.replicated.some(([from, to]) => t >= from && t < to);
+    const span = life.replicated.find(([from, to]) => t >= from && t < to);
+    const replicated = Boolean(span);
     const dead = life.diedAt !== undefined && t >= life.diedAt;
     // Where he is: his soldier's recorded pose, or his seat's hull.
     const root = rootOf(rec, nid, t, pid);
@@ -1011,6 +1016,14 @@ export class ReplaySoldiers {
     // A pose that is not all numbers draws nothing, and the renderer and
     // the name tags read him from it.
     if (!pose || !pose.p.every(Number.isFinite) || !pose.q.every(Number.isFinite)) return false;
+    // Back in the client's scope after it lost him (the recorder's `d`, then
+    // an `o` of the same object), hidden since, on a frame that is no seek:
+    // his torso drops what it was playing out when he left
+    // (`SoldierActions.rejoin`). Aberdeen 2gn4qyjpxy pid 30 came back
+    // strafing at 2094.16 s and was drawn finishing the reload he left in.
+    if (span && actor.shownAt < span[0] && !this.shownLast?.has(actor.playerId) && !this.snap && !this.dragging) {
+      this.bodies?.botRejoin?.(actor);
+    }
     const s = actor.state.soldier;
     s.x = pose.p[0]; s.y = pose.p[1]; s.z = pose.p[2];
     _q.set(pose.q[0], pose.q[1], pose.q[2], pose.q[3]).multiply(SOLDIER_YAW_FLIP);

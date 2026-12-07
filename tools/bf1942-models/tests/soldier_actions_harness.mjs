@@ -830,6 +830,31 @@ results.lateRecorded = (() => {
     third: no4Body().reloadAgain('Ub_StandReload', 2 * reloadDur + 0.2, reloadDur * 0.5),
     notReload: no4Body().reloadAgain('Ub_Fire', reloadDur + 0.1, reloadDur),
   };
+  // A man back in the client's scope (Aberdeen 2gn4qyjpxy pid 30, out mid-
+  // reload at 2090.37 s, back strafing at 2094.16 s): the torso drops the
+  // reload it froze in, and goes into one the recording is still in.
+  const gone = no4Body();
+  gone.reload('Ub_StandReload', 0);
+  for (let i = 0; i < 30; i++) step(gone, {});
+  const goneTime = +gone.upper.time.toFixed(4);
+  gone.rejoin();
+  const dropped = { base: gone.upper.base, action: gone.upper.action };
+  step(gone, { recorded: { lower: 'Lb_StrafeRight', upper: 'Ub_StrafeRight', at: { lower: 0, upper: 0 }, action: null } });
+  const still = no4Body();
+  still.reload('Ub_StandReload', 0);
+  for (let i = 0; i < 30; i++) step(still, {});
+  still.rejoin();
+  step(still, { recorded: { lower: 'Lb_RunForward', upper: 'Ub_StandReload', at: { lower: 0, upper: 1.2 },
+                            action: { name: 'Ub_StandReload', at: 1.2 } } });
+  const dead = no4Body();
+  dead.die('Lb_DieLie', 'Ub_DieLie');
+  const deadUpper = dead.upper.name;
+  dead.rejoin();
+  out.rejoin = {
+    goneTime, dropped, after: { base: gone.upper.base, action: gone.upper.action },
+    resumed: { name: still.upper.name, time: +still.upper.time.toFixed(4) },
+    deadKept: dead.upper.name === deadUpper && dead.dead,
+  };
   // A fire state the recording names keeps its own pose while the flags
   // still read lying (rn299rgm7c pid 0 at 231.06 s, `Ub_FireMedPack` up
   // through `Lb_LieToStand`); a round alone fires in the body's stance.

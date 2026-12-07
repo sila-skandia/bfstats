@@ -902,6 +902,15 @@ export function createBotVisuals(page) {
     return vis.rig.anim.reloadAgain(recordedAction(bot.recordedUpper), into, left);
   };
 
+  /** A replayed man back in the client's scope: his torso drops what it was
+   *  playing out when he left (`SoldierActions.rejoin`). */
+  botBodies.botRejoin = (bot) => {
+    const vis = botVisuals.get(bot?.playerId);
+    if (!vis?.rig?.anim) return false;
+    vis.rig.anim.rejoin();
+    return true;
+  };
+
   /** The bot's magazine for the weapon in his hands (`bot-referee.js`
    *  `magazineTick`): a reload that has just begun starts the torso's -- the
    *  clock coming off zero, or starting over (a fresh magazine change begun
