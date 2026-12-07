@@ -3090,7 +3090,8 @@ export function kitAt(life, t) {
  * its upper state ends in the weapon's name (`Ub_RunForwardThompson` at item
  * 3, `Ub_FireGrenadeAllies` at item 4). The kit is the one of his side
  * (`loadouts.json` `team`) whose `weapons[].slot` agree with those pairs,
- * with no more than 5 % against (a row written mid-swap); a tie goes to the
+ * with no more than 5 % against (a row written mid-swap), else the other
+ * side's that agrees (a kit he picked up before the file began); a tie goes to the
  * kit other lives of his soldier template carry, then by name. A life with no
  * weapon-named state keeps no kit. Returns how many lives it gave one.
  */
@@ -3132,23 +3133,28 @@ export function inferKits(rec, loadouts) {
     if (!evidence.size) continue;
     const team = life.team || (life.pid !== undefined ? teamAt(rec, life.pid, life.created) : 0) || 0;
     let best = null;
-    for (const [name, kit] of kits) {
-      if (team && kit.team && kit.team !== team) continue;
-      let agree = 0;
-      let against = 0;
-      for (const [key, n] of evidence) {
-        const [item, weapon] = key.split('|');
-        const slot = kit.weapons.find(w => w.slot === Number(item))?.weapon;
-        if (slot && slot.toLowerCase() === weapon) agree += n;
-        else against += n;
+    // His own side's kits first, then the other side's: a kit picked up off an enemy before the file began is still his
+    // (Raid on Agheila 4dbzkzc6sv: pid 8's British commando runs and jumps with a German Elite kit's Mp40 from the first tick).
+    for (const ownSide of team ? [true, false] : [false]) {
+      for (const [name, kit] of kits) {
+        if (ownSide && kit.team && kit.team !== team) continue;
+        let agree = 0;
+        let against = 0;
+        for (const [key, n] of evidence) {
+          const [item, weapon] = key.split('|');
+          const slot = kit.weapons.find(w => w.slot === Number(item))?.weapon;
+          if (slot && slot.toLowerCase() === weapon) agree += n;
+          else against += n;
+        }
+        if (!agree || against > 0.05 * (agree + against)) continue;
+        const seen = byTemplate.get(`${String(life.tmpl ?? '').toLowerCase()}|${name.toLowerCase()}`) ?? 0;
+        const score = [agree - against, seen];
+        if (!best || score[0] > best.score[0] || (score[0] === best.score[0]
+            && (score[1] > best.score[1] || (score[1] === best.score[1] && name < best.name)))) {
+          best = { name, score };
+        }
       }
-      if (!agree || against > 0.05 * (agree + against)) continue;
-      const seen = byTemplate.get(`${String(life.tmpl ?? '').toLowerCase()}|${name.toLowerCase()}`) ?? 0;
-      const score = [agree - against, seen];
-      if (!best || score[0] > best.score[0] || (score[0] === best.score[0]
-          && (score[1] > best.score[1] || (score[1] === best.score[1] && name < best.name)))) {
-        best = { name, score };
-      }
+      if (best) break;
     }
     if (!best) continue;
     life.kitTemplate = best.name;

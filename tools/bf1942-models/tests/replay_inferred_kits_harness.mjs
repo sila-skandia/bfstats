@@ -19,6 +19,8 @@ const loadouts = { kits: {
   Us_Assault: { team: 2, weapons: slots([[1, 'KnifeAllies'], [2, 'Colt'], [3, 'Bar1918'], [4, 'GrenadeAllies']]) },
   German_Medic: { team: 1, weapons: slots([[1, 'KnifeAxis'], [2, 'WalterP38'], [3, 'Mp40'], [4, 'GrenadeAxis']]) },
   German_Medic_Desert: { team: 1, weapons: slots([[1, 'KnifeAxis'], [2, 'WalterP38'], [3, 'Mp40'], [4, 'GrenadeAxis']]) },
+  Allies_Scout: { team: 2, weapons: slots([[1, 'KnifeAllies'], [3, 'K98Sniper']]) },
+  Axis_Scout: { team: 1, weapons: slots([[1, 'KnifeAxis'], [3, 'K98Sniper']]) },
 } };
 
 // One soldier life per `rows` entry ([item, upper state] rows), nid 10 up.
@@ -50,12 +52,16 @@ const rec = recordingOf([
   // 3: a Thompson at slot 3 with too much against it (the Bar at 3 twice).
   { tmpl: 'USSoldier', team: 2, rows: [[3, 'Ub_RunForwardThompson'], [3, 'Ub_RunForwardThompson'],
     [3, 'Ub_FireBar1918'], [3, 'Ub_FireBar1918']] },
-  // 4: an Allied weapon on the Axis side: no kit of his side agrees.
+  // 4: an Allied weapon on the Axis side: no kit of his side agrees, so the
+  // Allied kit he picked up before the file began (Raid on Agheila 4dbzkzc6sv
+  // pid 8, a British commando with a German kit's Mp40 from the first tick).
   { tmpl: 'GermanSoldier', team: 1, rows: [[3, 'Ub_RunForwardThompson']] },
   // 5: dead on first sight, no weapon named.
   { tmpl: 'USSoldier', team: 2, rows: [[255, 'Ub_DieLie']] },
   // 6: a kit the file saw is never replaced.
   { tmpl: 'USSoldier', team: 2, kits: [{ t: 0, tmpl: 'Us_Assault' }], rows: [[3, 'Ub_RunForwardThompson']] },
+  // 7: a weapon both sides carry: his own side's kit, though the other's name sorts first.
+  { tmpl: 'GermanSoldier', team: 1, rows: [[3, 'Ub_FireK98Sniper']] },
 ]);
 const given = inferKits(rec, loadouts);
 const kitOf = i => ({ kit: kitAt(rec.lives[i], 1), inferred: !!rec.lives[i].kitInferred });
@@ -68,5 +74,6 @@ console.log(JSON.stringify({
   wrongSide: kitOf(4),
   deadOnSight: kitOf(5),
   seen: kitOf(6),
+  ownSideFirst: kitOf(7),
   noTable: inferKits(recordingOf([{ tmpl: 'USSoldier', team: 2, rows: [[3, 'Ub_RunForwardThompson']] }]), null),
 }));

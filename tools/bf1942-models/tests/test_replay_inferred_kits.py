@@ -43,8 +43,10 @@ class InferredKitTests(unittest.TestCase):
     def test_more_than_a_twentieth_against_gives_no_kit(self) -> None:
         self.assertEqual(self.r["against"], {"kit": None, "inferred": False})
 
-    def test_only_a_kit_of_his_side(self) -> None:
-        self.assertEqual(self.r["wrongSide"], {"kit": None, "inferred": False})
+    def test_the_other_sides_kit_only_when_none_of_his_agrees(self) -> None:
+        # A kit picked up off the other side before the file began is still his.
+        self.assertEqual(self.r["wrongSide"], {"kit": "USMarine_Medic", "inferred": True})
+        self.assertEqual(self.r["ownSideFirst"], {"kit": "Axis_Scout", "inferred": True})
 
     def test_a_life_with_no_weapon_named_keeps_no_kit(self) -> None:
         self.assertEqual(self.r["deadOnSight"], {"kit": None, "inferred": False})
@@ -53,7 +55,7 @@ class InferredKitTests(unittest.TestCase):
         self.assertEqual(self.r["seen"], {"kit": "Us_Assault", "inferred": False})
 
     def test_counts_what_it_gave_and_needs_a_kit_table(self) -> None:
-        self.assertEqual(self.r["given"], 2)
+        self.assertEqual(self.r["given"], 4)
         self.assertEqual(self.r["noTable"], 0)
 
 
