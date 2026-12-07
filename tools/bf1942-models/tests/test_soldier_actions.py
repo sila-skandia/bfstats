@@ -393,6 +393,15 @@ class BundleStateTests(unittest.TestCase):
         self.assertEqual("Ub_HitChestStand", hit["recordedCut"])
         # A tree baked before the hit bundle plays none.
         self.assertFalse(hit["bareTook"])
+        # A swimmer flinches too (x4qfucew66 Midway 1298.12 s): the torso
+        # leaves the swim for the hit and hands to the aim, the legs tread on.
+        self.assertEqual("Ub_Floating", hit["swimBefore"])
+        self.assertTrue(hit["swimTook"])
+        self.assertEqual({"upper": "Ub_HitChestStand", "lower": "Lb_Floating"}, hit["swimDuring"])
+        self.assertEqual({"upper": "stand.upper", "base": True, "lower": "Lb_Floating"}, hit["swimAfter"])
+        # A shot during the flinch leaves it be; once it is over, he fires.
+        self.assertEqual("Ub_HitChestStand", hit["fireDuringHit"])
+        self.assertEqual("Ub_Fire", hit["fireAfterHit"])
 
 
 class ReverseGaitTests(unittest.TestCase):

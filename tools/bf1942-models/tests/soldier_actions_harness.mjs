@@ -500,7 +500,35 @@ results.reverse = (() => {
   const recordedCut = a.upper.name;
   const bare = new SoldierActions(rig(THOMPSON));
   run(bare, 0.2, { gait: 'idle' }, []);
+  // A swimmer shot who lives (x4qfucew66, Midway, 1298.12 s: `Lb_Floating`
+  // under `Ub_HitChestStand`, then `Ub_StandAimBar1918`): the torso flinches
+  // in the water too and hands to the aim; the legs keep treading water.
+  const SWIM = {
+    ...HIT,
+    Lb_Floating: { speed: 0.4, loop: true, morph: 4.0 },
+    Ub_Floating: { speed: 0.4, loop: true, morph: 4.0 },
+  };
+  const swimmer = new SoldierActions(rig(SWIM));
+  const pair = { lower: 'Lb_Floating', upper: 'Ub_Floating' };
+  run(swimmer, 0.2, { swim: pair }, []);
+  const swimBefore = swimmer.upper.name;
+  const swimTook = swimmer.hit('Ub_HitChestStand', { recorded: true });
+  const swimDuring = { upper: swimmer.upper.name, lower: swimmer.lower.name };
+  run(swimmer, 1.2, { swim: pair }, [], 0.2);
+  const swimAfter = { upper: swimmer.upper.name, base: swimmer.upper.base, lower: swimmer.lower.name };
+  // A shot during the flinch (Kharkov 272wb7fjbj soldier 739, 62.62-63.66 s:
+  // eight Sg44 rounds, the torso in `Ub_HitChestStand` throughout): the hit
+  // takes no `c_PIFire`; the round flies and the torso finishes its flinch.
+  const shooter = new SoldierActions(rig(HIT));
+  run(shooter, 0.2, { gait: 'idle' }, []);
+  shooter.hit('Ub_HitChestStand', { recorded: true });
+  shooter.fire();
+  const fireDuringHit = shooter.upper.name;
+  run(shooter, 1.2, { gait: 'idle' }, [], 0.2);
+  shooter.fire();
+  const fireAfterHit = shooter.upper.name;
   results.hit = { took, lowerBefore, during, after, reloadTook, reloadKept, recordedTook, recordedCut,
+                  swimBefore, swimTook, swimDuring, swimAfter, fireDuringHit, fireAfterHit,
                   bareTook: bare.hit('Ub_HitChestStand'),
                   entered: log.filter(e => /Hit/.test(e.name)).map(e => [e.half, e.name, e.morph]) };
 }

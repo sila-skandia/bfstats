@@ -851,9 +851,13 @@ export function createBotVisuals(page) {
     if (held && vis.weapon && held.toLowerCase() !== vis.weapon.toLowerCase()) return true;
     if (vis.rig.anim.upper.action === 'reload') return true;
     // A held pair (a ladder's, the parachute's) still on his torso refuses
-    // the change (`SoldierActions.reload`); false asks the replay to try
+    // the change (`SoldierActions.reload`), and so does the water he has just
+    // left: the visuals let the swim go on their own step, after this, and
+    // the recording's reload can start on the frame its swim ends (Kharkov
+    // 272wb7fjbj soldier 933, `Lb_EndSwim` 113.34 s, then `Lb_RunForward`
+    // under `Ub_StandReloadBazooka` 113.77 s). False asks the replay to try
     // again once the presentation has let it go.
-    if (vis.rig.anim.heldUpper || vis.rig.anim.heldStowed) return false;
+    if (vis.rig.anim.heldUpper || vis.rig.anim.heldStowed || vis.rig.anim.swim) return false;
     vis.rig.anim.reload();
     return true;
   };

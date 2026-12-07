@@ -611,8 +611,10 @@ export class SoldierActions {
     if (this.dead || this.swim || this.heldStowed || this.heldUpper) return;
     const u = this.upper;
     // The transition states take no `c_PIFire`; the round flies, the torso
-    // finishes lying down.
-    if (u.action === 'move' && !u.base) return;
+    // finishes lying down. Nor does a hit's flinch: Kharkov 272wb7fjbj
+    // soldier 739 put eight Sg44 rounds out 62.62-63.66 s with his torso in
+    // `Ub_HitChestStand` throughout, and only then went back to the fire.
+    if ((u.action === 'move' || u.action === 'hit') && !u.base) return;
     const name = this.stance === 'prone' ? 'Ub_LieFire' : 'Ub_Fire';
     if (!this.rig.has(name)) return;
     // An automatic already firing keeps its loop running.
@@ -649,11 +651,17 @@ export class SoldierActions {
    * the state its recording names, with `recorded`: the engine took the blow
    * on the torso, so its reload was over, and a reload the page still plays
    * (its clip outlasting the recorded one) gives way. On 8t224pppqe six
-   * recorded flinches fell in such a tail (audit_replay_states.mjs). True
-   * when the torso took it.
+   * recorded flinches fell in such a tail (audit_replay_states.mjs). The
+   * water is no gate: `handleDamage` sets the torso of a swimmer too, over
+   * legs that keep treading water, and the one-shot hands to the aim, not
+   * back to the swim's torso (x4qfucew66, Midway: soldier 22021 `Lb_Floating`
+   * under `Ub_HitChestStand` 1298.12 s, then `Ub_StandAimBar1918`; soldier
+   * 22125 `Lb_SwimForward` under `Ub_HitBackStand` 1305.83 s, then the aim
+   * and `Ub_RunForwardBar1918`), the weapon still put away
+   * (`c_AsmHideWeapon` is the lower state's). True when the torso took it.
    */
   hit(name, { recorded = false } = {}) {
-    if (this.dead || this.swim || this.heldUpper || !name || !this.rig.has(name)) return false;
+    if (this.dead || this.heldUpper || !name || !this.rig.has(name)) return false;
     if (this.held && /^Lb_Explosion(Forward|Backward)$/.test(this.held)) return false;
     if (this.upper.action === 'reload' && !recorded) return false;
     this.enter(this.upper, name, 'hit');
