@@ -9,7 +9,7 @@ import { GPU_ARGS } from './gpu_args.mjs';
 //     node audit_replay_states.mjs [--recording <slug|url>]... [--recent N] \
 //          [--file <local.ndjson> --replay-path <path the page loads>] \
 //          [--base https://play.bfstats.io | --serve <viewer dir>] [--from S --to S] \
-//          [--windows N --window S] [--speed 1] [--json out.json] \
+//          [--windows N --window S] [--speed 1] [--json out.json] [--frames out.ndjson] \
 //          [--min-share 0.8] [--min-episodes 5] [--headed]
 //
 // Why. Of the fifteen replay nitpicks fixed 2026-10-25..11-02, six were states
@@ -512,6 +512,7 @@ async function main() {
   const SETTLE = Number(arg('settle', 3));
   const BUDGET = Number(arg('max-minutes', 20)) * 60000;
   const OUT = arg('json', null);
+  const FRAMES_OUT = arg('frames', null);
   const opts = { minShare: Number(arg('min-share', 0.8)), minEpisodes: Number(arg('min-episodes', 5)) };
   const span = { from: arg('from', null) === null ? null : Number(arg('from')),
     to: arg('to', null) === null ? null : Number(arg('to')),
@@ -605,6 +606,14 @@ async function main() {
       await page.close().catch(() => {});
       const frames = sampled.frames.map(([t, pid, nid, drawn, lower, upper, kit, settle, win, weapon, lean, stopped]) =>
         ({ t, pid, nid, drawn: !!drawn, lower, upper, kit, settle: !!settle, w: win, weapon, lean, stopped: !!stopped }));
+      // `--frames <path>`: every sampled frame as a line, `[t, pid, nid, drawn,
+      // lower, upper, kit, settle, window, weapon, lean, stopped]`, the same rows
+      // the port's trace writes, to follow one soldier frame by frame.
+      if (FRAMES_OUT) {
+        const { writeFileSync } = await import('node:fs');
+        writeFileSync(FRAMES_OUT.replace(/(\.ndjson)?$/, `${report.recordings.length ? `.${w.slug}` : ''}.ndjson`),
+          sampled.frames.map(f => JSON.stringify(f)).join('\n') + '\n');
+      }
       const states = (rec.animStates ?? []).filter(Boolean).length;
       if (!states) log(`${w.slug} has no "anim" state table: no recorded state can be read, so lower and upper judge nothing`);
       // The kits of soldiers alive before the recording began, as the page

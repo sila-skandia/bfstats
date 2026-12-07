@@ -402,6 +402,12 @@ class BundleStateTests(unittest.TestCase):
         # A shot during the flinch leaves it be; once it is over, he fires.
         self.assertEqual("Ub_HitChestStand", hit["fireDuringHit"])
         self.assertEqual("Ub_Fire", hit["fireAfterHit"])
+        # The recording's own fire state outranks the flinch (c8z2nt8m7u 867.48 s).
+        self.assertEqual("Ub_Fire", hit["fireStateDuringHit"])
+        # Into the water flinching: the swim takes the legs, the flinch keeps
+        # the torso and hands to the aim (4jxespez6a 824.75 s).
+        self.assertEqual({"upper": "Ub_HitChestStand", "lower": "Lb_Floating"}, hit["swimEntryDuring"])
+        self.assertEqual({"upper": "stand.upper", "base": True, "lower": "Lb_Floating"}, hit["swimEntryAfter"])
 
 
 class ReverseGaitTests(unittest.TestCase):

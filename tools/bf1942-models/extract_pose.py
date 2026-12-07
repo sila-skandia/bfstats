@@ -1199,7 +1199,8 @@ def export_gait_clips(machine: animstates.StateMachine, meshes: ArchivePool,
     """
     manifest: dict = {"lower": None, "grips": {}, "weaponGrip": {}, "errors": {}}
     machine_meta: dict = {"clipless": {}, "weaponSpeeds": {},
-                          "weaponThen": {}, "absent": {}}
+                          "weaponThen": {}, "absent": {},
+                          "firstPersonSpeeds": {}}
     root = out / GAIT_ASSET_DIR
 
     # -- the weapon-independent lower half, once ---------------------------- #
@@ -1489,6 +1490,20 @@ def export_gait_clips(machine: animstates.StateMachine, meshes: ArchivePool,
                 then = generic_target(own.return_to, weapon)
                 if then and then != meta_state["then"]:
                     machine_meta["weaponThen"].setdefault(weapon, {})[name] = then
+        # The rate each weapon's own state runs a one-shot at in first person
+        # (`firstPersonSpeeds`), where it is not the rate the renderer plays
+        # the clip at for everyone else: a client recording's own player is
+        # in first person, and his machine runs on it (`first_person_rate`).
+        for weapon in sharing:
+            third_rates = machine_meta["weaponSpeeds"].get(weapon, {})
+            for name, meta_state in states.items():
+                rate = first_person_rate(machine, name, weapon, meta_state)
+                if rate is None:
+                    continue
+                third = third_rates.get(name, meta_state.get("speed"))
+                if third is not None and abs(abs(third) - rate) < 1e-6:
+                    continue
+                machine_meta["firstPersonSpeeds"].setdefault(weapon, {})[name] = rate
         if missing:
             machine_meta["absent"][grip] = missing
         if not clips:
@@ -1503,6 +1518,56 @@ def export_gait_clips(machine: animstates.StateMachine, meshes: ArchivePool,
     manifest["stateMachine"] = machine_meta
     write_gaits_manifest(out, manifest)
     return manifest
+
+
+def first_person_rate(machine: animstates.StateMachine, name: str, weapon: str,
+                      meta: dict) -> float | None:
+    """The rate, cycles a second, at which `weapon`'s own state for the grip
+    bundle's one-shot `name` runs in first person, or None.
+
+    A state carries a third-person and a first-person clip, each with its own
+    rate (`set3pAnimationSpeed` / `set1pAnimationSpeed`, ledger ANIM-3), and
+    `updateState` advances its phase by the rate of the clip the soldier's
+    view plays (ANIM-1). A client's own soldier is in first person, so the
+    states its recorder writes for him run at the first-person rates: over 48
+    bfstats.io recordings his one-shots ended at the first-person period 2,723
+    times and at the third-person one 848 (mostly draws cut short), everyone
+    else's at the third-person one 38,052 times and the first-person one 691.
+    His Panzerschreck reload lasts 1 / 0.18 = 5.6 s where another man's lasts
+    1 / 0.35 = 2.9 s, his Thompson's draw 1.0 s against 0.62 s.
+
+    Only a one-shot whose first-person clip is a one-shot too: a looping
+    first-person clip (the jumps' `1pRun<W>.baf`) does not end the state, and
+    a state without one (the stance transitions' torsos, the flinches) is not
+    timed by it. The recordings agree: his flinches run the third-person clip
+    out, and his stance changes skip their torso's transition.
+    """
+    if not name.startswith(UPPER_PREFIX) or meta.get("loop"):
+        return None
+    if "weapons" in meta and weapon not in meta["weapons"]:
+        return None
+    base = name.split(SWING_VARIANT_SEP)[0]
+    family = base[len(UPPER_PREFIX):]
+    state = None
+    swing = re.fullmatch(r"(Ub_\w+?)_Swing(\d+)", base)
+    idle = re.fullmatch(rf"Ub_({'|'.join(IDLE_ACTIONS)})(\d+)", base)
+    if swing:
+        hub = machine.state(f"{swing.group(1)}{weapon}")
+        for target in (hub.random if hub else []):
+            digits = re.search(r"(\d+)$", target)
+            if digits and digits.group(1) == swing.group(2):
+                state = machine.state(target)
+                break
+    elif family in UPPER_ACTIONS:
+        state = action_state(machine, base, weapon)
+    elif family in ALT_ACTIONS + SWING_ACTIONS:
+        state = alt_state(machine, base, weapon)
+    elif idle:
+        state = machine.state(f"{UPPER_PREFIX}{idle.group(1)}{weapon}{idle.group(2)}")
+    ref = state.clip_1p() if state is not None else None
+    if ref is None or ref.loops or not ref.speed:
+        return None
+    return round(abs(ref.speed), 4)
 
 
 def first_person_only(machine: animstates.StateMachine) -> list[str]:

@@ -527,8 +527,25 @@ results.reverse = (() => {
   run(shooter, 1.2, { gait: 'idle' }, [], 0.2);
   shooter.fire();
   const fireAfterHit = shooter.upper.name;
+  // The recording's own fire state takes the torso from a flinch (c8z2nt8m7u
+  // soldier 3844's knife at 867.48 s, 0.2 s into `Ub_HitChestStand`).
+  const swinger = new SoldierActions(rig(HIT));
+  run(swinger, 0.2, { gait: 'idle' }, []);
+  swinger.hit('Ub_HitChestStand', { recorded: true });
+  swinger.fire(null, { state: true });
+  const fireStateDuringHit = swinger.upper.name;
+  // A man who enters the water flinching keeps the flinch over the treading
+  // legs (4jxespez6a soldier 3910, 824.75 s), then aims.
+  const diver = new SoldierActions(rig(SWIM));
+  run(diver, 0.2, { gait: 'idle' }, []);
+  diver.hit('Ub_HitChestStand', { recorded: true });
+  run(diver, 0.1, { swim: pair }, [], 0.2);
+  const swimEntryDuring = { upper: diver.upper.name, lower: diver.lower.name };
+  run(diver, 1.2, { swim: pair }, [], 0.3);
+  const swimEntryAfter = { upper: diver.upper.name, base: diver.upper.base, lower: diver.lower.name };
   results.hit = { took, lowerBefore, during, after, reloadTook, reloadKept, recordedTook, recordedCut,
                   swimBefore, swimTook, swimDuring, swimAfter, fireDuringHit, fireAfterHit,
+                  fireStateDuringHit, swimEntryDuring, swimEntryAfter,
                   bareTook: bare.hit('Ub_HitChestStand'),
                   entered: log.filter(e => /Hit/.test(e.name)).map(e => [e.half, e.name, e.morph]) };
 }

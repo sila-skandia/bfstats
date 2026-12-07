@@ -392,6 +392,11 @@ export class ReplaySoldiers {
       firingUntil: -Infinity,
       getPosition: () => [soldier.soldier.x, soldier.soldier.y, soldier.soldier.z],
       state: soldier,
+      // The client's own soldier, in first person when it recorded him: his
+      // torso's states ran at their first-person rates (bot-visuals.js
+      // `firstPersonSpeeds`). A server runs no first-person machine.
+      firstPersonMachine: !this.player.rec?.serverFile
+        && (this.player.recordingPids ?? []).includes(pid),
     };
     this.actors.set(pid, actor);
     return actor;
@@ -458,6 +463,7 @@ export class ReplaySoldiers {
     actor.seat = null;
     actor.reloading = false;
     actor.reloadPending = false;
+    actor.hitAsked = null;
   }
 
   /** Whose ears the listener is: the followed man's in his first person
@@ -1258,14 +1264,23 @@ export class ReplaySoldiers {
     // the run (audit_replay_states.mjs).
     const recordedHit = body?.upper && HIT_STATE.test(body.upper) ? body.upper : null;
     let flinched = false;
+    // A flinch the torso refuses (a held pair the visuals have not let go
+    // yet: Guadalcanal 2vbg7sjgfc soldier 1522 lands his chute and takes
+    // `Ub_HitChestStand` on the same row, 366.59 s, before the landing's
+    // hold is off him) is asked for again on the next frame while it is
+    // fresh, as a refused reload is (`reloadPending`). Taken as done on the
+    // first ask, it never played, and his grenade's throw drew in its place.
+    let pending = false;
     if (recordedHit && recordedHit !== actor.hitState && live && !dead && !seated) {
       const since = stateEntries(this.player.rec, life.nid, t)?.upper ?? t;
       if (t - since <= HURT_FRESH) {
-        this.bodies?.botHit?.(actor, recordedHit, { recorded: true });
-        flinched = true;
+        pending = this.bodies?.botHit?.(actor, recordedHit, { recorded: true }) === false;
+        flinched = actor.hitAsked !== recordedHit;
+        actor.hitAsked = recordedHit;
       }
     }
-    actor.hitState = recordedHit;
+    actor.hitState = pending ? null : recordedHit;
+    if (!recordedHit) actor.hitAsked = null;
 
     const i = latestIndex(life.hp, t);
     const seen = actor.hpSeen ??= { life: null, i: -1 };
@@ -1442,6 +1457,7 @@ export class ReplaySoldiers {
     actor.reloading = false;
     actor.reloadPending = false;
     actor.hitState = null;
+    actor.hitAsked = null;
     actor.hurtAt = undefined;
     actor.fireState = null;
     // Built afresh when the drag lets go (`jump`).

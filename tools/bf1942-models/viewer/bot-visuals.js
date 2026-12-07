@@ -192,21 +192,30 @@ export function createBotVisuals(page) {
    * (`gaits.json` `stateMachine.weaponSpeeds`). Null when the tree carries no
    * stance halves (`stand.lower` / `stand.upper`), which `buildStillRig`
    * then draws the way the bots always were.
+   *
+   * `firstPerson`: the body is a client recording's own soldier, whose
+   * machine ran in first person, so each torso one-shot runs at its
+   * first-person rate (`stateMachine.firstPersonSpeeds`, `extract_pose.py`
+   * `first_person_rate`): his Panzerschreck reload 5.6 s where another man's
+   * takes 2.9 s, his draw 1.0 s against 0.62 s, as his recorded states run.
    */
-  function buildHalfBodyRig(scene, clips, weapon, stateMachine, soldier = null, who = null) {
+  function buildHalfBodyRig(scene, clips, weapon, stateMachine, soldier = null, who = null,
+    { firstPerson = false } = {}) {
     const clipsByName = new Map(clips.map(c => [c.name, c]));
     const standLower = clipsByName.get(FAMILY_HALVES.stand.lower);
     const standUpper = clipsByName.get(FAMILY_HALVES.stand.upper);
     if (!standLower || !standUpper) return null;
     const mixer = new THREE.AnimationMixer(scene);
     const speeds = byName(stateMachine?.weaponSpeeds, weapon) ?? {};
+    const firstSpeeds = firstPerson ? byName(stateMachine?.firstPersonSpeeds, weapon) ?? {} : {};
     const clipless = stateMachine?.clipless ?? {};
 
     /** A clip's time scale for this weapon: its baked length times the rate
-     *  the weapon's own state plays it at. */
+     *  the weapon's own state plays it at (in first person, for a body whose
+     *  machine ran there). */
     const timeScale = name => {
       const clip = clipsByName.get(name);
-      const speed = speeds[name] ?? clip?.userData?.speed;
+      const speed = firstSpeeds[name] ?? speeds[name] ?? clip?.userData?.speed;
       return clip && Number.isFinite(speed) && speed !== 0 && clip.duration > 0
         ? clip.duration * Math.abs(speed) : 1;
     };
@@ -350,8 +359,13 @@ export function createBotVisuals(page) {
       // The recorded states the old body took: the new one goes on in them
       // rather than entering them again. Its own grip's torso state (the
       // draw of the item it holds) is not among them, since the old body
-      // could not take it, and is entered on its next step.
+      // could not take it, and is entered on its next step. Nor is the old
+      // item's draw: every item's draw is the bundles' one `Ub_StandRaiseWeapon`,
+      // so carried over it would stand for the new item's and never start it
+      // (Bocage rn299rgm7c soldier 941 scrolls from his grenade to the
+      // Thompson at 183.02 s and back at 183.33 s, a draw each).
       anim.recorded = { ...was.recorded };
+      if (/RaiseWeapon$/.test(anim.recorded.upper ?? '')) anim.recorded.upper = null;
       for (const halfName of ['lower', 'upper']) {
         const from = was[halfName];
         const to = anim[halfName];
@@ -566,7 +580,8 @@ export function createBotVisuals(page) {
     if (botVisuals.get(bot.playerId) !== vis) return null;
     const scene = skeletonClone(pair.scene);
     page.bindDynamicShading(scene);
-    const rig = buildHalfBodyRig(scene, gaits, weapon, stateMachine, soldierName, bot.playerId)
+    const rig = buildHalfBodyRig(scene, gaits, weapon, stateMachine, soldierName, bot.playerId,
+      { firstPerson: !!bot.firstPersonMachine })
       ?? buildStillRig(scene, pair.animations, gaits);
     rig.weaponNode = weaponNodeOf(scene, pair.weaponName ?? weapon);
     // Dressed before he goes on stage: a body swapped in bare and dressed
@@ -789,13 +804,13 @@ export function createBotVisuals(page) {
    * hands; a grenade thrown by a man drawn holding his rifle would swing the
    * rifle.
    */
-  botBodies.botFired = (bot, recorded = null) => {
+  botBodies.botFired = (bot, recorded = null, { state = false } = {}) => {
     const vis = botVisuals.get(bot?.playerId);
     if (!vis?.rig?.anim || bot.vehicle) return;
     const firing = bot.weaponAi?.name ?? null;
     if (firing && vis.weapon && firing.toLowerCase() !== vis.weapon.toLowerCase()) return;
     vis.shots++;
-    vis.rig.anim.fire(recorded);
+    vis.rig.anim.fire(recorded, { state });
   };
 
   /**
@@ -835,7 +850,8 @@ export function createBotVisuals(page) {
   botBodies.botFireHeld = (bot, recorded = null) => {
     const vis = botVisuals.get(bot?.playerId);
     if (vis?.rig?.anim?.upper?.action === 'fire') return;
-    botBodies.botFired(bot, recorded);
+    // The recording's own fire state: it outranks a flinch (`fire` `state`).
+    botBodies.botFired(bot, recorded, { state: true });
   };
 
   /**

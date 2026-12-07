@@ -602,8 +602,9 @@ export class SoldierActions {
     if (this.upper.action !== 'reload' && !drawing) this.enter(this.upper, entry.upper, 'move');
   }
 
-  /** A round left the weapon this body holds. */
-  fire(recorded = null) {
+  /** A round left the weapon this body holds, or (`state`) the recording
+   *  puts his torso in its fire state. */
+  fire(recorded = null, { state = false } = {}) {
     // `c_AsmHideWeapon`: a swimmer has no item to fire (`swim.js`
     // `itemsLocked`), so no torso fire either; nor has a man a blast threw,
     // or one falling or pulling his ripcord. A torso the held state sets
@@ -614,7 +615,12 @@ export class SoldierActions {
     // finishes lying down. Nor does a hit's flinch: Kharkov 272wb7fjbj
     // soldier 739 put eight Sg44 rounds out 62.62-63.66 s with his torso in
     // `Ub_HitChestStand` throughout, and only then went back to the fire.
-    if ((u.action === 'move' || u.action === 'hit') && !u.base) return;
+    // A fire state the recording names is the engine's own verdict, though,
+    // and takes the torso from the flinch: Liberation of Caen c8z2nt8m7u
+    // soldier 3844 swings his knife (`Ub_FireKnifeAllies2`) at 867.48 s,
+    // 0.2 s into `Ub_HitChestStand`.
+    if (u.action === 'move' && !u.base) return;
+    if (u.action === 'hit' && !u.base && !state) return;
     const name = this.stance === 'prone' ? 'Ub_LieFire' : 'Ub_Fire';
     if (!this.rig.has(name)) return;
     // An automatic already firing keeps its loop running.
@@ -778,6 +784,11 @@ export class SoldierActions {
     this.swim = lower && this.rig.has(lower) ? lower : null;
     if (this.swim) {
       for (const [h, name] of [[this.lower, pair.lower], [this.upper, pair.upper]]) {
+        // A flinch already on the torso plays out over the treading legs
+        // (`hit`): Baytown 4jxespez6a soldier 3910 is first seen at 824.75 s
+        // in `Lb_SwimForward` under `Ub_HitChestStand`, the aim a second
+        // later, and the swim's torso had taken the flinch off him.
+        if (h === this.upper && h.action === 'hit' && !h.base) continue;
         if (!this.rig.has(name)) { this.enterBase(h, true); continue; }
         const info = this.info(name);
         h.name = name;
