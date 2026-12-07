@@ -1499,9 +1499,23 @@ def export_gait_clips(machine: animstates.StateMachine, meshes: ArchivePool,
              "gaits": meta, "states": states, "skeleton": skeleton.source})
         manifest["grips"][grip] = f"{GAIT_ASSET_DIR}/{grip}.gait.glb"
 
+    machine_meta["firstPersonOnly"] = first_person_only(machine)
     manifest["stateMachine"] = machine_meta
     write_gaits_manifest(out, manifest)
     return manifest
+
+
+def first_person_only(machine: animstates.StateMachine) -> list[str]:
+    """The torso states the install gives a first-person clip and no
+    third-person one, by engine state name. Seen from outside, the soldier holds
+    his stance's own upper half through them, so a replay audit excuses a
+    recorded one drawn as that: Secret Weapons' throwing knives draw the next
+    knife (`Ub_StandReloadCommandoKnife`, `1PReloadCommandoKnife.baf` only),
+    the Johnson reloads lying down, the Axis knife's numbered swings."""
+    return sorted((state.name for state in machine.states.values()
+                   if state.name.lower().startswith(UPPER_PREFIX.lower())
+                   and state.clips and state.clip_3p() is None),
+                  key=str.lower)
 
 
 def write_gaits_manifest(out: Path, changed: dict) -> dict:

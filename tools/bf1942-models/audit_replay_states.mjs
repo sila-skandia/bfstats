@@ -42,7 +42,10 @@ import { GPU_ARGS } from './gpu_args.mjs';
 //   upper        each run of a recorded torso action (fire, alt fire, reload,
 //                bolt, hit flinch, weapon draw, jump) is an episode; drawn when
 //                any frame from its start to 0.3 s after its end draws that
-//                action.
+//                action. A state the install gives only a first-person clip
+//                (`gaits.json` `stateMachine.firstPersonOnly`: Secret Weapons'
+//                throwing knives drawing the next knife) has nothing to draw
+//                from outside: excused.
 //   kit          frames whose drawn kit is the kit the file has him in then
 //                (`kitAt`, with the kits `inferKits` gives soldiers alive
 //                before the recording began); a stretch of 0.3 s or more wrong
@@ -163,6 +166,7 @@ const mostOf = list => {
 export function auditFrames(rec, frames, h, opts = {}) {
   const minShare = opts.minShare ?? 0.8;
   const minEpisodes = opts.minEpisodes ?? 5;
+  const firstPersonOnly = new Set([...(opts.firstPersonOnly ?? [])].map(n => String(n).toLowerCase()));
   const name = (pid, t) => h.nameAt(rec, pid, t);
   const misses = [];
   const tally = new Map();
@@ -254,6 +258,10 @@ export function auditFrames(rec, frames, h, opts = {}) {
   }
   for (const run of runsOf(shown, f => upperKind(f.rec?.upper))) {
     const kind = run.value;
+    if (firstPersonOnly.size && run.frames.every(f => firstPersonOnly.has(String(f.rec?.upper ?? '').toLowerCase()))) {
+      count('upper', kind, 'excused');
+      continue;
+    }
     count('upper', kind, 'episodes');
     const span = (byNid.get(run.nid) ?? []).filter(f => f.w === run.w && f.t >= run.t0 && f.t <= run.t1 + UPPER_GRACE);
     if (span.some(f => upperKind(f.upper) === kind)) count('upper', kind, 'drawn');
@@ -602,7 +610,10 @@ async function main() {
       // The kits of soldiers alive before the recording began, as the page
       // infers them (replay.js load), so the kit check judges those lives too.
       const inferred = inferKits && sampled.loadouts ? inferKits(rec, sampled.loadouts) : 0;
-      const result = auditFrames(rec, frames, h, opts);
+      // The tree's torso states with no third-person clip, which the upper check excuses.
+      const tree = w.mod && w.mod !== 'bf1942' ? `mods/${w.mod}/` : '';
+      const gaits = await fetch(`${BASE}/models/${tree}poses/gaits/gaits.json`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const result = auditFrames(rec, frames, h, { ...opts, firstPersonOnly: gaits?.stateMachine?.firstPersonOnly ?? [] });
       result.inferredKits = inferred;
       printReport(w.slug, result);
       if (server?.fellBack.size) log(`${server.fellBack.size} assets came from the fallback`);
