@@ -744,6 +744,21 @@ results.lateRecorded = (() => {
   step(leftDive, { stance: 'prone', family: 'prone' });
   const leftDiving = leftDive.lower.name;
   leftDive.stanceChanged('prone', 'stand', { recorded: true, cut: true, family: 'run' });
+  // A recorded entry under a fire the recording keeps (`ready` false, Aberdeen
+  // 9qua8a26aj pid 4 crouches under `Ub_FireNo4` at 146.57 s): the legs take
+  // the chain, the fire runs on; with no such state the torso takes it.
+  const crouchFiring = new SoldierActions(rig(DRAWS));
+  step(crouchFiring, {});
+  crouchFiring.fire('Ub_FireNo4', { state: true });
+  step(crouchFiring, { trigger: true });
+  crouchFiring.stanceChanged('stand', 'crouch', { recorded: true, ready: false });
+  const crouchCut = new SoldierActions(rig(DRAWS));
+  step(crouchCut, {});
+  crouchCut.fire('Ub_FireNo4', { state: true });
+  step(crouchCut, { trigger: true });
+  crouchCut.stanceChanged('stand', 'crouch', { recorded: true });
+  out.fireThroughCrouch = { lower: crouchFiring.lower.name, upper: crouchFiring.upper.name, action: crouchFiring.upper.action,
+                            cutUpper: crouchCut.upper.name };
   out.leftDive = { diving: leftDiving, lower: leftDive.lower.name, base: leftDive.lower.base, upperAction: leftDive.upper.action, stance: leftDive.stance };
   // A fire state the recording names keeps its own pose while the flags
   // still read lying (rn299rgm7c pid 0 at 231.06 s, `Ub_FireMedPack` up

@@ -1569,7 +1569,15 @@ export function createBotVisuals(page) {
           const entry = vis.recordedLower !== undefined && !snap && !jump
             ? recordedStanceEntry(lower, vis.recordedLower) : null;
           if (entry) {
-            vis.stanceEvents.push({ from: entry.from, to: entry.to, backward: entry.backward, recorded: true });
+            // A torso the recording keeps in an action (a fire, a flinch)
+            // through the change takes no transition (`ready` false): the
+            // recorded fire state runs on through 2,428 of the 48
+            // recordings' stance entries. Aberdeen 9qua8a26aj pid 4 fires
+            // his No4 at 146.56 s and crouches, strafes, stands and jumps
+            // under `Ub_FireNo4` to 147.53 s; the crouch cut the fire.
+            const busy = Boolean(recordedAction(bot.recordedUpper));
+            vis.stanceEvents.push({ from: entry.from, to: entry.to, backward: entry.backward, recorded: true,
+                                    ...(busy ? { ready: false } : {}) });
             vis.recordedPose = entry.to;
           } else if (vis.recordedLower !== undefined && !snap && !jump) {
             // A lie-down left before he lay (`recordedDiveLeft`): no get-up.

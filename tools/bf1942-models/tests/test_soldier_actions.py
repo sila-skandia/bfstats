@@ -572,6 +572,14 @@ class LateRecordedStateTests(unittest.TestCase):
         self.assertNotEqual("Lb_LieToStand", g["flagLower"])
         self.assertTrue(g["flagBase"])
 
+    def test_a_recorded_fire_runs_on_through_a_recorded_crouch(self) -> None:
+        # The recorded fire state outlasts 2,428 of the 48 recordings'
+        # stance entries: the legs take the chain, the torso its fire.
+        d = self.r["fireThroughCrouch"]
+        self.assertEqual("Lb_StandToCrouch", d["lower"])
+        self.assertEqual(("Ub_Fire", "fire"), (d["upper"], d["action"]))
+        self.assertNotEqual("Ub_Fire", d["cutUpper"])
+
     def test_a_lie_down_left_before_he_lay_gets_no_get_up(self) -> None:
         d = self.r["leftDive"]
         self.assertTrue(d["diving"].endswith("ToLie"))
