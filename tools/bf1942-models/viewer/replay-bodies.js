@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 import {
   aimAt, bodyAt, controlledAt, deathStance, hpAt, lateRiseAt, isReplicated, kitAt, latestIndex, lifeAt, lowerHeldByLod, nameAt, primaryWeaponFor, recordedDeath,
-  kitHeatAt, recordedFlight, rootOf, shooterViewLag, soldierLivesOf, stateEntries, teamAt, upperBefore,
+  kitHeatAt, recordedFlight, rootOf, shooterViewLag, soldierLivesOf, stateEntries, teamAt, upperBefore, upperRun,
 } from './replay-recording.js';
 import { motionAt, poseAt } from './replay-kinematics.js';
 import { settledTime } from './replay-recording.js';
@@ -1121,6 +1121,19 @@ export class ReplaySoldiers {
     // A reload is the torso's reload state and nothing else: no round
     // says when a magazine went in, so none played until now.
     const reloading = Boolean(body?.reloading) && !dead;
+    // A reload's sound: `FireArms::Reload` triggers the weapon's Reload slot
+    // as the change starts (SND-17), heard at him -- only as playback walks
+    // into a fresh one, not on a seek that lands mid-change.
+    const reloadSound = at => {
+      if (!this.player.playing || this.dragging || !(at <= FIRE_STATE_FRESH)) return;
+      const weapon = actor.weaponAi?.name ?? actor.kitPrimary;
+      if (!weapon) return;
+      // Every vanilla reload load stops at a metre: the followed man's is
+      // heard as his own, everyone else's at him (replay-own-sound.js).
+      const hand = this.player.ctx.ownHandSound;
+      if (hand && pid === this.earsPid()) hand.reload(weapon);
+      else this.player.ctx.playWorldReload?.(weapon, s.x, s.y + 1.4, s.z, actor);
+    };
     if (reloading && !actor.reloading) {
       // A reload the torso refuses only because a held pair still holds it
       // (`botReloaded` false: he stepped off a ladder straight into the
@@ -1130,21 +1143,21 @@ export class ReplaySoldiers {
       const took = this.bodies?.botReloaded?.(actor) !== false;
       const asked = actor.reloadPending;
       actor.reloadPending = !took;
-      // And its sound: `FireArms::Reload` triggers the weapon's Reload slot
-      // as the change starts (SND-17), heard at him -- only as playback walks
-      // into a fresh one, not on a seek that lands mid-change.
-      if (!asked && this.player.playing && !this.dragging) {
-        const weapon = actor.weaponAi?.name ?? actor.kitPrimary;
-        if (weapon && actor.recordedUpperAt <= FIRE_STATE_FRESH) {
-          // Every vanilla reload load stops at a metre: the followed man's is
-          // heard as his own, everyone else's at him (replay-own-sound.js).
-          const hand = this.player.ctx.ownHandSound;
-          if (hand && pid === this.earsPid()) hand.reload(weapon);
-          else this.player.ctx.playWorldReload?.(weapon, s.x, s.y + 1.4, s.z, actor);
-        }
-      }
+      if (!asked) reloadSound(actor.recordedUpperAt);
+    } else if (reloading && actor.reloading) {
+      // The engine starts a reload again as one ends, under the same torso
+      // state, and the recording shows one run (`SoldierActions.reloadAgain`):
+      // once the reload drawn is over, the cycle the run is in goes in where
+      // it has him, with its sound as playback walks into it. Aberdeen
+      // `9qua8a26aj` pid 4 holds `Ub_StandReloadNo4` from 160.70 to 164.34 s,
+      // and was drawn reloading once, then running with his rifle up.
+      const run = actor.reloadRun;
+      if (!(run && t >= run.start && t < run.end)) actor.reloadRun = upperRun(rec, life.nid, t);
+      const cycle = actor.reloadRun;
+      const at = cycle ? this.bodies?.botReloadAgain?.(actor, t - cycle.start, cycle.end - t) : null;
+      if (Number.isFinite(at)) reloadSound(at);
     }
-    if (!reloading) actor.reloadPending = false;
+    if (!reloading) { actor.reloadPending = false; actor.reloadRun = null; }
     actor.reloading = reloading && !actor.reloadPending;
     // A blow he lives through: his grunt, and his torso's flinch.
     this.hurt(actor, life, body, t, dead, Boolean(seated));

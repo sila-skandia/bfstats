@@ -890,6 +890,18 @@ export function createBotVisuals(page) {
     return true;
   };
 
+  /** A replayed man's recorded reload run past the reload drawn: its next
+   *  cycle, `into` seconds into the run and `left` before it ends
+   *  (`SoldierActions.reloadAgain`). The seconds into the cycle it went in
+   *  at, or null. */
+  botBodies.botReloadAgain = (bot, into, left) => {
+    const vis = botVisuals.get(bot?.playerId);
+    if (!vis?.rig?.anim || bot.vehicle) return null;
+    const held = bot.weaponAi?.name ?? null;
+    if (held && vis.weapon && held.toLowerCase() !== vis.weapon.toLowerCase()) return null;
+    return vis.rig.anim.reloadAgain(recordedAction(bot.recordedUpper), into, left);
+  };
+
   /** The bot's magazine for the weapon in his hands (`bot-referee.js`
    *  `magazineTick`): a reload that has just begun starts the torso's -- the
    *  clock coming off zero, or starting over (a fresh magazine change begun

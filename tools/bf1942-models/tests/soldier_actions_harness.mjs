@@ -812,6 +812,24 @@ results.lateRecorded = (() => {
     since: again.firePlays('Ub_FireGrenadeAllies', fireAt - 0.3),
     lying: again.firePlays('Ub_LieFireGrenadeAllies'),
   };
+  // A recorded reload run past the reload drawn (Aberdeen 9qua8a26aj pid 4,
+  // `Ub_StandReloadNo4` twice its length): once the torso is free, the cycle
+  // the run is in goes in as far in as the run has him, while the run holds
+  // half of that cycle; a run ending a little after the clip starts none.
+  const reloadDur = 1 / NO4.Ub_StandReload.speed;
+  const no4Body = () => { const a = new SoldierActions(rig(NO4)); step(a, {}); return a; };
+  const cycled = no4Body();
+  const inFirst = cycled.reloadAgain('Ub_StandReload', reloadDur * 0.5, reloadDur * 1.5);
+  const second = cycled.reloadAgain('Ub_StandReload', reloadDur + 0.3, reloadDur - 0.3);
+  const busy = no4Body();
+  busy.reload('Ub_StandReload', 0);
+  out.reloadAgain = {
+    inFirst, second, name: cycled.upper.name, action: cycled.upper.action, time: +cycled.upper.time.toFixed(4),
+    busy: busy.reloadAgain('Ub_StandReload', reloadDur + 0.1, reloadDur),
+    tail: no4Body().reloadAgain('Ub_StandReload', reloadDur + 0.05, 0.1),
+    third: no4Body().reloadAgain('Ub_StandReload', 2 * reloadDur + 0.2, reloadDur * 0.5),
+    notReload: no4Body().reloadAgain('Ub_Fire', reloadDur + 0.1, reloadDur),
+  };
   // A fire state the recording names keeps its own pose while the flags
   // still read lying (rn299rgm7c pid 0 at 231.06 s, `Ub_FireMedPack` up
   // through `Lb_LieToStand`); a round alone fires in the body's stance.

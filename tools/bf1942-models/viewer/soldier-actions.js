@@ -277,6 +277,11 @@ export const HIT_SAME_BLOW = 0.25;
  *  begins up to a sample (0.1 s) after the engine entered it, and a round's
  *  fire starts on the frame playback crosses the round. */
 export const FIRE_SAME_SHOT = 0.15;
+
+/** How much of a reload's cycle the recorded run must still hold for the
+ *  engine to have started that cycle (`reloadAgain`): less is the run ending
+ *  a little after the clip, at the engine's own reload time. */
+export const RELOAD_AGAIN_SHARE = 0.5;
 /** Die states: `setMorphFactor 20` on all but the seated and free-fall ones. */
 export const DIE_MORPH = 20;
 
@@ -781,6 +786,31 @@ export class SoldierActions {
     const name = own ?? (this.stance === 'prone' ? 'Ub_LieReload' : 'Ub_StandReload');
     if (!this.rig.has(name) || this.isPast(name, at)) return;
     this.enter(this.upper, name, 'reload', own ? Math.max(0, at) : 0);
+  }
+
+  /**
+   * A replayed man's recorded reload state held past the reload drawn: the
+   * engine started it again as it ended. `FireArms::Reload` (lnxded
+   * 0x08289d80) sets the reload timer afresh with no test for one already
+   * running, the torso enters the state by name each time, and the
+   * recording, which writes a row when something changes, shows one run.
+   * 185 of the 48 recordings' 3,297 `Ub_StandReloadBazooka` runs last twice
+   * the median (2.82 s), against 14 between 1.25 and 1.75 times; Aberdeen
+   * 9qua8a26aj pid 4 holds `Ub_StandReloadNo4` from 160.70 to 164.34 s, twice
+   * its 1.88 s. `into` is how long the run has lasted, `left` how long it
+   * has to go. Once the torso is free, it enters the cycle the run is in, as
+   * far in as it is, while the run holds at least `RELOAD_AGAIN_SHARE` of
+   * that cycle. The seconds in, or null.
+   */
+  reloadAgain(recorded = null, into = 0, left = 0) {
+    if (this.dead || this.swim || this.heldStowed || this.heldUpper || this.upper.action) return null;
+    const name = recorded && actionOf(recorded) === 'reload' && this.rig.has(recorded) ? recorded : null;
+    const duration = name ? this.rig.duration?.(name) ?? 0 : 0;
+    if (!(duration > 0) || !(into >= duration) || !(left > 0)) return null;
+    const at = into - Math.floor(into / duration) * duration;
+    if (at + left < duration * RELOAD_AGAIN_SHARE) return null;
+    this.enter(this.upper, name, 'reload', at);
+    return at;
   }
 
   /**

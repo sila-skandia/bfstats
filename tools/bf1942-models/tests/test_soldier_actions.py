@@ -610,6 +610,21 @@ class LateRecordedStateTests(unittest.TestCase):
         self.assertFalse(d["since"])
         self.assertFalse(d["lying"])
 
+    def test_a_reload_run_twice_under_one_recorded_state_is_drawn_twice(self) -> None:
+        # Aberdeen 9qua8a26aj pid 4 holds Ub_StandReloadNo4 from 160.70 to
+        # 164.34 s, twice its 1.88 s: the engine reloaded again as the first
+        # ended, and the page drew one reload, then the run.
+        d = self.r["reloadAgain"]
+        self.assertIsNone(d["inFirst"])
+        self.assertAlmostEqual(0.3, d["second"], places=6)
+        self.assertEqual("Ub_StandReload", d["name"])
+        self.assertEqual("reload", d["action"])
+        self.assertAlmostEqual(0.3, d["time"], places=3)
+        self.assertIsNone(d["busy"])
+        self.assertIsNone(d["tail"])
+        self.assertAlmostEqual(0.2, d["third"], places=6)
+        self.assertIsNone(d["notReload"])
+
     def test_a_lie_down_left_before_he_lay_gets_no_get_up(self) -> None:
         d = self.r["leftDive"]
         self.assertTrue(d["diving"].endswith("ToLie"))

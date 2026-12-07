@@ -3298,6 +3298,27 @@ export function upperBefore(rec, nid, t) {
   return prev === null ? null : { upper: rec.animStates?.[prev]?.name ?? null, at };
 }
 
+/** How far `upperRun` looks either way for the ends of a run. */
+export const UPPER_RUN_LOOK = 12;
+
+/** The run of one upper state soldier `nid` is in at `t`: `{ start, end }`,
+ *  its first record and the first record after it in another state (its
+ *  last record's time where none follows), each looked for `UPPER_RUN_LOOK`
+ *  at most. A row is written when a state changes, so these are the times
+ *  the engine entered and left it. A reload run twice is one run
+ *  (`SoldierActions.reloadAgain`). Null before his first record. */
+export function upperRun(rec, nid, t) {
+  const list = rec.stances?.get(nid);
+  const i = latestIndex(list, t);
+  if (i < 0) return null;
+  const now = list[i].upper;
+  let first = i;
+  for (let j = i - 1; j >= 0 && list[j].upper === now && list[j].t >= t - UPPER_RUN_LOOK; j--) first = j;
+  let last = i;
+  for (let j = i + 1; j < list.length && list[j].upper === now && list[j].t <= t + UPPER_RUN_LOOK; j++) last = j;
+  return { start: list[first].t, end: last + 1 < list.length ? list[last + 1].t : list[last].t };
+}
+
 /** A soldier's recorded body at `t` (v4 `st`), read through the state table:
  *  `{ stance, lower, upper, firing, stabbing, reloading, pitch, item }` and whether
  *  his chute is open (`chuteOpen`) and his weapon zoomed (`zoomed`), or
