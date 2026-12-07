@@ -717,6 +717,15 @@ results.lateRecorded = (() => {
   step(flagGetUp, {});
   flagGetUp.stanceChanged('prone', 'stand', {});
   out.recordedGetUp = { lower: jumpGetUp.lower.name, upper: jumpGetUp.upper.name, flagLower: flagGetUp.lower.name, flagBase: flagGetUp.lower.base };
+  // A lie-down left before he lay (`cut`): the dive's transition gives way
+  // to the standing base, no get-up (znkznzate9 pid 6 at 306.26 s).
+  const leftDive = new SoldierActions(rig(DRAWS));
+  step(leftDive, {});
+  leftDive.stanceChanged('stand', 'prone', { recorded: true });
+  step(leftDive, { stance: 'prone', family: 'prone' });
+  const leftDiving = leftDive.lower.name;
+  leftDive.stanceChanged('prone', 'stand', { recorded: true, cut: true, family: 'run' });
+  out.leftDive = { diving: leftDiving, lower: leftDive.lower.name, base: leftDive.lower.base, upperAction: leftDive.upper.action, stance: leftDive.stance };
   // A fire state the recording names keeps its own pose while the flags
   // still read lying (rn299rgm7c pid 0 at 231.06 s, `Ub_FireMedPack` up
   // through `Lb_LieToStand`); a round alone fires in the body's stance.

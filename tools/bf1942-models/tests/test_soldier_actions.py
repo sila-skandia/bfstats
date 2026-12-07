@@ -563,6 +563,14 @@ class LateRecordedStateTests(unittest.TestCase):
         self.assertNotEqual("Lb_LieToStand", g["flagLower"])
         self.assertTrue(g["flagBase"])
 
+    def test_a_lie_down_left_before_he_lay_gets_no_get_up(self) -> None:
+        d = self.r["leftDive"]
+        self.assertTrue(d["diving"].endswith("ToLie"))
+        self.assertTrue(d["base"])
+        self.assertNotIn("LieToStand", d["lower"] or "")
+        self.assertNotEqual("move", d["upperAction"])
+        self.assertEqual("stand", d["stance"])
+
     def test_a_recorded_fire_state_names_its_pose(self) -> None:
         # Bocage rn299rgm7c pid 0 heals under `Ub_FireMedPack` from 231.06 s
         # while `Lb_LieToStand` still reads lying: the standing fire.

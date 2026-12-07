@@ -310,6 +310,28 @@ const RECORDED_LOWER = Object.freeze([
 ]);
 
 /**
+ * The stance a recorded lower state takes when it leaves an unfinished
+ * lie-down (`Lb_StandToLie`, `Lb_CrouchToLie`, `Lb_RunStandToLie`) for a
+ * standing or crouching gait, or null. Retail does that about 270 times
+ * across the 48 bfstats.io recordings (`Lb_RunStandToLie` to `Lb_Stand`
+ * 129 times, to `Lb_RunForward` 90): he never lay, and no get-up follows.
+ * Read from the flags, which went prone and back, it was one: Hellendoorn
+ * znkznzate9 pid 6 dives at 305.84 s and runs on at 306.26 s, and was
+ * drawn getting up (`Lb_LieToStand`, `Lb_CrouchToStand`) to 306.7 s.
+ */
+export function recordedDiveLeft(lower, previous) {
+  if (typeof lower !== 'string' || typeof previous !== 'string') return null;
+  const prev = (lowerBase(previous) ?? previous).toLowerCase();
+  if (!/^lb_(standtolie|crouchtolie|runstandtolie)$/.test(prev)) return null;
+  // A chain's own states and the get-ups are entries of their own.
+  if (/to(lie|stand|crouch)$/.test((lowerBase(lower) ?? lower).toLowerCase())) return null;
+  const family = recordedGait(lower)?.family;
+  if (family === 'crouch' || family === 'crouchwalk') return 'crouch';
+  if (family === 'stand' || family === 'walk' || family === 'run') return 'stand';
+  return null;
+}
+
+/**
  * The stance change a recorded lower state STARTS, as
  * `SoldierActions.stanceChanged` takes it (`{ from, to, backward }`), or null
  * for a state that starts none.

@@ -37,7 +37,7 @@
 import * as THREE from 'three';
 import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 import {
-  FAMILY_CLIPS, bodyLowerState, liveHalves, recordedAction, recordedClip, recordedGait, recordedStanceEntry,
+  FAMILY_CLIPS, bodyLowerState, liveHalves, recordedAction, recordedClip, recordedDiveLeft, recordedGait, recordedStanceEntry,
   remoteClipFamily, resolveRemoteGait,
 } from './remote-gait.js';
 import { HandSignOverlay, isHandSignClip } from './hand-sign.js';
@@ -1410,6 +1410,7 @@ export function createBotVisuals(page) {
             backward: e.backward,
             family: botClipFamily(0, e.to, family => !!vis.rig.families[family]),
             recorded: e.recorded,
+            cut: e.cut,
             ready: e.ready,
           });
         }
@@ -1570,6 +1571,13 @@ export function createBotVisuals(page) {
           if (entry) {
             vis.stanceEvents.push({ from: entry.from, to: entry.to, backward: entry.backward, recorded: true });
             vis.recordedPose = entry.to;
+          } else if (vis.recordedLower !== undefined && !snap && !jump) {
+            // A lie-down left before he lay (`recordedDiveLeft`): no get-up.
+            const left = recordedDiveLeft(lower, vis.recordedLower);
+            if (left) {
+              vis.stanceEvents.push({ from: vis.recordedPose ?? 'prone', to: left, recorded: true, cut: true });
+              vis.recordedPose = left;
+            }
           }
           vis.recordedLower = lower;
         }

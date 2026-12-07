@@ -602,7 +602,7 @@ export class SoldierActions {
    *  pid 33 at 469.20 s, `Lb_RunJumpBackward` then `Lb_LieToStand`; 105 such
    *  get-ups across the 48 recordings, 61 to a crouch), and keyed on the body's pose the page
    *  stood still there, then dived and got up 0.4 s late. */
-  stanceChanged(from, to, { backward = false, family = null, ready, recorded = false } = {}) {
+  stanceChanged(from, to, { backward = false, family = null, ready, recorded = false, cut = false } = {}) {
     if (this.dead || from === to) return;
     this.stance = to;
     this.family = family ?? STILL_FAMILY[to] ?? 'stand';
@@ -610,7 +610,9 @@ export class SoldierActions {
     // them starts no chain (the body is posed standing in the water). A
     // blast's or a parachute's state holds the legs the same way.
     if (this.swim || this.held) return;
-    const pose = recorded ? from : this.bodyPose();
+    // `cut`: the recording left an unfinished lie-down for a gait of `to`
+    // (`recordedDiveLeft`): no chain, the legs and torso go to its base.
+    const pose = cut ? to : recorded ? from : this.bodyPose();
     if (pose === to) {
       if (!this.lower.base) this.enterBase(this.lower, true);
       if (this.upper.action === 'move' && !this.upper.base) this.enterBase(this.upper, true);

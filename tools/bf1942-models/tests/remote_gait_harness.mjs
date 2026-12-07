@@ -9,7 +9,7 @@
 
 import {
   BANDS, FALLBACKS, FAMILY_CLIPS, TOP_SPEED, WALK_FACTOR, LIE_POINT_UP_DOWN, POINT_BEND_LIMIT, drawnAimPitch,
-  lowerBase, recordedAction, recordedClip, recordedGait, recordedStanceEntry, remoteClipFamily, remoteGait, replayGait, resolveRemoteGait,
+  lowerBase, recordedAction, recordedClip, recordedDiveLeft, recordedGait, recordedStanceEntry, remoteClipFamily, remoteGait, replayGait, resolveRemoteGait,
 } from './remote-gait.js';
 
 // What a published rig really binds: the pose pair's three clips plus the four
@@ -152,6 +152,19 @@ out.recordedStanceEntryMod = {
   crouchToLie: recordedStanceEntry('Lb_CrouchToLie', 'Lb_CrouchArisaka'),
   dive: recordedStanceEntry('Lb_RunStandToLie', 'Lb_RunForwardArisaka'),
   chainGoesOn: recordedStanceEntry('Lb_CrouchToLie', 'Lb_StandToLie'),
+};
+// A lie-down left before he lay: the gait's stance, no get-up (Hellendoorn
+// znkznzate9 pid 6, 306.26 s); a chain's own states and lying on are none.
+out.recordedDiveLeft = {
+  runOn: recordedDiveLeft('Lb_RunForward', 'Lb_RunStandToLie'),
+  standOn: recordedDiveLeft('Lb_Stand', 'Lb_RunStandToLie'),
+  crouchOn: recordedDiveLeft('Lb_CrouchForward', 'Lb_CrouchToLie'),
+  modGait: recordedDiveLeft('Lb_RunForwardArisaka', 'Lb_StandToLie'),
+  liesOn: recordedDiveLeft('Lb_LieForward', 'Lb_RunStandToLie'),
+  chainGoesOn: recordedDiveLeft('Lb_CrouchToLie', 'Lb_StandToLie'),
+  getsUp: recordedDiveLeft('Lb_LieToStand', 'Lb_RunStandToLie'),
+  notFromALieDown: recordedDiveLeft('Lb_RunForward', 'Lb_Stand'),
+  dies: recordedDiveLeft('Lb_DieLie', 'Lb_RunStandToLie'),
 };
 out.recordedReplayGait = {
   // A backward run at the speed that sat on the run band: the state says run.

@@ -356,6 +356,17 @@ class RecordedLowerStateTests(unittest.TestCase):
         self.assertEqual({"from": "stand", "to": "crouch", "backward": False}, e["crouch"])
         self.assertEqual({"from": "prone", "to": "crouch", "backward": False}, e["lieToCrouch"])
 
+    def test_a_lie_down_left_before_he_lay_cuts_to_the_gait(self) -> None:
+        # Retail leaves `Lb_RunStandToLie` for `Lb_Stand` 129 times and
+        # `Lb_RunForward` 90 times across the 48 recordings: no get-up.
+        d = self.out["recordedDiveLeft"]
+        self.assertEqual("stand", d["runOn"])
+        self.assertEqual("stand", d["standOn"])
+        self.assertEqual("crouch", d["crouchOn"])
+        self.assertEqual("stand", d["modGait"])
+        for key in ("liesOn", "chainGoesOn", "getsUp", "notFromALieDown", "dies"):
+            self.assertIsNone(d[key], key)
+
     def test_a_chain_going_on_starts_nothing(self) -> None:
         e = self.out["recordedStanceEntry"]
         self.assertIsNone(e["chainGoesOn"])
