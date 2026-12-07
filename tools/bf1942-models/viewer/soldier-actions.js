@@ -390,6 +390,17 @@ export function weaponSwingClips(clips, weapon, speeds = null) {
  * `Ub_FireMp40`), and the caller plays the bare clip. Matched on the state
  * the bundle records, never on trailing digits.
  */
+/**
+ * The pose a torso fire is drawn in: `prone` for `Ub_LieFire...`, `stand` for
+ * any other fire state the recording names (`Ub_FireMedPack`; a crouch fires
+ * the standing clip), else the body's own `stance`.
+ */
+export function firePose(recorded, stance) {
+  const m = /^Ub_(Lie)?Fire/i.exec(recorded ?? '');
+  if (!m) return stance === 'prone' ? 'prone' : 'stand';
+  return m[1] ? 'prone' : 'stand';
+}
+
 export function swingClipFor(clips, base, state) {
   if (!state) return null;
   const want = String(state).toLowerCase();
@@ -648,7 +659,11 @@ export class SoldierActions {
     // 0.2 s into `Ub_HitChestStand`.
     if (u.action === 'move' && !u.base) return;
     if (u.action === 'hit' && !u.base && !state) return;
-    const name = this.stance === 'prone' ? 'Ub_LieFire' : 'Ub_Fire';
+    // A fire state the recording names says its own pose. The flags lag it
+    // through a get-up (`Lb_LieToStand` is lying until its chain hands on):
+    // Bocage rn299rgm7c pid 0 heals under `Ub_FireMedPack` from 231.06 s as
+    // he gets up, and was drawn healing lying down to 231.5 s.
+    const name = firePose(state ? recorded : null, this.stance) === 'prone' ? 'Ub_LieFire' : 'Ub_Fire';
     if (!this.rig.has(name)) return;
     // An automatic already firing keeps its loop running.
     if (u.name === name && u.loop && !u.base) return;

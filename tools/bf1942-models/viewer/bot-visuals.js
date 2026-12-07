@@ -51,7 +51,7 @@ import { SWIM_CLIPS, switchFamily } from './swim.js';
 import { EXPLOSION_CLIPS, EXPLOSION_DEATHS, HELD_HIDES_WEAPON, canopyClipFor } from './knockback.js';
 import { canopyPosition } from './soldier-body.js';
 import { rigBones, rigCapsules } from './rig-capsules.js';
-import { DEFAULT_MORPH, FAMILY_HALVES, MORPH_CUT, MorphBlend, SoldierActions, stateInfo, swingClipFor } from './soldier-actions.js';
+import { DEFAULT_MORPH, FAMILY_HALVES, MORPH_CUT, MorphBlend, SoldierActions, firePose, stateInfo, swingClipFor } from './soldier-actions.js';
 import { trackNodes } from './clip-nodes.js';
 import { TORSO_ROOT_BONE, bendTorso, makeAimBend, stanceBends, unbendTorso } from './replay-gait.js';
 import { leanBody, makeStrafeLean, unleanBody } from './strafe-lean.js';
@@ -857,7 +857,8 @@ export function createBotVisuals(page) {
     // 231.06 s under `Ub_FireMedPack`, and was drawn healing lying down,
     // standing and running to 232.8 s.
     const u = vis?.rig?.anim?.upper;
-    if (u?.action === 'fire' && /^Ub_Lie/.test(u.name ?? '') === (vis.rig.anim.stance === 'prone')) return;
+    // The pose is the recorded fire state's own (`firePose`), not the flags'.
+    if (u?.action === 'fire' && /^Ub_Lie/.test(u.name ?? '') === (firePose(recorded, vis.rig.anim.stance) === 'prone')) return;
     // The recording's own fire state: it outranks a flinch (`fire` `state`).
     botBodies.botFired(bot, recorded, { state: true });
   };

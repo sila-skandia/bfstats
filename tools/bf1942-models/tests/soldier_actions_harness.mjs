@@ -717,6 +717,17 @@ results.lateRecorded = (() => {
   step(flagGetUp, {});
   flagGetUp.stanceChanged('prone', 'stand', {});
   out.recordedGetUp = { lower: jumpGetUp.lower.name, upper: jumpGetUp.upper.name, flagLower: flagGetUp.lower.name, flagBase: flagGetUp.lower.base };
+  // A fire state the recording names keeps its own pose while the flags
+  // still read lying (rn299rgm7c pid 0 at 231.06 s, `Ub_FireMedPack` up
+  // through `Lb_LieToStand`); a round alone fires in the body's stance.
+  out.firePoses = {};
+  for (const [key, stance, recorded, state] of [['standState', 'prone', 'Ub_FireMedPack', true],
+    ['lieState', 'stand', 'Ub_LieFireMedPack', true], ['round', 'prone', 'Ub_FireMedPack', false]]) {
+    const a = new SoldierActions(rig(DRAWS));
+    step(a, { stance, family: stance === 'prone' ? 'prone' : 'stand' });
+    a.fire(recorded, { state });
+    out.firePoses[key] = a.upper.name;
+  }
   // The swing the recording names: the baked `_Swing<n>` clip whose state is
   // the recorded one, else the bare clip.
   const KNIFE = { ...THOMPSON,
