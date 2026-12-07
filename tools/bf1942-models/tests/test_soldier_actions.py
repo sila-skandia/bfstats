@@ -527,6 +527,13 @@ class LateRecordedStateTests(unittest.TestCase):
                          (resumed["upper"], resumed["action"], resumed["pending"]))
         self.assertEqual(0.1, resumed["entries"][0]["at"])
         self.assertEqual({"upper": "run.upper", "base": True}, self.r["resumedOnce"])
+        # A new body resumes too (7bfqhefjjq, a seek to 1560 s into the
+        # recorder's prone reload), and the replay's reload ask takes the
+        # recorded state at its time, whatever the stance before the seek.
+        self.assertEqual({"upper": "Ub_LieReload", "action": "reload", "from": True}, self.r["freshResumes"])
+        self.assertEqual({"upper": "Ub_LieReload", "time": 0.7}, self.r["reloadRecorded"])
+        self.assertEqual({"upper": "run.upper", "base": True}, self.r["reloadPast"])
+        self.assertEqual({"upper": "Ub_StandReload", "time": 0}, self.r["reloadPlain"])
 
     def test_a_flinch_is_resumed_and_one_that_is_over_is_not(self) -> None:
         self.assertEqual({"upper": "Ub_HitChestStand", "action": "hit"}, self.r["hit"])

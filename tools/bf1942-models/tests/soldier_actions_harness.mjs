@@ -667,6 +667,27 @@ results.lateRecorded = (() => {
   step(drawing, { recorded: { lower: null, upper: 'Ub_StandRaiseWeapon',
                               action: { name: 'Ub_Fire', at: 0.05 } } });
   out.keepsDraw = { upper: drawing.upper.name };
+  // A new body, no `adopt`: built after the recording's reload began (a seek
+  // to 1560 s, 7bfqhefjjq's recorder 0.7 s into `Ub_LieReloadPanzershreck`),
+  // it goes in on its first step where the recording stands.
+  const fresh = new SoldierActions(rig(DRAWS));
+  step(fresh, { recorded: { lower: null, upper: null, action: { name: 'Ub_LieReload', at: 0.7 } } });
+  out.freshResumes = { upper: fresh.upper.name, action: fresh.upper.action, from: fresh.upper.time >= 0.7 };
+  // The replay's ask for the reload names it and how far in he is: prone and
+  // 0.7 s in, though the body's stance is still the standing one before the
+  // seek; a reload the recording is past is not started.
+  const seeked = new SoldierActions(rig(DRAWS));
+  step(seeked, {});
+  seeked.reload('Ub_LieReload', 0.7);
+  out.reloadRecorded = { upper: seeked.upper.name, time: +seeked.upper.time.toFixed(4) };
+  const stale = new SoldierActions(rig(DRAWS));
+  step(stale, {});
+  stale.reload('Ub_StandReload', 5);
+  out.reloadPast = { upper: stale.upper.name, base: stale.upper.base };
+  const bareReload = new SoldierActions(rig(DRAWS));
+  step(bareReload, {});
+  bareReload.reload();
+  out.reloadPlain = { upper: bareReload.upper.name, time: bareReload.upper.time };
   // Standing up in the middle of the crouched draw (58.77): the legs take the
   // transition, the torso stays in the draw.
   const rising = new SoldierActions(rig(DRAWS));

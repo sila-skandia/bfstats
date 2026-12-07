@@ -467,9 +467,14 @@ export class SoldierActions {
     /** Per half, the recorded state last taken (`followRecorded`), so a
      *  state the recording holds is entered once, not every frame. */
     this.recorded = { lower: null, upper: null };
-    /** Set by `rig.adopt`: the next `update` resumes the recorded torso
-     *  action (`resumeRecorded`). */
-    this.resumePending = false;
+    /** The next `update` resumes the recorded torso action
+     *  (`resumeRecorded`): set by `rig.adopt`, and on a body's first, so a
+     *  body built after the action began (a seek into the middle of a
+     *  reload, a man coming into range mid-flinch) goes in where the
+     *  recording stands. Battleaxe 7bfqhefjjq: from a seek to 1560 s the
+     *  recorder's body loaded at 1561.2 s and was drawn crawling with no
+     *  reload, 3.7 s of `Ub_LieReloadPanzershreck` missing. */
+    this.resumePending = true;
     this.lower = { half: 'lower', name: null, base: true, time: 0, duration: 0, loop: true, action: null, reverse: false };
     this.upper = { half: 'upper', name: null, base: true, time: 0, duration: 0, loop: true, action: null, reverse: false };
     this.entries = [];
@@ -670,16 +675,28 @@ export class SoldierActions {
     if (this.dead || this.heldUpper || !name || !this.rig.has(name)) return false;
     if (this.held && /^Lb_Explosion(Forward|Backward)$/.test(this.held)) return false;
     if (this.upper.action === 'reload' && !recorded) return false;
+    // Already in it: a new body that resumed the recording's flinch
+    // (`resumeRecorded`) is not sent back to its start by the replay's ask.
+    if (recorded && this.upper.action === 'hit' && this.upper.name === name && !this.upper.base) return true;
     this.enter(this.upper, name, 'hit');
     return true;
   }
 
-  /** The weapon began a reload. */
-  reload() {
+  /**
+   * The weapon began a reload. A replayed man's recording names the state
+   * (`recorded`, `remote-gait.js` `recordedAction`: `Ub_LieReload` or
+   * `Ub_StandReload`) and how far into it he is (`at`): after a seek into the
+   * middle of one, the body's stance is the one it had before the seek until
+   * its next step, and the change went in standing, from its start.
+   * Battleaxe 7bfqhefjjq's recorder is in `Ub_LieReloadPanzershreck` from
+   * 1559.29 s to 1564.88 s; from a seek to 1560 s he is 0.7 s into it, prone.
+   */
+  reload(recorded = null, at = 0) {
     if (this.dead || this.swim || this.heldStowed || this.heldUpper) return;
-    const name = this.stance === 'prone' ? 'Ub_LieReload' : 'Ub_StandReload';
-    if (!this.rig.has(name)) return;
-    this.enter(this.upper, name, 'reload');
+    const own = recorded && actionOf(recorded) === 'reload' && this.rig.has(recorded) ? recorded : null;
+    const name = own ?? (this.stance === 'prone' ? 'Ub_LieReload' : 'Ub_StandReload');
+    if (!this.rig.has(name) || this.isPast(name, at)) return;
+    this.enter(this.upper, name, 'reload', own ? Math.max(0, at) : 0);
   }
 
   /**

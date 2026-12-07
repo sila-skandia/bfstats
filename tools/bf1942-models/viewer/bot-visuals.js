@@ -874,7 +874,9 @@ export function createBotVisuals(page) {
     // under `Ub_StandReloadBazooka` 113.77 s). False asks the replay to try
     // again once the presentation has let it go.
     if (vis.rig.anim.heldUpper || vis.rig.anim.heldStowed || vis.rig.anim.swim) return false;
-    vis.rig.anim.reload();
+    // A replayed man's reload is the state his recording names, as far in as
+    // he is (`SoldierActions.reload`).
+    vis.rig.anim.reload(recordedAction(bot.recordedUpper), bot.recordedUpperAt ?? 0);
     return true;
   };
 
