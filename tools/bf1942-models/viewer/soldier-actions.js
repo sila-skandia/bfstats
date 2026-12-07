@@ -958,12 +958,19 @@ export class SoldierActions {
    * and the round or the stab that started it fell before this body loaded,
    * so no event will start it again. A torso already in an action (carried
    * by `adopt`, or the recorded draw) keeps it, and a one-shot the recording
-   * is past is not started.
+   * is past is not started. The old item's fire or reload is not kept when
+   * the recording names another action: the item changed under it, and the
+   * one it names is the new item's. Across the 48 recordings a fire state
+   * hands to a reload on the row the item changes 18 times (Aberdeen
+   * 2gn4qyjpxy pid 0 throws his last grenade and changes to the
+   * Panzerschreck at 2630.08 s straight into `Ub_StandReloadPanzershreck`;
+   * the carried throw kept the torso, and no reload was drawn).
    */
   resumeRecorded(action) {
     if (!action?.name || this.dead || this.swim || this.heldUpper) return false;
     const u = this.upper;
-    if (!u.base && u.name) return false;
+    const itemAction = u.action === 'fire' || u.action === 'reload';
+    if (!u.base && u.name && (u.name === action.name || !itemAction)) return false;
     if (!this.rig.has(action.name) || this.isPast(action.name, action.at)) return false;
     const kind = /^Ub_Hit/.test(action.name) ? 'hit' : actionOf(action.name);
     this.enter(u, action.name, kind, Math.max(0, action.at ?? 0));

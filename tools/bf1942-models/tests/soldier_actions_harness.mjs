@@ -667,6 +667,25 @@ results.lateRecorded = (() => {
   step(drawing, { recorded: { lower: null, upper: 'Ub_StandRaiseWeapon',
                               action: { name: 'Ub_Fire', at: 0.05 } } });
   out.keepsDraw = { upper: drawing.upper.name };
+  // The old item's fire carried by `adopt` gives way to the action the
+  // recording names (2gn4qyjpxy pid 0, the grenade's throw then the
+  // Panzerschreck's reload at 2630.08 s); the same action carried is kept.
+  const thrown = new SoldierActions(rig(DRAWS));
+  step(thrown, {});
+  thrown.fire('Ub_FireGrenadeAxis', { state: true });
+  step(thrown, { trigger: true });
+  const throwing = thrown.upper.action;
+  thrown.resumePending = true;
+  step(thrown, { trigger: true, recorded: { lower: null, upper: null, action: { name: 'Ub_StandReload', at: 0.02 } } });
+  const firing = new SoldierActions(rig(DRAWS));
+  step(firing, {});
+  firing.fire('Ub_FireGrenadeAxis', { state: true });
+  step(firing, { trigger: true });
+  const fireTime = firing.upper.time;
+  firing.resumePending = true;
+  step(firing, { trigger: true, recorded: { lower: null, upper: null, action: { name: 'Ub_Fire', at: 0.01 } } });
+  out.swapReload = { throwing, upper: thrown.upper.name, action: thrown.upper.action,
+                     keptFire: firing.upper.name, keptOn: firing.upper.time > fireTime };
   // A new body, no `adopt`: built after the recording's reload began (a seek
   // to 1560 s, 7bfqhefjjq's recorder 0.7 s into `Ub_LieReloadPanzershreck`),
   // it goes in on its first step where the recording stands.

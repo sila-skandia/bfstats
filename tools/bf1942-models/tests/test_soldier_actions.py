@@ -542,6 +542,15 @@ class LateRecordedStateTests(unittest.TestCase):
     def test_a_torso_in_the_recorded_draw_keeps_it(self) -> None:
         self.assertEqual({"upper": "Ub_StandRaiseWeapon"}, self.r["keepsDraw"])
 
+    def test_the_old_items_fire_gives_way_to_the_recorded_action(self) -> None:
+        # Aberdeen 2gn4qyjpxy pid 0 changes from his grenade's throw to the
+        # Panzerschreck at 2630.08 s straight into its reload.
+        d = self.r["swapReload"]
+        self.assertEqual("fire", d["throwing"])
+        self.assertEqual(("Ub_StandReload", "reload"), (d["upper"], d["action"]))
+        self.assertEqual("Ub_Fire", d["keptFire"])
+        self.assertTrue(d["keptOn"])
+
     def test_a_stance_change_mid_draw_takes_the_legs_only(self) -> None:
         # 58.72-59.15: the upper machine stays in `Ub_CrouchRaiseWeaponMp40`
         # while the legs stand up and run.
