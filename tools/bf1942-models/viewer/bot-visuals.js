@@ -51,7 +51,7 @@ import { SWIM_CLIPS, switchFamily } from './swim.js';
 import { EXPLOSION_CLIPS, EXPLOSION_DEATHS, HELD_HIDES_WEAPON, canopyClipFor } from './knockback.js';
 import { canopyPosition } from './soldier-body.js';
 import { rigBones, rigCapsules } from './rig-capsules.js';
-import { DEFAULT_MORPH, FAMILY_HALVES, MORPH_CUT, MorphBlend, SoldierActions, stateInfo } from './soldier-actions.js';
+import { DEFAULT_MORPH, FAMILY_HALVES, MORPH_CUT, MorphBlend, SoldierActions, stateInfo, swingClipFor } from './soldier-actions.js';
 import { trackNodes } from './clip-nodes.js';
 import { TORSO_ROOT_BONE, bendTorso, makeAimBend, stanceBends, unbendTorso } from './replay-gait.js';
 import { leanBody, makeStrafeLean, unleanBody } from './strafe-lean.js';
@@ -269,6 +269,8 @@ export function createBotVisuals(page) {
         const clip = clipsByName.get(name);
         return clip ? clip.duration / timeScale(name) : 0;
       },
+      swing: (base, state) => swingClipFor(
+        [...clipsByName.values()].filter(c => mayPlay(c.name)), base, state),
     });
 
     /** Switch a half to `name`: the old action out, the new one from its
@@ -787,13 +789,13 @@ export function createBotVisuals(page) {
    * hands; a grenade thrown by a man drawn holding his rifle would swing the
    * rifle.
    */
-  botBodies.botFired = bot => {
+  botBodies.botFired = (bot, recorded = null) => {
     const vis = botVisuals.get(bot?.playerId);
     if (!vis?.rig?.anim || bot.vehicle) return;
     const firing = bot.weaponAi?.name ?? null;
     if (firing && vis.weapon && firing.toLowerCase() !== vis.weapon.toLowerCase()) return;
     vis.shots++;
-    vis.rig.anim.fire();
+    vis.rig.anim.fire(recorded);
   };
 
   /**
@@ -803,10 +805,10 @@ export function createBotVisuals(page) {
    * XPack1's `No4Bayonet`). The torso's thrust, where the grip of the weapon
    * in his drawn hands has the clip.
    */
-  botBodies.botStabbed = bot => {
+  botBodies.botStabbed = (bot, recorded = null) => {
     const vis = botVisuals.get(bot?.playerId);
     if (!vis?.rig?.anim || bot.vehicle) return false;
-    return vis.rig.anim.altFire();
+    return vis.rig.anim.altFire(recorded);
   };
 
   /**
@@ -830,10 +832,10 @@ export function createBotVisuals(page) {
    * one -- the engine enters a one-shot fire state again on every round
    * while the trigger stays down, and an automatic's loop just runs on.
    */
-  botBodies.botFireHeld = bot => {
+  botBodies.botFireHeld = (bot, recorded = null) => {
     const vis = botVisuals.get(bot?.playerId);
     if (vis?.rig?.anim?.upper?.action === 'fire') return;
-    botBodies.botFired(bot);
+    botBodies.botFired(bot, recorded);
   };
 
   /**

@@ -4,7 +4,7 @@
 
 import {
   DIE_MORPH, FAMILY_HALVES, MorphBlend, RECORDED_STATES, SoldierActions, STANCE_ENTRY,
-  VANILLA_STATES, actionOf, bundleClips, weaponSwingClips, stanceEntryKey, stateInfo, stateMorph,
+  VANILLA_STATES, actionOf, bundleClips, swingClipFor, weaponSwingClips, stanceEntryKey, stateInfo, stateMorph,
 } from './soldier-actions.js';
 
 const results = {};
@@ -630,6 +630,34 @@ results.lateRecorded = (() => {
                   recorded: { lower: null, upper: 'Ub_CrouchRaiseWeapon' } }, 1 / 60);
   rising.stanceChanged('crouch', 'stand', { family: 'run' });
   out.standsUpDrawing = { lower: rising.lower.name, upper: rising.upper.name };
+  // The swing the recording names: the baked `_Swing<n>` clip whose state is
+  // the recorded one, else the bare clip.
+  const KNIFE = { ...THOMPSON,
+    Ub_Fire: { speed: 1.0, loop: false, morph: 5000, then: '_POSE_' },
+    Ub_Fire_Swing3: { speed: 1.0, loop: false, morph: 5000, then: '_POSE_', state: 'Ub_FireKnifeAllies3' },
+    Ub_AltFire: { speed: 1.0, loop: false, morph: 5000, then: '_POSE_' },
+    Ub_LieAltFire_Swing4: { speed: 1.0, loop: false, morph: 5000, then: '_POSE_', state: 'Ub_LieAltFireCommandoKnife4' } };
+  const clips = Object.entries(KNIFE).map(([name, u]) => ({ name, userData: u }));
+  const knifeRig = () => {
+    const r = rig(KNIFE);
+    const has = r.has;
+    r.has = n => has(n) || n === 'Ub_LieAltFire';
+    r.swing = (base, state) => swingClipFor(clips, base, state);
+    return r;
+  };
+  const swung = new SoldierActions(knifeRig());
+  step(swung, {});
+  swung.fire('ub_fireknifeallies3');
+  const swungName = swung.upper.name;
+  const plain = new SoldierActions(knifeRig());
+  step(plain, {});
+  plain.fire('Ub_FireMp40');
+  const stab = new SoldierActions(knifeRig());
+  stab.stance = 'prone';
+  stab.altFire('Ub_LieAltFireCommandoKnife4');
+  out.swings = { swung: swungName, plain: plain.upper.name, stab: stab.upper.name,
+                 none: swingClipFor(clips, 'Ub_Fire', null),
+                 digitsOnly: swingClipFor(clips, 'Ub_Fire', 'Ub_FireMp403') };
   return out;
 })();
 

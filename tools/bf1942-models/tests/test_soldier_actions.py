@@ -526,6 +526,15 @@ class LateRecordedStateTests(unittest.TestCase):
         self.assertEqual({"lower": "Lb_CrouchToStand", "upper": "Ub_CrouchRaiseWeapon"},
                          self.r["standsUpDrawing"])
 
+    def test_the_recorded_swing_picks_its_baked_clip(self) -> None:
+        s = self.r["swings"]
+        self.assertEqual("Ub_Fire_Swing3", s["swung"])
+        self.assertEqual("Ub_LieAltFire_Swing4", s["stab"])
+        # A gun's fire, or no recorded state, plays the bare clip.
+        self.assertEqual("Ub_Fire", s["plain"])
+        self.assertIsNone(s["none"])
+        self.assertIsNone(s["digitsOnly"])
+
 
 if __name__ == "__main__":
     unittest.main()

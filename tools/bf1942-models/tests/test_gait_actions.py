@@ -551,6 +551,23 @@ class KnifeSwingTests(unittest.TestCase):
             self.assertIn("Ub_Fire~2", names)
             self.assertEqual("Ub_FireWalterP381", states["Ub_Fire~2"]["state"])
 
+    def test_every_swing_the_hub_rolls_is_baked_under_its_own_name(self) -> None:
+        # The server records which of the five the soldier played
+        # (`Ub_FireKnifeAllies3`); the bare name stays the first swing, and
+        # `<name>_Swing<n>` carries each rolled state with a third-person clip.
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = self.export(self.knife_machine(), Path(tmp))
+            states = doc["extras"]["states"]
+            names = [a["name"] for a in doc["animations"]]
+            self.assertIn("Ub_Fire_Swing2", names)
+            self.assertEqual("Ub_FireColt2", states["Ub_Fire_Swing2"]["state"])
+            self.assertEqual(["Colt"], states["Ub_Fire_Swing2"]["weapons"])
+            self.assertEqual("Ub_FireColt2", states["Ub_Fire"]["state"])
+            # No third-person clip, nothing baked.
+            self.assertNotIn("Ub_Fire_Swing1", states)
+            self.assertNotIn("Ub_Fire_Swing", "".join(
+                n for n in states if "~" in n))
+
     def test_a_guns_fire_names_no_weapons(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             doc = self.export(machine(), Path(tmp))

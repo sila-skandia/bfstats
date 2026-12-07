@@ -382,6 +382,25 @@ export function weaponSwingClips(clips, weapon, speeds = null) {
   return out;
 }
 
+/**
+ * The baked clip of the swing or stab the server played: among `clips`, the
+ * one named `<base>_Swing<n>` (`extract_pose.py` `<name>_Swing<n>`) whose
+ * `userData.state` is `state`, the recorded upper state (`Ub_FireKnifeAllies3`),
+ * case-insensitive. Null when the bundle has none (an older bundle, a gun's
+ * `Ub_FireMp40`), and the caller plays the bare clip. Matched on the state
+ * the bundle records, never on trailing digits.
+ */
+export function swingClipFor(clips, base, state) {
+  if (!state) return null;
+  const want = String(state).toLowerCase();
+  const prefix = `${base}_Swing`;
+  for (const clip of clips) {
+    if (!clip.name.startsWith(prefix) || !/^\d+$/.test(clip.name.slice(prefix.length))) continue;
+    if (String(clip.userData?.state ?? '').toLowerCase() === want) return clip.name;
+  }
+  return null;
+}
+
 /** The named-state bundles (`die`, `swim`, `parachute`, `explosion`, `hit`)
  *  describe their clips in the older shape, `{ speed, loop, morphFactor,
  *  returnTo }` under the bundle's own key; read as the same `{ speed, loop,
@@ -584,7 +603,7 @@ export class SoldierActions {
   }
 
   /** A round left the weapon this body holds. */
-  fire() {
+  fire(recorded = null) {
     // `c_AsmHideWeapon`: a swimmer has no item to fire (`swim.js`
     // `itemsLocked`), so no torso fire either; nor has a man a blast threw,
     // or one falling or pulling his ripcord. A torso the held state sets
@@ -598,7 +617,7 @@ export class SoldierActions {
     if (!this.rig.has(name)) return;
     // An automatic already firing keeps its loop running.
     if (u.name === name && u.loop && !u.base) return;
-    this.enter(u, name, 'fire');
+    this.enter(u, this.rig.swing?.(name, recorded) ?? name, 'fire');
   }
 
   /**
@@ -608,13 +627,13 @@ export class SoldierActions {
    * grip with none (every vanilla and FH weapon) plays nothing. True when
    * the torso took it.
    */
-  altFire() {
+  altFire(recorded = null) {
     if (this.dead || this.swim || this.heldStowed || this.heldUpper) return false;
     const u = this.upper;
     if (u.action === 'move' && !u.base) return false;
     const name = this.stance === 'prone' ? 'Ub_LieAltFire' : 'Ub_AltFire';
     if (!this.rig.has(name)) return false;
-    this.enter(u, name, 'fire');
+    this.enter(u, this.rig.swing?.(name, recorded) ?? name, 'fire');
     return true;
   }
 

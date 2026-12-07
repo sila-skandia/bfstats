@@ -1078,7 +1078,7 @@ export class ReplaySoldiers {
     // and the recorder only writes a change, so a fire the torso has
     // finished starts over for as long as the recording still says fire.
     if (body?.firing && !dead && !this.recordsRounds(actor.weaponAi?.name)) {
-      this.bodies?.botFireHeld?.(actor);
+      this.bodies?.botFireHeld?.(actor, body.upper);
     }
     // The followed man working his pack (`ownPackLoop`).
     const packName = actor.weaponAi?.name;
@@ -1094,13 +1094,13 @@ export class ReplaySoldiers {
     const fireState = body?.firing && !dead && !seated ? body.upper : null;
     if (fireState && fireState !== actor.fireState && this.player.playing && !this.dragging) {
       const since = stateEntries(rec, life.nid, t)?.upper ?? t;
-      if (t - since <= FIRE_STATE_FRESH) this.bodies?.botFireHeld?.(actor);
+      if (t - since <= FIRE_STATE_FRESH) this.bodies?.botFireHeld?.(actor, body.upper);
     }
     actor.fireState = fireState;
     // A stab is the torso's alternate-fire state: the recording writes a
     // state when it changes, so one entry is one thrust.
     const stabbing = Boolean(body?.stabbing) && !dead;
-    if (stabbing && actor.stabState !== body.upper) this.bodies?.botStabbed?.(actor);
+    if (stabbing && actor.stabState !== body.upper) this.bodies?.botStabbed?.(actor, body.upper);
     actor.stabState = stabbing ? body.upper : null;
     // A reload is the torso's reload state and nothing else: no round
     // says when a magazine went in, so none played until now.
@@ -1522,10 +1522,10 @@ export class ReplaySoldiers {
     // qya2pg7ubh 169.62 and 171.52, thrusts the recorder sampled no
     // `Ub_AltFire` for, were drawn as the rifle's shot).
     if (/stab(firearms?)?$/i.test(weapon ?? '')) {
-      if (!actor.stabState) this.bodies?.botStabbed?.(actor);
+      if (!actor.stabState) this.bodies?.botStabbed?.(actor, actor.recordedUpper);
     } else if (!actor.stabState) {
       actor.firingUntil = t + TRIGGER_HOLD;
-      this.bodies?.botFired?.(actor);
+      this.bodies?.botFired?.(actor, actor.recordedUpper);
     }
     const s = actor.state.soldier;
     this.player.ctx.playWorldShot?.(weapon, s.x, s.y + 1.4, s.z, actor, { next: f.nextIn ?? Infinity });

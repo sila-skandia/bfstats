@@ -1396,6 +1396,41 @@ def export_gait_clips(machine: animstates.StateMachine, meshes: ArchivePool,
                 states[name]["weapons"] = sorted(holders)
             for variant, _ref, variant_holders in variants.values():
                 states[variant]["weapons"] = sorted(variant_holders)
+            # Every swing the hub rolls, under `<name>_Swing<n>` (n the target
+            # state's trailing digits), so a replay can draw the one the
+            # server played. Weapons whose target of the same name plays
+            # another clip get `~<k>` variants on top, as above.
+            rolled: dict[tuple[int, str], dict[str, tuple[animstates.State, animstates.ClipRef, list[str]]]] = {}
+            for weapon in sharing:
+                hub = machine.state(f"{name}{weapon}")
+                if hub is None or not hub.random or hub.clip_3p() is not None:
+                    continue
+                for target in hub.random:
+                    tstate = machine.state(target)
+                    tref = tstate.clip_3p() if tstate else None
+                    digits = re.search(r"(\d+)$", target)
+                    if tref is None or digits is None:
+                        continue
+                    group = rolled.setdefault((int(digits.group(1)), tstate.name.lower()), {})
+                    entry = group.setdefault(tref.path.lower(), (tstate, tref, []))
+                    entry[2].append(weapon)
+            for (number, _state_name), group in sorted(rolled.items()):
+                for index, (tstate, tref, who) in enumerate(group.values()):
+                    animation = read_clip(meshes, tref.path)
+                    if animation is None:
+                        manifest["errors"][f"{who[0]}/{name}_Swing{number}"] = (
+                            f"swing clip unreadable: {tref.path}")
+                        continue
+                    key = f"{name}_Swing{number}"
+                    if index:
+                        key += f"{SWING_VARIANT_SEP}{index + 1}"
+                    frames, period = clip_timeline(animation, tref.speed, skeleton,
+                                                   tref.loops)
+                    clips.append((key, frames, period, tref.loops, True))
+                    states[key] = {**state_meta(tstate, who[0]),
+                                   "frames": animation.frames,
+                                   "period": round(period, 4),
+                                   "weapons": sorted(who)}
         # A weapon sharing the grip whose own state hands over to something
         # else than the grip's bake does: the PTRD's fire returns to the pose
         # where the Enfield's goes on to the bolt, and a rifle grenade's goes
