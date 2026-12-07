@@ -547,6 +547,21 @@ class LateRecordedStateTests(unittest.TestCase):
         # while the legs stand up and run.
         self.assertEqual({"lower": "Lb_CrouchToStand", "upper": "Ub_CrouchRaiseWeapon"},
                          self.r["standsUpDrawing"])
+        # First person (the recording player's machine): no torso transition.
+        self.assertEqual("Lb_RunStandToLie", self.r["firstPersonDive"]["lower"])
+        self.assertEqual(self.r["thirdPersonDive"]["lower"], self.r["firstPersonDive"]["lower"])
+        self.assertTrue(self.r["firstPersonDive"]["base"])
+        self.assertNotEqual(self.r["thirdPersonDive"]["upper"], self.r["firstPersonDive"]["upper"])
+
+    def test_a_recorded_get_up_starts_where_the_engine_entered_it(self) -> None:
+        # Cassino qya2pg7ubh pid 33 at 469.20 s: `Lb_RunJumpBackward`, then
+        # `Lb_LieToStand`, no lie-down between. The recorded state is the
+        # chain's start; the body's standing pose alone starts nothing.
+        g = self.r["recordedGetUp"]
+        self.assertEqual("Lb_LieToStand", g["lower"])
+        self.assertEqual("Ub_LieToStand", g["upper"])
+        self.assertNotEqual("Lb_LieToStand", g["flagLower"])
+        self.assertTrue(g["flagBase"])
 
     def test_the_recorded_swing_picks_its_baked_clip(self) -> None:
         s = self.r["swings"]

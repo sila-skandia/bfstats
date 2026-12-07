@@ -696,6 +696,27 @@ results.lateRecorded = (() => {
                   recorded: { lower: null, upper: 'Ub_CrouchRaiseWeapon' } }, 1 / 60);
   rising.stanceChanged('crouch', 'stand', { family: 'run' });
   out.standsUpDrawing = { lower: rising.lower.name, upper: rising.upper.name };
+  // The recording player's machine ran in first person: his legs take the
+  // dive, his torso goes straight to the prone pose (qya2pg7ubh pid 35,
+  // 453.87 s), and a reload carries on through a get-up.
+  const diving = new SoldierActions(rig(DRAWS));
+  diving.firstPerson = true;
+  step(diving, {});
+  diving.stanceChanged('stand', 'prone', { family: 'prone' });
+  out.firstPersonDive = { lower: diving.lower.name, upper: diving.upper.name, base: diving.upper.base };
+  const thirdDive = new SoldierActions(rig(DRAWS));
+  step(thirdDive, {});
+  thirdDive.stanceChanged('stand', 'prone', { family: 'prone' });
+  out.thirdPersonDive = { lower: thirdDive.lower.name, upper: thirdDive.upper.name };
+  // A get-up the recording names straight out of a jump: the recorded state
+  // starts the chain whatever the body's pose; the body's pose alone keys none.
+  const jumpGetUp = new SoldierActions(rig(DRAWS));
+  step(jumpGetUp, {});
+  jumpGetUp.stanceChanged('prone', 'stand', { recorded: true });
+  const flagGetUp = new SoldierActions(rig(DRAWS));
+  step(flagGetUp, {});
+  flagGetUp.stanceChanged('prone', 'stand', {});
+  out.recordedGetUp = { lower: jumpGetUp.lower.name, upper: jumpGetUp.upper.name, flagLower: flagGetUp.lower.name, flagBase: flagGetUp.lower.base };
   // The swing the recording names: the baked `_Swing<n>` clip whose state is
   // the recorded one, else the bare clip.
   const KNIFE = { ...THOMPSON,

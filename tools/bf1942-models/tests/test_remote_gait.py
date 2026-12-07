@@ -363,6 +363,16 @@ class RecordedLowerStateTests(unittest.TestCase):
         self.assertIsNone(e["notAChain"])
         self.assertIsNone(e["nothing"])
 
+    def test_a_chain_head_written_again_starts_nothing(self) -> None:
+        # Retail writes `Lb_CrouchToStand -> Lb_LieToStand` and
+        # `Lb_CrouchToLie -> Lb_StandToLie` mid-chain (124 and 130 times
+        # across the 48 recordings); taken as an entry the page dived and
+        # got up again (Midway 6zndpju5tv pid 48 at 647.08 s).
+        e = self.out["recordedStanceEntry"]
+        self.assertIsNone(e["getUpHeadAgain"])
+        self.assertIsNone(e["lieDownHeadAgain"])
+        self.assertEqual({"from": "prone", "to": "stand", "backward": False}, e["getUpFromLying"])
+
 
 class RecordedClipTests(unittest.TestCase):
     """`recordedClip`: the recorded states a half enters by the name the

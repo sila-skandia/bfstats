@@ -327,7 +327,14 @@ const RECORDED_LOWER = Object.freeze([
  *
  * `previous` is the lower state recorded before this one: a state that is the
  * one the previous hands to (`Lb_StandToLie -> Lb_CrouchToLie`, `Lb_LieToStand
- * -> Lb_CrouchToStand`) continues a chain rather than starting one.
+ * -> Lb_CrouchToStand`) continues a chain rather than starting one. So does a
+ * chain's first state written again during its second: across the 48 vanilla
+ * and expansion recordings retail writes `Lb_CrouchToStand -> Lb_LieToStand`
+ * 124 times and `Lb_CrouchToLie -> Lb_StandToLie` 130 times, the stance flags
+ * unchanged through it (still lying through the get-up), and 117 of the second
+ * go back to `Lb_CrouchToLie`. Taken as a new entry, the body was already up
+ * (or down), so the page staged the chain's other end first: Midway
+ * 6zndpju5tv pid 48 at 647.08 s dived and got up a second time.
  */
 export function recordedStanceEntry(lower, previous = null) {
   if (typeof lower !== 'string') return null;
@@ -335,7 +342,7 @@ export function recordedStanceEntry(lower, previous = null) {
   const entry = RECORDED_ENTRY[key];
   if (!entry) return null;
   const prev = typeof previous === 'string' ? (lowerBase(previous) ?? previous).toLowerCase() : null;
-  if (prev && CHAIN_NEXT[prev] === key) return null;
+  if (prev && (CHAIN_NEXT[prev] === key || CHAIN_NEXT[key] === prev)) return null;
   return entry;
 }
 

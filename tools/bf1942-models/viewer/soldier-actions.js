@@ -475,6 +475,9 @@ export class SoldierActions {
      *  recorder's body loaded at 1561.2 s and was drawn crawling with no
      *  reload, 3.7 s of `Ub_LieReloadPanzershreck` missing. */
     this.resumePending = true;
+    /** The body's machine ran in first person (a client recording's own
+     *  soldier, `buildHalfBodyRig` `firstPerson`): no torso transitions. */
+    this.firstPerson = false;
     this.lower = { half: 'lower', name: null, base: true, time: 0, duration: 0, loop: true, action: null, reverse: false };
     this.upper = { half: 'upper', name: null, base: true, time: 0, duration: 0, loop: true, action: null, reverse: false };
     this.entries = [];
@@ -579,8 +582,16 @@ export class SoldierActions {
    *  reload does: the engine's gate (BODY-2) also answers false while the
    *  fire timer runs, so a K98's or No4's `Ub_Fire` is not cut by a crouch
    *  in the second after the shot and its bolt still plays. Left undefined
-   *  (a replay, a remote player) only the reload and the draw keep it. */
-  stanceChanged(from, to, { backward = false, family = null, ready } = {}) {
+   *  (a replay, a remote player) only the reload and the draw keep it.
+   *
+   *  `recorded`: a replay's change its recording names by the state the
+   *  engine entered (`remote-gait.js` `recordedStanceEntry`). That state is
+   *  the chain's start whatever pose the body holds: retail gets up straight
+   *  out of a jump or a run with no lie-down before it (Cassino qya2pg7ubh
+   *  pid 33 at 469.20 s, `Lb_RunJumpBackward` then `Lb_LieToStand`; 105 such
+   *  get-ups across the 48 recordings, 61 to a crouch), and keyed on the body's pose the page
+   *  stood still there, then dived and got up 0.4 s late. */
+  stanceChanged(from, to, { backward = false, family = null, ready, recorded = false } = {}) {
     if (this.dead || from === to) return;
     this.stance = to;
     this.family = family ?? STILL_FAMILY[to] ?? 'stand';
@@ -588,7 +599,7 @@ export class SoldierActions {
     // them starts no chain (the body is posed standing in the water). A
     // blast's or a parachute's state holds the legs the same way.
     if (this.swim || this.held) return;
-    const pose = this.bodyPose();
+    const pose = recorded ? from : this.bodyPose();
     if (pose === to) {
       if (!this.lower.base) this.enterBase(this.lower, true);
       if (this.upper.action === 'move' && !this.upper.base) this.enterBase(this.upper, true);
@@ -604,6 +615,17 @@ export class SoldierActions {
     const drawing = (this.upper.action === 'recorded' || this.upper.action === 'draw')
       && /RaiseWeapon$/.test(this.upper.name ?? '');
     if (ready === false) return;
+    // A machine that ran in first person (`firstPerson`, a client
+    // recording's own soldier) has no torso transitions: his torso goes
+    // straight to the new pose, and an action in it carries on. Across the
+    // 48 recordings, others' torsos are in the matching transition on 65,000
+    // of the 110,000 rows their legs are in one; the recording player's on
+    // 20 of 11,000 (Cassino qya2pg7ubh pid 35 dives to heal at 453.87 s:
+    // `Lb_RunStandToLie` under `Ub_LieMedPack`, then `Ub_LieFireMedPack`).
+    if (this.firstPerson) {
+      if (this.upper.action === 'move' && !this.upper.base) this.enterBase(this.upper, true);
+      return;
+    }
     if (this.upper.action !== 'reload' && !drawing) this.enter(this.upper, entry.upper, 'move');
   }
 

@@ -281,6 +281,7 @@ export function createBotVisuals(page) {
       swing: (base, state) => swingClipFor(
         [...clipsByName.values()].filter(c => mayPlay(c.name)), base, state),
     });
+    anim.firstPerson = firstPerson;
 
     /** Switch a half to `name`: the old action out, the new one from its
      *  first frame (or `time`) at the weapon's rate -- backwards for a gait
@@ -1400,6 +1401,7 @@ export function createBotVisuals(page) {
           vis.rig.anim.stanceChanged(e.from, e.to, {
             backward: e.backward,
             family: botClipFamily(0, e.to, family => !!vis.rig.families[family]),
+            recorded: e.recorded,
             ready: e.ready,
           });
         }
@@ -1546,13 +1548,19 @@ export function createBotVisuals(page) {
       // starts one the recording skipped (a 30 Hz row can miss
       // `Lb_StandToCrouch`, a twelfth of a second). The page's bots have no
       // recorded state, and read the flag and their body's `stateSpeed`.
+      // Nor does the flag start one while his legs are in a recorded
+      // transition: its flags are the chain's own (`Lb_LieToStand` still
+      // lies), which its state has started already. Read as a change, a
+      // get-up written twice dived him in between (Midway 6zndpju5tv pid 48
+      // at 647.08 s) and one out of a jump lay down first (Cassino
+      // qya2pg7ubh pid 33 at 469.20 s).
       const lower = bot.recordedLower;
       if (lower !== undefined) {
         if (lower !== vis.recordedLower) {
           const entry = vis.recordedLower !== undefined && !snap && !jump
             ? recordedStanceEntry(lower, vis.recordedLower) : null;
           if (entry) {
-            vis.stanceEvents.push({ from: entry.from, to: entry.to, backward: entry.backward });
+            vis.stanceEvents.push({ from: entry.from, to: entry.to, backward: entry.backward, recorded: true });
             vis.recordedPose = entry.to;
           }
           vis.recordedLower = lower;
@@ -1560,7 +1568,7 @@ export function createBotVisuals(page) {
         if (snap || jump) vis.recordedPose = stance;
       }
       if (vis.stanceTick && stance !== vis.stanceTick && !snap && !jump
-          && (lower === undefined || stance !== vis.recordedPose)) {
+          && (lower === undefined || (stance !== vis.recordedPose && !recordedStanceEntry(lower)))) {
         const dive = lower === undefined ? (s.body?.stateSpeed ?? 1) > 1
           : !/backward$/i.test(vis.recordedBefore ?? '');
         vis.stanceEvents.push({
