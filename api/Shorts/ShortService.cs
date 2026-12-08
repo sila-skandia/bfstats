@@ -567,8 +567,7 @@ public sealed class ShortService(
                     "Short commit skipped after {MaxAttempts} database-lock retries ({SqliteError})",
                     SqliteBusy.MaxAttempts, SqliteBusy.Describe(ex));
                 throw new RecordingRejectedException(
-                    "The upload could not be recorded because the database is busy. Try again.",
-                    StatusCodes.Status503ServiceUnavailable);
+                    "The upload could not be recorded because the database is busy. Try again.");
             }
             catch
             {

@@ -1,7 +1,7 @@
 # Short / recording commit vs SQLITE_BUSY
 
 A finished Short upload that hits `SQLITE_BUSY` on `SaveChanges` was discarded: the catch
-deleted the files it had already promoted, and Kestrel answered 499/500. Collection already
+deleted the files it had already promoted, and Kestrel answered 499. Collection already
 retries the same lock three times.
 
 ## Seq Slow 18:00Z 12-08
@@ -30,8 +30,8 @@ retry 12s later wrote fine.
 `SqliteBusy.SaveChangesWithRetriesAsync` saves, and on SQLITE_BUSY waits 1s and tries again,
 up to 3 times, logging the SQLITE codes and not the exception (Seq Exceptions is
 `@Exception is not null`). Short and recording `CommitAsync` use it after the files are in
-place. Exhausted retries delete the files and answer **503** `Try again.` without attaching
-the sqlite exception.
+place. Exhausted retries delete the files and answer **400** `Try again.` without attaching
+the sqlite exception (do not 503 the upload; closed **#101**).
 
 Hop log on a retry that lands: `Short commit succeeded on attempt N after database lock`
 (or `Recording commit …`). Do not change `ReceiveAsync`. Do not lower `CommandTimeout(60)`.

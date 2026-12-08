@@ -16,7 +16,7 @@ namespace api.tests.Shorts;
 /// <summary>
 /// A Short whose files are already on disk is recorded on the next SaveChanges when the
 /// hourly writer holds the lock (features/shorts-commit-sqlite-busy). Without the retry,
-/// CommandTimeout expires, the catch deletes the files, and the uploader gets 499/500.
+/// CommandTimeout expires, the catch deletes the files, and the uploader gets 499.
 /// </summary>
 public sealed class ShortCommitBusyTests : IDisposable
 {
