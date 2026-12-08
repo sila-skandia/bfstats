@@ -153,6 +153,23 @@ export const LADDER_REACH_ACROSS = 0.15;
  *  One page number for all of them. */
 export const LADDER_TOUCH_ABOVE = 1.1;
 
+/** The down arm's touch: his body against the ladder's collision above its top, from its deck side (+z). Measured on a retail server (Midway's
+ *  Fletcher at berth, `ShipLadder03` 63 and 64, walks off the top, the server's own track): the grab comes on the tick after his origin is
+ *  0.43 m off the face on 64, whose top is 0.106 m under the deck, and 0.25 m off it on 63, whose top is 0.176 m under it (the stall he walks
+ *  into, then the grab). Two ladders, so the page's fit is the line through them, held between 0.2 and 0.43 m; the touch was a flat 0.43
+ *  and a placeholder 1.1 m of height before, and the Unreal client grabbed up to 0.18 m (three ticks) before the server on 63 and was pulled
+ *  back 2.0-2.2 m. Past the box's edges the server took 64 at 0.335 m beyond the ladder's edge (a single walk), the page 0.34. */
+export const LADDER_REACH_ABOVE = 0.43;
+export const LADDER_REACH_ABOVE_MIN = 0.2;
+export const LADDER_REACH_ABOVE_SLOPE = 2.57;
+export const LADDER_REACH_ABOVE_DECK = 0.106;
+export const LADDER_REACH_ABOVE_ACROSS = 0.34;
+
+/** How far off the face the down arm's touch reaches for a man whose feet are `h` metres over the ladder's top. */
+export function reachAbove(h) {
+  return Math.min(LADDER_REACH_ABOVE, Math.max(LADDER_REACH_ABOVE_MIN, LADDER_REACH_ABOVE - (h - LADDER_REACH_ABOVE_DECK) * LADDER_REACH_ABOVE_SLOPE));
+}
+
 function unit(x, y, z) {
   const length = Math.hypot(x, y, z);
   return length > 0
@@ -430,7 +447,11 @@ function touch(ladder, body) {
   }
   const across = Math.max(0, ladder.xMin - local.x, local.x - ladder.xMax);
   const d = Math.hypot(across, local.z);
-  return { d: across <= LADDER_REACH_ACROSS && Math.abs(local.z) <= LADDER_REACH ? d : Infinity, z: local.z };
+  // His deck side (+z) is the down arm's: its own reach (`reachAbove`).
+  const above = local.z > 0;
+  const reach = above ? reachAbove(feet - ladder.yMax) : LADDER_REACH;
+  const reachAcross = above ? LADDER_REACH_ABOVE_ACROSS : LADDER_REACH_ACROSS;
+  return { d: across <= reachAcross && Math.abs(local.z) <= reach ? d : Infinity, z: local.z };
 }
 
 /**

@@ -258,6 +258,25 @@ out.record = {
   out.topGrab = { grab, frames, exit, settled: { y: s.y, grounded: s.grounded } };
 }
 
+
+// 13b. The down arm's reach by how far his feet stand over the ladder's top (measured on a retail server: 0.43 m off the face at 0.106 m,
+//      0.25 m at 0.176 m). One step from a set place, facing out over the ladder.
+{
+  const faceX = LADDER.ox; // its plane; the deck side (+z) is -x here
+  const tryAt = (off, over) => {
+    const s = standAt(faceX - off, TOP_Y + over, OUT_YAW, over > 0 ? ladderWorld() : ladderWorld({ deck: true }));
+    s.pitch = -0.5;
+    s.step(TICK, { forward: 1 });
+    return s.climb.active;
+  };
+  out.downReach = {
+    nearDeck043: tryAt(0.40, 0.0), nearDeck046: tryAt(0.52, 0.0),
+    mid: tryAt(0.36, 0.176), midIn: tryAt(0.22, 0.176),
+    high: tryAt(0.15, 1.0), highOut: tryAt(0.30, 1.0),
+    reachAt: [0.0, 0.106, 0.176, 0.5].map((h) => Ladder.reachAbove(h)),
+  };
+}
+
 // 14. No backward grab: on the deck with his back to the ladder, S walks him
 //     toward it and never takes it.
 {

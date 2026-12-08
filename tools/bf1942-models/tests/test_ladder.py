@@ -190,6 +190,18 @@ class LadderGrabTests(unittest.TestCase):
         # and put him through the ladder.
         self.assertFalse(self.results["walkingAway"]["took"])
 
+    def test_the_down_arms_reach_follows_how_far_his_feet_stand_over_the_top(self) -> None:
+        # Measured on a retail server: 0.43 m off the face with the ladder's top 0.106 m under the deck, 0.25 m with it 0.176 m under.
+        r = self.results["downReach"]
+        self.assertAlmostEqual(0.43, r["reachAt"][1], places=6)
+        self.assertAlmostEqual(0.25, r["reachAt"][2], places=2)
+        self.assertEqual(0.2, r["reachAt"][3])
+        self.assertTrue(r["nearDeck043"])
+        self.assertFalse(r["nearDeck046"])
+        self.assertFalse(r["mid"])
+        self.assertTrue(r["midIn"])
+        self.assertFalse(r["highOut"])
+
     def test_two_metres_off_the_face_is_out_of_reach(self) -> None:
         self.assertFalse(self.results["tooFar"]["active"])
 
