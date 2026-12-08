@@ -33,6 +33,13 @@ const { World } = await import(at(viewer, 'world.js'));
 const netcode = await import(at(viewer, 'netcode.js'));
 const { RoomServerCore, frame } = await import(at(HERE, '..', 'server', 'rooms.mjs'));
 const { buildLevelFromDescriptor, fakeLevelDescriptor, loadRealLevel } = await import(at(HERE, '..', 'server', 'level.mjs'));
+const { resolveTemplatePath } = await import(at(HERE, '..', 'server', 'level-load.mjs'));
+// Tarawa's parts drive FH's own Hellcat and LVT. A checkout whose FH model
+// glbs live only on the volume (`evict_glbs.py`; this Mac's FH tree kept 49 of
+// 799 from 2026-12-07) builds the level with neither in the room's table, so
+// those parts are left out and their tests skip, as a tree without the level does.
+const tarawaHere = existsSync(path.join(viewer, 'maps', 'mods', 'fh', 'tarawa-1943', 'scene.glb'))
+  && ['F6F_Hellcat', 'lvt-4'].every(t => existsSync(resolveTemplatePath(path.join(viewer, 'models', 'mods', 'fh'), t)));
 const { MSG_JOIN, MSG_ACTION, MSG_INPUT, MSG_HELLO, MSG_EVENT, MSG_SNAPSHOT, encodeInputFrame, decodeSnapshot } = netcode;
 
 const FRAME_MS = 1000 / 30;
@@ -203,7 +210,7 @@ if (existsSync(path.join(viewer, 'models', 'Willy.glb'))) {
 }
 
 // --- tarawa --------------------------------------------------------------------
-if (existsSync(path.join(viewer, 'maps', 'mods', 'fh', 'tarawa-1943', 'scene.glb'))) {
+if (tarawaHere) {
   const data = loadRealLevel({ viewerDir: viewer, name: 'tarawa-1943', mod: 'fh' });
   const clock = { ms: 0 };
   const core = new RoomServerCore({ levels: new Map([['tarawa-1943', data]]), defaultLevel: 'tarawa-1943',
@@ -326,7 +333,7 @@ if (existsSync(path.join(viewer, 'maps', 'mods', 'fh', 'tarawa-1943', 'scene.glb
 }
 
 // --- agree ---------------------------------------------------------------------
-if (existsSync(path.join(viewer, 'maps', 'mods', 'fh', 'tarawa-1943', 'scene.glb'))) {
+if (tarawaHere) {
   const sim = async file => import(at(HERE, '..', 'sim', file));
   const { loadViewerModules, routeConsole } = await sim('env.mjs');
   const M = await loadViewerModules(viewer);
