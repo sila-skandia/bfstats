@@ -20,7 +20,7 @@ function parseArgs(argv) {
   const a = { level: null, bots: 4, maxPlayers: null, time: 120, seed: 1, skill: 0.75, traceEvery: 1, sampleEvery: 1,
               vehicles: true, out: null, maps: null, models: null, viewer: null, quiet: false,
               replay: null, why: null, trace: null, step: 30, noTrace: false, doctrine: null, seats: [], holdFire: null,
-              spawnSeconds: null };
+              spawnSeconds: null, mode: null };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const next = () => { if (i + 1 >= argv.length) throw new Error(`${k} needs a value`); return argv[++i]; };
@@ -28,6 +28,7 @@ function parseArgs(argv) {
       case '--synthetic': a.level = 'synthetic'; break;
       case '--map': a.level = next(); break;
       case '--maps': a.maps = next(); break;
+      case '--mode': a.mode = next(); break;
       case '--models': a.models = next(); break;
       case '--glbs': a.glbs = next(); break;
       case '--viewer': a.viewer = next(); break;
@@ -110,6 +111,9 @@ match options:
                     single player's, the owner's choice), or 'wave', retail's
                     20 s reinforcement wave (a room's law)
   --out DIR         output directory (default sim/out/<level>-s<seed>)
+  --mode NAME       the level's game type or layer, as the page's ?mode=
+                    (CoOp is Instant Battle's and the campaign's; default
+                    the level's own default layer)
   --maps DIR        the extracted maps tree (default <viewer>/maps)
   --models DIR      the extracted models tree (default <viewer>/models)
   --glbs DIR        the content store, for a tree extracted before
@@ -133,7 +137,7 @@ async function runMatch(a) {
   const level = levelName === 'synthetic'
     ? syntheticLevel(M, { vehicles: a.vehicles })
     : await realLevel(M, { maps: a.maps ?? path.join(viewer, 'maps'), models: a.models ?? path.join(viewer, 'models'), map: levelName,
-                        glbs: a.glbs ?? null });
+                        glbs: a.glbs ?? null, mode: a.mode });
   // Re-seed after the level load so a real level's load order cannot move
   // the match's first draw.
   seedMathRandom(a.seed);

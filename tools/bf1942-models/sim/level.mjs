@@ -330,7 +330,7 @@ function stripTextures({ json, bin }) {
  *  statics' freeze. The collider, the bodies and the vehicles are built by
  *  the stage (`stage.mjs`) once the World exists, in the page's order; this
  *  returns what they are built from (`level.stage`). */
-export async function realLevel(M, { maps, models, map, glbs = null }) {
+export async function realLevel(M, { maps, models, map, glbs = null, mode = null }) {
   const dir = path.join(maps, map);
   const sceneJson = path.join(dir, 'scene.json');
   const sceneGlb = path.join(dir, 'scene.glb');
@@ -341,7 +341,8 @@ export async function realLevel(M, { maps, models, map, glbs = null }) {
       : `${sceneGlb} not found`);
   }
   const S = await M.loadStage();
-  const extras = S.selectGameMode(JSON.parse(readFileSync(sceneJson, 'utf8')), null);
+  // `mode` is the page's `?mode=` (`CoOp` is Instant Battle's and the campaign's layer); null is the level's default.
+  const extras = S.selectGameMode(JSON.parse(readFileSync(sceneJson, 'utf8')), mode);
   const started = performance.now();
 
   const GLTFLoader = await M.loadGltfLoader();
