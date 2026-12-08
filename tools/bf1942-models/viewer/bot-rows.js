@@ -406,6 +406,16 @@ export function infantryRow(mod = rowsMod) {
 }
 
 /**
+ * A row's number in the mod's own `setVehicle` list (`aiSettings.setVehicle
+ * <n> <name>`), the unit type index the level's `addVehicleToVehicleGroup`
+ * lines name (AI-201); -1 for a name the list does not carry.
+ */
+export function rowIndexOf(name, mod = rowsMod) {
+  const want = String(name ?? '').toLowerCase();
+  return rowsOf(mod).findIndex(r => r[0].toLowerCase() === want);
+}
+
+/**
  * The modifier column a row registers for `behaviour` (Avoid or Change), as
  * `{ Avoid: w, MoveTo: w, ... }`, or null where the row registers no such
  * column (or for a behaviour whose column is not transcribed). `row` is a

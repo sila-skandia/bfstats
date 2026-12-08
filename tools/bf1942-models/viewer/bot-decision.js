@@ -410,6 +410,11 @@ export function urgencyMoveTo(bot, mod) {
   // fixed gun never walks.
   bot._orderUrgency = urgency;
   if (bot.vehicle && !bot.vehicle.drives) return 0;
+  // A helm whose row registers `BBMoveToFixed` holds where it is whatever the
+  // hull can do (ledger AI-202): vanilla's `UnarmedBoat` (`setVehicle 12`),
+  // the row of the Enterprise and the Shokaku, `maxSpeed 0` in their AI
+  // template.
+  if (bot.vehicle?.row?.behaviours?.MoveTo === 'MoveToFixed') return 0;
   return urgency;
 }
 

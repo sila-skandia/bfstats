@@ -1036,6 +1036,15 @@ class ArtilleryDriverTests(unittest.TestCase):
         self.assertEqual(h["guidedCurrent"], "h")
         self.assertAlmostEqual(h["ratio"], 1 / 0.33, places=4)
 
+    def test_a_helm_on_a_move_to_fixed_row_never_moves(self) -> None:
+        # Ledger AI-202: the Enterprise and the Shokaku are `setVehicle 12`
+        # (UnarmedBoat, `maxSpeed 0`), whose MoveTo is `BBMoveToFixed`
+        # 0x08575680: it publishes the order's urgency and returns 0. The
+        # destroyer's Boat row (2) keeps `BBMoveTo`.
+        r = run_harness()["moveToFixedHelm"]
+        self.assertEqual(r["fixed"], 0)
+        self.assertEqual(r["boat"], 1)
+
     def test_the_artillery_drivers_row(self) -> None:
         # Ledger SPOT-16: type 14 is its own row (`BBFireDriver`,
         # `BBPFire2dDriver`), its Fire curve `UCUnion` where a tank's is

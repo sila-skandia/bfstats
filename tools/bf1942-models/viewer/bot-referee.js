@@ -59,6 +59,7 @@ import { botDeviate, botInputIndex, declaredBarrels, deviationIndex, footInputIn
 import { FireState, reloadAmmo } from './fire-state.js';
 import { firePeriod } from './gun-cycle.js';
 import { FRIENDLY_FIRE_SHIPPED, friendlyDamage, roundPasses } from './friendly-fire.js';
+import { infantryRow, rowIndexOf } from './bot-rows.js';
 import { disarmTarget, healingPackKind, medPackHeals, packParams, repairPackTarget, worldHulls } from './healing-packs.js';
 import { PACK_TICK_HZ, PackCharge, packChargeSpec } from './pack-charge.js';
 
@@ -1627,7 +1628,7 @@ export function createBotReferee(env) {
       // capture ring (strategic-ai.js `_captureRing`, INVENTION). The
       // terrain, not the water plane over it (bot-pose.js `footingAt`).
       const collider = world()?.collider ?? null;
-      return { type: 'Infantery', isWalkable: referee.navGrid ? (x, z) => isWalkable(referee.navGrid, x, z) : null,
+      return { type: 'Infantery', typeIndex: rowIndexOf(infantryRow()?.name), isWalkable: referee.navGrid ? (x, z) => isWalkable(referee.navGrid, x, z) : null,
                radius: 1.0, mounted: false, groundAt: bot ? (x, z) => footingAt(collider, x, z) : null };
     }
     // The hull's own search type where the level lists them (bot-units.js
@@ -1636,7 +1637,10 @@ export function createBotReferee(env) {
       : m.kind === 'ship' ? (m.landingCraft ? 'LandingCraft' : 'Boat')
       : m.kind === 'air' ? 'Plane' : 'Infantery';
     const nav = m.nav ?? (m.kind === 'tank' || m.kind === 'ground' ? units()?.vehicleNav() ?? null : null);
-    return { type, isWalkable: nav ? (x, z) => isWalkable(nav, x, z) : null, radius: m.radius ?? 1.0, mounted: true,
+    // The unit's type index (its seat's `AIbehaviours.con` row), the number
+    // the level's vehicle groups are made of (AI-201).
+    const typeIndex = rowIndexOf(m.row?.name ?? type);
+    return { type, typeIndex, isWalkable: nav ? (x, z) => isWalkable(nav, x, z) : null, radius: m.radius ?? 1.0, mounted: true,
              air: m.kind === 'air', root: !!m.isRoot, fixed: m.kind === 'gun', groundAt: (x, z) => bot._groundAt(x, z) };
   };
 

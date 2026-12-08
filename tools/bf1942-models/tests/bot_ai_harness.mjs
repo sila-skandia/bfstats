@@ -29,7 +29,7 @@ import * as aiming from './bot-aim.js';
 import { approachAimValid, backOffGoal, backOffPoint, ARTILLERY_DRIVER } from './bot-plans.js';
 import { fireMode, isArtilleryDriver } from './bot-perception.js';
 import { tankTurnTowards } from './bot-vehicle.js';
-import { curveOf } from './bot-decision.js';
+import { curveOf, urgencyMoveTo } from './bot-decision.js';
 import { fixedAimable, gunsRule, planChange, execEnterVehicle, behindUnit, urgencyChangeTeleport, bailAllowedAt, changeArrive, urgencyChange } from './bot-mount.js';
 import { updateObjectiveReadout } from './bot-decision.js';
 import { urgencyTakeCover } from './bot-decision.js';
@@ -1577,6 +1577,12 @@ results.guided = (() => {
 })();
 
 // A self-propelled gun's driver (ledger SPOT-16): the unit row, the urge
+// A helm on a `BBMoveToFixed` row (the carriers' UnarmedBoat, 12) answers no MoveTo urgency whatever the order (ledger AI-202).
+{
+  const helm = row => ({ waypoints: { urgency: () => 1 }, position: [0, 0, 0], _pathRadius: () => 10, changedTarget: {}, _lastWaypointObject: null,
+                         _fallbackWaypoint: () => null, vehicle: { drives: true, row: { behaviours: { MoveTo: row } } } });
+  results.moveToFixedHelm = { fixed: urgencyMoveTo(helm('MoveToFixed'), 1), boat: urgencyMoveTo(helm('MoveTo'), 1) };
+}
 // curve, the hull-turn law and the back-off point.
 results.artilleryDriver = {
   modes: [fireMode({ equipmentType: 14, drives: true }), fireMode({ equipmentType: 13 }), fireMode({ equipmentType: 0 })],

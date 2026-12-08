@@ -4,7 +4,7 @@
 
 import { INFANTRY_TYPE } from './strategic-layer.js';
 import { captureReach, captureStandRadius } from './control-point-law.js';
-import { LANDING, landingZonesOf, beachTarget, beachLandingOrder } from './doctrine-landing.js';
+import { LANDING, landingZonesOf, beachTarget, beachLandingOrder, strategicRoutes, vehicleGroupOf } from './doctrine-landing.js';
 import { sCurveExact } from './bot-behaviours.js';
 
 // ---------------------------------------------------------------------------
@@ -725,6 +725,7 @@ export class StrategicAI {
   _distribute(side, alive, opts = null) {
     const garrison = opts?.garrison ?? null;
     this._alive = alive;
+    this._routeCache = null;
     const S = this.sides[side];
     const strategy = S.active?.strategy;
     const f = S.states.friendly;
@@ -786,7 +787,9 @@ export class StrategicAI {
       if (this.time - b.orderedAt < SAI.reorderIdle) continue;
       const p = alive.get(b.id);
       const area = b.area ?? this.layer.nearestArea(p[0], p[2]);
-      if (area) this._order(b, area, side);
+      // A unit is not held in an area its group may not enter (a boat in
+      // Midway's land `Base`: its order position is the world's corner).
+      if (area && this._canReach(b, area)) this._order(b, area, side);
     }
     // INVENTION (`_captureRing`): a ring order whose bot found no route to
     // the flag is drawn again, now the engine's way.
@@ -849,12 +852,44 @@ export class StrategicAI {
     return have / Math.max(1, this.areaState.get(area)[side].wanted);
   }
 
+  /**
+   * Whether the engine could hand `bot` an order into `area` (ledger AI-201):
+   * `collectResources` 0x0863eb50 takes a bot only from an area that has a
+   * route to the target for the bot's vehicle group (bit `1 << group` of the
+   * route's word, written by `getDistances` 0x0863f530, which gives a target
+   * that does not allow the group, `allowsSomeVehicleGroups` 0x08644d50, no
+   * route at all and never expands through such an area). The group is the
+   * level's `addVehicleToVehicleGroup` line for the unit's type index, its
+   * seat's `setVehicle` row: Midway's land group is the tanks, the infantry,
+   * the cars, so a soldier is never sent to a sea area, and its sea group
+   * (the boats) is never sent to a land one. A unit of no group, or a level
+   * with none, goes anywhere. Connectivity does not depend on the side, so
+   * the routes are kept for the pass (`_routeCache`).
+   */
+  _canReach(b, area) {
+    const ai = this.layer.ai;
+    if (!ai?.vehicleGroups) return true;
+    const typeIndex = this.unitOf?.(b.id)?.typeIndex;
+    if (!Number.isInteger(typeIndex) || typeIndex < 0) return true;
+    const group = vehicleGroupOf(ai, typeIndex);
+    if (!group) return true;
+    const cache = this._routeCache ??= new Map();
+    const key = `${group}|${area.name}`;
+    let routes = cache.get(key);
+    if (!routes) { routes = strategicRoutes(this.layer, area, 1, { group }); cache.set(key, routes); }
+    if (!routes.has(area)) return false;
+    const p = this._alive?.get(b.id);
+    const from = b.area ?? (p ? this.layer.nearestArea(p[0], p[2]) : null);
+    return !from || routes.has(from);
+  }
+
   /** The free bot of the pool nearest the area's order position, or null. */
   _nearestFree(area, attack, myBots, alive) {
     const centre = this.layer.orderPosition(area);
     let best = null, bestD = Infinity;
     for (const b of myBots) {
       if (!b.free || b.isAttack !== attack) continue;
+      if (!this._canReach(b, area)) continue;
       const p = alive.get(b.id);
       const d = Math.hypot(p[0] - centre[0], p[2] - centre[1]);
       if (d < bestD) { bestD = d; best = b; }
