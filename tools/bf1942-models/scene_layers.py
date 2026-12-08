@@ -43,7 +43,7 @@ import sys
 from pathlib import Path
 
 import extract_map as em
-from bf42.ai_level import (add_cover_values, generated_layer_files, load_generated_ai, load_level_ai,
+from bf42.ai_level import (add_cover_values, add_physical_templates, generated_layer_files, load_generated_ai, load_level_ai,
                            write_level_search_maps)
 from bf42.ctf import TemplateBlocks, flag_bases
 from bf42.level import (discover_level_sounds, load_briefing, load_tickets,
@@ -694,6 +694,7 @@ def layer_ai(ctx: LevelContext):
         placed += [inst.template for inst, _modes
                    in em.union_mode_statics(info, ctx.library)]
         add_cover_values(level_ai, ctx.library, placed)
+        add_physical_templates(level_ai, ctx.library, placed)
         out["ai"] = level_ai.to_json()
     # The search maps the level ships baked and `ai.loadMaps` loads; written
     # (or a stale folder removed) either way, as the full bake always has.

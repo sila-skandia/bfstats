@@ -277,4 +277,17 @@ function driveStarved(nav, nodes = 60, ticks = 120) {
 }
 out.starvedBudget = driveStarved(shutNav);
 
+// A static Physical object (a fence 16 m long, 0.2 m thin, across x, 8 m ahead): planted as its sub-spheres, once; the
+// bot standing in its box plants nothing (INVENTION `standsIn`). Its frame is the box in the object's heading.
+{
+  const fence = { id: 's:1', x: 0, z: 8, vx: 0, vz: 0, r: 8, sphereR: 0.2,
+    spheres: Array.from({ length: 5 }, (_, k) => [-8 + (k + 1) * (16 / 6), 8]),
+    frame: { cos: 1, sin: 0, min: [-8, 0, 7.9], max: [8, 2, 8.1] } };
+  const f = walker();
+  const planted = predictObstacles(f, [fence]);
+  const inside = walker();
+  inside.position = [0, 0, 8];
+  out.staticFence = { planted, ids: f.obstacles.map(o => o.id), radius: f.obstacles[0]?.r, inside: predictObstacles(inside, [fence]) };
+}
+
 console.log(JSON.stringify(out));

@@ -103,6 +103,13 @@ class SoldierLookAheadTests(unittest.TestCase):
         self.assertEqual(sorted(c["ids"]), ["h:tank", "p:near"])
         self.assertAlmostEqual(c["tankRadius"], 4.5)
 
+    def test_a_static_physical_object_is_planted_unless_the_bot_stands_in_it(self) -> None:
+        f = self.results["staticFence"]
+        self.assertEqual(f["planted"], 1)
+        self.assertEqual(f["ids"], [f"s:1#{k}" for k in range(5)])
+        self.assertAlmostEqual(f["radius"], 1.2)
+        self.assertEqual(f["inside"], 0)
+
     def test_a_mounted_bot_does_not_run_the_soldier_prediction(self) -> None:
         self.assertEqual(self.results["mounted"], 0)
 

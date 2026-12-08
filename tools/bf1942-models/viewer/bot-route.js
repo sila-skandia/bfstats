@@ -244,7 +244,7 @@ export const SOLDIER_AVOID = {
 /** The bodies a soldier's prediction tests: own-side soldiers on foot and
  *  own-side or empty hulls (the bot's side's grid and the neutral one,
  *  IAIEnvironment vt+0xdc), `{ id, x, z, vx, vz, r }`. */
-export function avoidBodies(bot) {
+export function avoidBodies(bot, withStatics = false) {
   const out = [];
   for (const [id, p] of bot.world?.players ?? []) {
     if (id === bot.playerId || !p?.soldier || p.vehicle || p.team !== bot.team) continue;
@@ -282,7 +282,107 @@ export function avoidBodies(bot) {
                r: 0.5 * Math.hypot(b.max[0] - b.min[0], b.max[2] - b.min[2]),
                spheres, sphereR: sub.r, mass: h.mass ?? 0 });
   }
+  // The neutral grid's static Physical objects (fences, buildings, bridges), for a soldier's prediction.
+  if (withStatics) for (const b of staticPhysicalBodies(bot.world)) out.push(b);
   return out;
+}
+
+/**
+ * The level's static objects the soldier's prediction tests: every collider
+ * owner whose template creates a `Physical` AI plug-in (`aiTemplatePlugIn.
+ * create Physical`, `scene.json` `ai.physicalTemplates`: buildings, bridges,
+ * fences, some vegetation, 196 vanilla templates). `AITemplatePhysical::
+ * initFromObject` 0x085e1130 keeps the object's first geometry's box
+ * (`getFirstGeometry` 0x085e6280, `getLocalBoundingBox`) and radius, and an
+ * object without a Mobile plug-in reads as still in `BBAvoid::calculateUrgency`
+ * 0x0855c650 (0x0855d166 zeroes its velocity: the flag at `info+0x10` bit 2
+ * is the Mobile plug-in), so it is tested on the neutral grid like a parked
+ * hull and planted as the sub-spheres of its local box (`subSpheres2d`). The
+ * box is the owner's collision triangles in the owner node's heading
+ * (INVENTION: the first geometry is the collision mesh here; the page's
+ * collider groups one owner per placed object). Cached per collider.
+ * `{ id, x, z, vx, vz, r, spheres, sphereR, frame }` as `avoidBodies`, and
+ * `frame` = `{ cos, sin, min, max }` to place a point in the box.
+ */
+const staticBodyCache = new WeakMap();
+export function staticPhysicalBodies(world) {
+  const statics = world?.collider?.statics;
+  const names = world?.extras?.ai?.physicalTemplates;
+  if (!statics?.tris || !statics.ownerNodes || !names?.length) return [];
+  let out = staticBodyCache.get(statics);
+  if (out && out.names === names) return out.list;
+  const set = new Set(names);
+  const byOwner = new Map();
+  const tris = statics.tris, owners = statics.owners;
+  for (let t = 0; t < statics.count; t++) {
+    const owner = owners[t];
+    if (owner < 0) continue;
+    let e = byOwner.get(owner);
+    if (e === undefined) {
+      const node = statics.ownerNodes[owner];
+      const name = (node?.name ?? '').toLowerCase();
+      const key = set.has(name) ? name : name.replace(/_\d+$/, '');
+      const m = node?.matrixWorld?.elements;
+      if (!set.has(key) || !m) { byOwner.set(owner, null); continue; }
+      const th = Math.atan2(m[2], m[0]);
+      e = { owner, key, cos: Math.cos(th), sin: Math.sin(th),
+            min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+      byOwner.set(owner, e);
+    }
+    if (!e) continue;
+    const o = t * 9;
+    for (let k = 0; k < 3; k++) {
+      const x = tris[o + k * 3], y = tris[o + k * 3 + 1], z = tris[o + k * 3 + 2];
+      const lx = x * e.cos + z * e.sin, lz = -x * e.sin + z * e.cos;
+      if (lx < e.min[0]) e.min[0] = lx; if (lx > e.max[0]) e.max[0] = lx;
+      if (y < e.min[1]) e.min[1] = y; if (y > e.max[1]) e.max[1] = y;
+      if (lz < e.min[2]) e.min[2] = lz; if (lz > e.max[2]) e.max[2] = lz;
+    }
+  }
+  const list = [];
+  for (const e of byOwner.values()) {
+    if (!e || !(e.max[0] > e.min[0] || e.max[2] > e.min[2])) continue;
+    const sub = subSpheres2d({ min: e.min, max: e.max });
+    const place = ([lx, lz]) => [lx * e.cos - lz * e.sin, lx * e.sin + lz * e.cos];
+    const [cx, cz] = place([(e.min[0] + e.max[0]) / 2, (e.min[2] + e.max[2]) / 2]);
+    list.push({ id: `s:${e.owner}`, x: cx, z: cz, vx: 0, vz: 0,
+                r: 0.5 * Math.hypot(e.max[0] - e.min[0], e.max[2] - e.min[2]),
+                spheres: sub.points.map(place), sphereR: sub.r,
+                frame: { cos: e.cos, sin: e.sin, min: e.min, max: e.max } });
+  }
+  staticBodyCache.set(statics, { names, list });
+  return list;
+}
+
+/** How long a soldier ignores the static Physical objects after a leg could not be searched with their circles in (the potential
+ *  obstacle's own `maxAge`, `SOLDIER_AVOID.potentialObstacleMaxAge`). */
+const STATIC_OFF_SECONDS = 10;
+
+/**
+ * INVENTION: a leg the search cannot close while static Physical circles are planted drops them, and is searched again at once, and ignores the statics for
+ * `STATIC_OFF_SECONDS`. Retail's baked map leaves a fenced yard's gate or a building's door open and its circles cannot wall a
+ * bot in; here the circles are `R_bot + r` wide (a 4 m gate leaves 1.6 m) and a base inside its fences (Kursk's German yard:
+ * 117 route failures in 300 s) must still get out. A body the fence really blocks is still avoided whenever a way round exists.
+ */
+function dropStaticObstacles(bot) {
+  if (!bot.obstacles.some(ob => ob.body?.startsWith('s:'))) return false;
+  bot.obstacles = bot.obstacles.filter(ob => !ob.body?.startsWith('s:'));
+  bot._staticOffUntil = (bot._now ?? 0) + STATIC_OFF_SECONDS;
+  return true;
+}
+
+/** Whether a body at `(x, y, z)` stands on or in the static `o`'s box.
+ *  INVENTION: nothing in `BBAvoid::calculateUrgency` exempts a bot inside an
+ *  object (`collisionPredicted` reads an overlap as t = 0, so retail plants
+ *  it), but the page's bots cross bridges and enter buildings the baked
+ *  search map leaves open, and a circle over their own footing fails the
+ *  route they are walking. */
+function standsIn(o, x, y, z) {
+  const f = o.frame;
+  if (!f) return false;
+  const lx = x * f.cos + z * f.sin, lz = -x * f.sin + z * f.cos;
+  return lx >= f.min[0] && lx <= f.max[0] && lz >= f.min[2] && lz <= f.max[2]
+    && y < f.max[1] + 0.5 && y + 1.8 > f.min[1];
 }
 
 /** `v` rotated by the unit quaternion `q` (`{x, y, z, w}`). */
@@ -352,7 +452,10 @@ export function predictObstacles(bot, bodies = null) {
   const R = bot._radius?.() ?? BOT_RADIUS;
   const reach = lookAhead * speed + R;
   const own = hull ? `h:${hull.vehicleId}` : null;
-  const list = (bodies ?? avoidBodies(bot)).filter(o => o.id !== own);
+  // A soldier also tests the static Physical objects (INVENTION: a driver's hull search has no `standsIn`).
+  const staticsOff = (bot._staticOffUntil ?? 0) > (bot._now ?? 0);
+  const list = (bodies ?? avoidBodies(bot, !hull)).filter(o => o.id !== own
+    && !(!hull && (standsIn(o, me[0], bot.position[1], me[1]) || (staticsOff && o.id.startsWith('s:')))));
   const unit = hull ? hull.vehicleId : null;
   // `updatePotentialObstacles`' distance rule, `5 x size + R` (25.5 m for a
   // soldier): a hull's size is its Mobile `maxSpeed`.
@@ -601,7 +704,7 @@ export function ageObstacles(bot, dt, bodies = null) {
   if (!bot.obstacles.length) return;
   for (const ob of bot.obstacles) ob.age += dt;
   if (bot.obstacles.some(ob => ob.body) && (bodies || bot.world)) {
-    const speeds = plantedSpeeds(bodies ?? avoidBodies(bot));
+    const speeds = plantedSpeeds(bodies ?? avoidBodies(bot, true));
     const fast = SOLDIER_AVOID.potentialObstacleMaxSpeed * SOLDIER_AVOID.dropSpeedScale;
     bot.obstacles = bot.obstacles.filter(ob => {
       if (!ob.body) return true;
@@ -967,6 +1070,8 @@ export function extendRoute(bot) {
     const w = r.widen ?? 0;
     if (!leg) {
       if (w < ROUTE_LEG_WIDENINGS) { r.widen = w + 1; return; }   // next tick, wider
+      // The statics' circles may be what closed it: search this leg again without them before it counts as a failure.
+      if (dropStaticObstacles(bot)) { r.widen = 0; return; }
       r.widen = 0;
       r.failed = true;
       r.searchFailed = true;

@@ -2830,6 +2830,11 @@ class ObjectLibrary:
         # behind the object helps (`AITemplateCover`, research README §4.4).
         # The TakeCover behaviour scores cover as `coverValue / distance`.
         self.ai_cover: dict[str, float] = {}
+        # Object folder names whose AI template creates a `Physical` plug-in
+        # (`aiTemplatePlugIn.create Physical <name>`): the AI object keeps the
+        # first geometry's box and the static joins the neutral information
+        # grid that `BBAvoid::calculateUrgency` 0x0855c650 predicts against.
+        self.ai_physical: set[str] = set()
         self.ai_control: dict[str, AiControlInfo] = {}
         # The `Soldier.*` console globals (`read_soldier_global`): one
         # engine-wide table each, not a template's, so the last line read wins.
@@ -4131,6 +4136,12 @@ class ObjectLibrary:
                             self.ai_cover[cover_obj.lower()] = float(args.split()[0])
                         except ValueError:
                             pass
+                if cmd == "create" and args.split()[:1] and args.split()[0].lower() == "physical":
+                    parts = folder.split("/") if folder else []
+                    if parts and parts[-1].lower() == "ai":
+                        parts = parts[:-1]
+                    if parts:
+                        self.ai_physical.add(parts[-1].lower())
                 if cmd == "create":
                     # `aiTemplatePlugIn.create ControlInfo` — the channel mapping.
                     # We key it by the object name (folder's last component).

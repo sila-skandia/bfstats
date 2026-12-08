@@ -182,6 +182,11 @@ class LevelAi:
     # Object template (lower-case) -> `aiTemplatePlugIn.coverValue`, for the
     # templates this level places. Filled by `add_cover_values`.
     coverValues: dict[str, float] = field(default_factory=dict)
+    # Lower-case names of the placed templates whose AI template creates a
+    # `Physical` plug-in (`aiTemplatePlugIn.create Physical`): the static
+    # objects the soldier's collision prediction tests. Filled by
+    # `add_physical_templates`.
+    physicalTemplates: list[str] = field(default_factory=list)
     # `AILandingZoneManager::createLandingZone` 0x084741e0, in creation order.
     landingZones: list[LandingZone] = field(default_factory=list)
     # The marker of a layer the level did not ship (`load_generated_ai`): the
@@ -619,6 +624,33 @@ def add_cover_values(ai: LevelAi, library, templates) -> None:
         if value is not None:
             ai.coverValues[key] = value
 
+
+
+def add_physical_templates(ai: LevelAi, library, templates) -> None:
+    """Record every placed template whose AI template has a Physical plug-in
+    (`library.ai_physical`, keyed by object folder like `ai_cover`)."""
+    physical = getattr(library, "ai_physical", None) or set()
+    if not physical:
+        return
+    seen = set(ai.physicalTemplates)
+    for name in templates:
+        key = str(name).lower()
+        if key in seen:
+            continue
+        hit = key in physical
+        if not hit:
+            template = library.object(name) if hasattr(library, "object") else None
+            source = getattr(template, "source", "") or ""
+            parts = source.replace("\\", "/").split("/")
+            if parts and "." in parts[-1]:
+                parts = parts[:-1]
+            if parts and parts[-1].lower() == "ai":
+                parts = parts[:-1]
+            hit = bool(parts) and parts[-1].lower() in physical
+        if hit:
+            seen.add(key)
+            ai.physicalTemplates.append(key)
+    ai.physicalTemplates.sort()
 
 
 @dataclass
