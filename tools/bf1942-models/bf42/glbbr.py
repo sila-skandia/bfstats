@@ -40,6 +40,8 @@ import zlib
 from ctypes.util import find_library
 from pathlib import Path
 
+from . import portable
+
 # q11 against q9 on a 70 MB FHSW scene: 19.3% against 22.6% of the glb, for
 # CPU paid once per changed glb (and parallelised by the optimiser's -j) and
 # saved on every transfer. --lgwin 24 is the largest window the "br" content
@@ -250,7 +252,7 @@ def ensure(glb: Path, data: bytes | None = None, create: bool = True) -> tuple[b
     a stale `.br` on the volume is what every browser would be sent, so the
     publisher refuses it, and nothing here may leave one behind."""
     data = glb.read_bytes() if data is None else data
-    br = br_path(glb)
+    br = portable.claim_name(br_path(glb))
     if (not create or not wants(len(data))) and not br.exists():
         return False, 0
     if is_fresh(data, br):

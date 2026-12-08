@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bf42 import con as con_mod
+from bf42 import portable
 from bf42 import kit as kit_mod
 from bf42 import damage as damage_mod
 from bf42 import level as level_mod
@@ -1064,10 +1065,10 @@ def export_one(name: str, meshes: ArchivePool, textures: ArchivePool,
               file=sys.stderr)
         return None
 
-    target = out / f"{file_stem}.glb"
+    target = portable.claim_name(out / f"{file_stem}.glb")
     target.write_bytes(glb)
     report_name = f"{file_stem}.report.json"
-    (out / report_name).write_text(json.dumps(report.as_dict(), indent=2))
+    portable.claim_name(out / report_name).write_text(json.dumps(report.as_dict(), indent=2))
 
     missing = len(set(report.missing_textures))
     print(f"  {file_stem}: {report.parts} parts, {report.triangles} tris, "

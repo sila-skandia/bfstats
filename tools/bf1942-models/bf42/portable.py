@@ -171,3 +171,33 @@ def ensure_utf8_mode() -> None:
     os.environ["PYTHONUTF8"] = "1"
     if not sys.flags.utf8_mode:
         raise SystemExit(subprocess.run([sys.executable, "-X", "utf8", *sys.argv]).returncode)
+
+
+def claim_name(path: Path) -> Path:
+    """Spell an existing file the way `path` spells it, before it is written.
+
+    A case-insensitive disk (macOS's APFS, Windows' NTFS) keeps a file's first
+    spelling when it is written again under another, so the name the manifest
+    records and the name the publisher lists and the case-sensitive volume
+    holds part ways. FHSW's models tree held `Isokaze.glb` (FHSWEurope's
+    escape_from_leyte spelling, hydrated from the volume) when the 24th CM
+    pack's Leyte_of_Kamikaze `isokaze` was extracted over it (2026-12-08):
+    the row asked for `isokaze.glb`, the volume had only `Isokaze.glb`; `Ho-Ri2`,
+    `Blueranger` and `Kagero` were the same on the live site. Renaming keeps the
+    inode, so a hard-link mirror stays in step. Nothing happens where the name
+    already matches, the file is absent, or the disk tells the spellings apart
+    (there `path` does not exist and a variant is another file)."""
+    if not path.exists():
+        return path
+    try:
+        names = os.listdir(path.parent)
+    except OSError:
+        return path
+    if path.name in names:
+        return path
+    folded = path.name.casefold()
+    for name in names:
+        if name.casefold() == folded:
+            os.rename(path.parent / name, path)
+            break
+    return path

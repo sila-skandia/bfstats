@@ -23,6 +23,8 @@ import struct
 import zlib
 from pathlib import Path
 
+from . import portable
+
 # -9 against -6 over the in-scope trees: 0.3-0.5 points smaller for three times
 # the CPU, about 2 s a level. It is paid once per bake and saved on every
 # transfer.
@@ -74,7 +76,7 @@ def ensure(glb: Path, data: bytes | None = None) -> tuple[bool, int]:
     still says it was made from this glb: the API only sends a `.gz` that is at
     least as new as the file beside it."""
     data = glb.read_bytes() if data is None else data
-    gz = gz_path(glb)
+    gz = portable.claim_name(gz_path(glb))
     if is_fresh(data, gz):
         stat = gz.stat()
         if stat.st_mtime_ns < glb.stat().st_mtime_ns:
