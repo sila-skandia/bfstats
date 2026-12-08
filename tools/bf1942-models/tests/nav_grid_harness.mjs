@@ -177,6 +177,24 @@ const bridge = {
   outlineWall: gridAt(tank, 20, -110),
 };
 
+// A ship on its own water map (`Boat2`-style, brush 6 m here): moored as
+// scenery, its hull stays in the static index, and painted it closed the sea
+// round itself, so it could not route (FHSW Arctic_Convoy-1942's escorts).
+// Marked a sea hull (`setSeaOwner`), a water map leaves it out; a land map
+// over the same sea still reads its deck.
+const sea = {
+  waterLevel: 0,
+  heightfield: { height: () => -20 },
+  surfaceHeight() { return 0; },
+};
+const hullTris = new Float32Array(box(56, 72, -3, 4, -70, -58));
+const hullOwners = new Int32Array(hullTris.length / 9);
+const hullStatics = sea0 => ({ tris: hullTris, count: hullTris.length / 9, drivable: null,
+                              owners: hullOwners, _sea: new Uint8Array([sea0 ? 1 : 0]) });
+const waterOpts = { waterMap: true, waterDepth: 8, maxSlopeDeg: 30, brush: 6, lowClip: 0.3, hiClip: 2.5 };
+const shipPainted = buildNavMap({ ...sea, statics: hullStatics(false) }, 128, waterOpts);
+const shipLeftOut = buildNavMap({ ...sea, statics: hullStatics(true) }, 128, waterOpts);
+
 process.stdout.write(JSON.stringify({
   bridge,
   width: nav.width,
@@ -209,5 +227,8 @@ process.stdout.write(JSON.stringify({
     : null,
   wholePath: whole ? whole.length : null,
   buried,
+  shipOnOwnWaterMap: gridAt(shipPainted, 64, -64),
+  seaHullOnWaterMap: gridAt(shipLeftOut, 64, -64),
   codes: { CELL_FREE, CELL_WATER, CELL_SLOPE, CELL_OBJECT, CELL_UNREACHABLE },
 }));
+

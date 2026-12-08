@@ -251,13 +251,19 @@ export function buildNavMap(collider, worldSize, options = {}) {
     // `base` per object: the lowest collision vertex (`objectClipAndRender`
     // takes the mesh's bounding-box minimum). A simulated body (a parked
     // vehicle the world drives) is not part of the static map; the engine
-    // meets those through the Avoid behaviour, not the bitmap.
+    // meets those through the Avoid behaviour, not the bitmap. Nor, on a
+    // water map, is a ship: the page moors one as scenery (`hull-bodies.js`)
+    // but it is a hull like any other, and painted with the map's brush
+    // (125 m on `Boat2`) it closed the sea round itself, so no ship could
+    // route on its own map. FHSW Arctic_Convoy-1942's escorts, spawned
+    // inside the convoy, stood on blocked water and never moved. A land or
+    // infantry map keeps them: their decks are where soldiers stand.
     const ownerMin = new Map();
     const skipOwner = new Set();
     for (let t = 0; t < statics.count; t++) {
       const owner = owners ? owners[t] : -1;
       if (skipOwner.has(owner)) continue;
-      if (statics.ownerDisabled?.(owner) || statics._body?.[owner]) {
+      if (statics.ownerDisabled?.(owner) || statics._body?.[owner] || (waterMap && statics._sea?.[owner])) {
         skipOwner.add(owner);
         continue;
       }

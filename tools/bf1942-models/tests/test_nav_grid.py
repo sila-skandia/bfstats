@@ -82,6 +82,14 @@ class NavGridTests(unittest.TestCase):
         r = self.results
         self.assertEqual(r["yardInside"], r["codes"]["CELL_UNREACHABLE"])
 
+    def test_a_sea_hull_is_not_painted_into_a_water_map(self) -> None:
+        # Moored as scenery, a ship painted with its map's brush closed the
+        # sea round itself (FHSW Arctic_Convoy-1942); marked a sea hull, the
+        # water map leaves it out.
+        r = self.results
+        self.assertNotEqual(r["shipOnOwnWaterMap"], r["codes"]["CELL_FREE"])
+        self.assertEqual(r["seaHullOnWaterMap"], r["codes"]["CELL_FREE"])
+
     def test_a_pier_deck_over_deep_water_is_walkable(self) -> None:
         self.assertEqual(self.results["pierDeck"], self.results["codes"]["CELL_FREE"])
 

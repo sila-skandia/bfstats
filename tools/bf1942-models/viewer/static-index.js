@@ -129,6 +129,10 @@ export class CollisionIndex {
     // hull sweep leaves them to the contact solver; everything else - a
     // round, a soldier - still meets them here.
     this._body = new Uint8Array(ownerNodes.length);
+    // Owners that are sea hulls (`hull-bodies.js`): moored as scenery, since
+    // the parked-body path would sink them, but mobile hulls all the same
+    // (SHIP-8). A water map's painter leaves them out (`nav-map.js`).
+    this._sea = new Uint8Array(ownerNodes.length);
     // Measured per-query work, for the budget in the feature doc. Reset by
     // whoever is reading it. `candidates` is every triangle a query walks
     // past its dedupe, which in `cast` is once per cell for a triangle the
@@ -247,6 +251,11 @@ export class CollisionIndex {
   setBodyOwner(id, on = true) {
     if (id >= 0 && id < this._body.length) this._body[id] = on ? 1 : 0;
   }
+
+  /** Mark an owner as a sea hull: a water map's painter leaves it out. */
+  setSeaOwner(id, on = true) {
+    if (id >= 0 && id < this._sea.length) this._sea[id] = on ? 1 : 0;
+  }
   ownerDisabled(id) {
     return id >= 0 && id < this._disabled.length && this._disabled[id] !== 0;
   }
@@ -305,6 +314,7 @@ export class CollisionIndex {
       };
       this._disabled = flags(this._disabled, this.ownerNodes.length);
       this._body = flags(this._body, this.ownerNodes.length);
+      this._sea = flags(this._sea, this.ownerNodes.length);
       return owner;
     }
     const before = this.count;
@@ -390,6 +400,7 @@ export class CollisionIndex {
     this._stamp = new Int32Array(count);
     this._disabled = grow(this._disabled, Uint8Array, 1, 0, this.ownerNodes.length);
     this._body = grow(this._body, Uint8Array, 1, 0, this.ownerNodes.length);
+    this._sea = grow(this._sea, Uint8Array, 1, 0, this.ownerNodes.length);
     this.count = count;
     fillCells(this);
     return owner;

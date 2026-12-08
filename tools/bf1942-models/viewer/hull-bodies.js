@@ -1588,7 +1588,7 @@ export function createHullBodies(page) {
         node: visual.node, spec, sea, moved: false,
         spawnInverse: visual.node.matrixWorld.clone().invert(),
       });
-      if (sea) continue;
+      if (sea) { page.collider.statics?.setSeaOwner?.(owner, true); continue; }
       page.collider.statics?.setBodyOwner?.(owner, true);
       parkedOwners.push(owner);
     }
@@ -2512,7 +2512,7 @@ export function createHullBodies(page) {
       node: visual.node, spec, sea, moved: false,
       spawnInverse: visual.node.matrixWorld.clone().invert(),
     });
-    if (sea) return true;
+    if (sea) { page.collider?.statics?.setSeaOwner?.(owner, true); return true; }
     page.collider?.statics?.setBodyOwner?.(owner, true);
     page.world?.addParkedBody(owner, spec, bodyPoseOf(visual.node));
     return true;
