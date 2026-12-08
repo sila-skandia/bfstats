@@ -321,22 +321,20 @@ class StrategicFixtureTests(unittest.TestCase):
             self.assertEqual(s["strategy"], "broad")
             self.assertEqual(s["attacks"], ["Mid"], s)
 
-    def test_the_attack_collects_its_wanted_strength_and_the_rest_hold(self) -> None:
-        # An empty neutral area wants `trunc(2 x 1.25 x max(1, 0))` = 2 units
-        # (`AIStrategicArea::update` 0x0863dec3, AI-168); the other bots
-        # of each side are retained at their base (`retainBot`) with no urgency
-        # to move, being inside an owned area.
+    def test_the_attack_books_every_free_attacker(self) -> None:
+        # A neutral area wants `trunc((2 - SCurve(0)) * 1.25 * 1)` = 2 units,
+        # and `collectResources` books two; `collectAdditionalResources(1)`
+        # (0x0863ee80, the heap loop of `categoryDistributeAttack` 0x08633d00)
+        # has no wanted test, so the other two follow: no bot of an attacking
+        # side's pool is retained at its base while there is a target.
         for side in ("1", "2"):
             orders = [o for b, o in self.results["orders"].items() if b.startswith(f"bot_{side}_")]
             self.assertTrue(all(o is not None for o in orders))
             attacking = [o for o in orders if o["area"] == "Mid"]
-            holding = [o for o in orders if o["area"] != "Mid"]
-            self.assertEqual(len(attacking), 2, orders)
-            self.assertEqual(len(holding), 2, orders)
+            self.assertEqual(len(attacking), 4, orders)
             for o in attacking:
                 self.assertGreaterEqual(o["radius"], 5.0)
                 self.assertGreater(o["urgency"], 0)
-            self.assertEqual(holding[0]["urgency"], 0)
 
 
 class StrategicElAlameinTests(unittest.TestCase):

@@ -33,17 +33,29 @@ import { sCurveExact } from './bot-behaviours.js';
 //    owner; the wanted strength is the enemy's (`wantedStrength` below,
 //    ledger AI-168). `updateTemperature` 0x0863e8b0 multiplies both
 //    by the strategy's modifier for each flag under the area's status, then
-//    Enemy / Front / Safe / Neutral. `calculateAttackValue` 0x0863e3f0: not
-//    owned with an owned neighbour -> `attackTemp * (1.5 hostile neighbour |
-//    1.25 neutral neighbour)` minus the enemy cost; `calculateDefenseNeed`
-//    0x0863e360: owned -> `(enemyStrength + attackTemp) * 2` with the same
-//    neighbour factors.
+//    Enemy / Front / Safe / Neutral. `calculateAttackValue` 0x0863e3f0 (read
+//    again 2026-12-08): not owned (+0x70[side] != 0) with an owned
+//    neighbour (vt+0x30 status 0) -> `(1 + X) * attackTemp`, X = +0xac[side]
+//    = 0, then x1 with a hostile neighbour (status 1), else x1.5 with a
+//    neutral one (status 2), else x1.25; minus the enemy cost (vt+0x28, 0
+//    here). No `setTakeable` test: an uncapturable enemy base next to an
+//    owned area is a target, which is how DICE's Kharkov `finalPush` (Base
+//    x10 when Hostile) is meant to play. `calculateDefenseNeed` 0x0863e360:
+//    owned -> `(enemyStrength + attackTemp) * (2 - SCurve(X))` = x2, then
+//    x1.5 with a hostile neighbour, else x1.25 with a neutral one.
 //  * `SAI::distributeResources` 0x086329b0 splits free bots into attackers
-//    and defenders by the strategy's Aggression; `categoryDistributeAttack`
-//    0x08633d00 takes the top NumberOfAttacks values above 0.1 (up to 2N
-//    within 0.8x of the Nth), `categoryDistributeDefence` 0x086333b0 the top
-//    NumberOfDefences needs above 0.1; each target collects bots from the
-//    nearest areas until present >= wanted (`collectResources` 0x0863eb50).
+//    and defenders by the strategy's Aggression. `distributeDefence`
+//    0x08633320 runs before `distributeAttack` 0x08633c70, each over its own
+//    pool, and neither stops at the wanted strength (read 2026-12-08, see
+//    `_distribute`): `categoryDistributeDefence` 0x086333b0 keeps the needs
+//    above 0.1 down to rank 2N and on while within 0.9x of the 2N-th, and
+//    takes the first N; `categoryDistributeAttack` 0x08633d00 keeps the
+//    values above 0.1 down to rank N and on to 2N while within 0.8x of the
+//    N-th, and takes up to N + 1, the current targets first; a target first
+//    collects to its wanted strength (`collectResources` 0x0863eb50), and
+//    then every free bot of the pool goes, one at a time, to the target the
+//    least filled (`collectAdditionalResources` 0x0863ee80 through vt+0x50,
+//    over a heap) until none is left.
 //  * `AIStrategicArea::orderNormalBot` 0x08640bd0 hands the bot a `WPMoveTo`
 //    at the area's position (randomised inside 0.8 of its radius, 20 tries
 //    for a valid point, else the order position) with radius `0.25 * area
@@ -120,10 +132,15 @@ export const SAI = {
   candidateMin: 0.1,
   attackKeep: 0.8,
   defenceKeep: 0.9,
-  hostileNeighbour: 1.5,
-  neutralNeighbour: 1.25,
+  /** `calculateAttackValue` 0x0863e3f0: x1.5 with a neutral neighbour (and
+   *  no hostile one), x1.25 with neither; x1 with a hostile neighbour. */
+  attackNeutralNeighbour: 1.5,
+  attackQuietNeighbour: 1.25,
+  /** `calculateDefenseNeed` 0x0863e360: x1.5 with a hostile neighbour, else
+   *  x1.25 with a neutral one. */
+  defenceHostileNeighbour: 1.5,
+  defenceNeutralNeighbour: 1.25,
   wantedNotOwned: 1.25,
-  surplusKeep: 1.1,
   reorderIdle: 20.0,
   /** `SAI::updateBotPositions` 0x08635bc0: an arrived bot is re-ordered after
    *  20 s on foot, 35 s in a vehicle, while it sees fewer than 2 objects. */
@@ -593,34 +610,71 @@ export class StrategicAI {
     }
   }
 
+  /** `AIStrategicArea::calculateAttackValue` 0x0863e3f0 (see the header). */
   _attackValue(area, side) {
     const st = this.areaState.get(area)[side];
     if (st.status === 'Owned') return 0;
-    if (!this.layer.takeableBy(area, side)) return 0;
     if (!this._hasNeighbourWithStatus(area, side, 'Owned')) return 0;
     let v = st.attackTemp;
-    if (this._hasNeighbourWithStatus(area, side, 'Hostile')) v *= SAI.hostileNeighbour;
-    else if (this._hasNeighbourWithStatus(area, side, 'Neutral')) v *= SAI.neutralNeighbour;
-    return v;
+    if (this._hasNeighbourWithStatus(area, side, 'Hostile')) return v;
+    if (this._hasNeighbourWithStatus(area, side, 'Neutral')) return v * SAI.attackNeutralNeighbour;
+    return v * SAI.attackQuietNeighbour;
   }
 
+  /** `AIStrategicArea::calculateDefenseNeed` 0x0863e360: the enemy term is
+   *  +0xc4[side], the enemy's battle strength in the area (`enemyStrength`). */
   _defenceNeed(area, side) {
     const st = this.areaState.get(area)[side];
     if (st.status !== 'Owned') return 0;
-    let v = (st.enemy + st.attackTemp) * 2;
-    if (this._hasNeighbourWithStatus(area, side, 'Hostile')) v *= SAI.hostileNeighbour;
-    else if (this._hasNeighbourWithStatus(area, side, 'Neutral')) v *= SAI.neutralNeighbour;
+    let v = (st.enemyStrength + st.attackTemp) * (SAI.wantedBase - sCurveExact(0));
+    if (this._hasNeighbourWithStatus(area, side, 'Hostile')) v *= SAI.defenceHostileNeighbour;
+    else if (this._hasNeighbourWithStatus(area, side, 'Neutral')) v *= SAI.defenceNeutralNeighbour;
     return v;
   }
 
   /**
+   * The distribution of one side's bots over its targets (`SAI::
+   * updateDistribution` 0x08632180, read 2026-12-08). Free bots join the
+   * attacker or defender pool (`distributeResources` 0x086329b0); then
+   * `distributeDefence` 0x08633320 and `distributeAttack` 0x08633c70 each
+   * pick their targets (`_defenceTargets`, `_attackTargets`) and hand out
+   * their own pool:
+   *
+   *  - Attack: each target first books bots up to its wanted strength
+   *    (`collectResources` 0x0863eb50 through vt+0x4c). One that books none
+   *    and holds no more than 0.1 of what it wants gives its place to the
+   *    next candidate (0x086342a0).
+   *  - Both: every target then goes on a heap ordered by the share of its
+   *    wanted strength it holds, and the least filled books one more bot
+   *    (`collectAdditionalResources(1)` 0x0863ee80, vt+0x50, which has no
+   *    wanted test) until no target can book one. So no free bot of the pool
+   *    stays behind while there is a target.
+   *  - Attack: bots still free open the kept candidates left over, to their
+   *    wanted strength each (0x08634700).
+   *
+   * Until 2026-12-08 the viewer and the port stopped every target at its
+   * wanted strength, which the binary does only on the first pass; the rest
+   * held where they stood, at their own base, for the whole round (Kharkov,
+   * Kursk: two thirds of a side at its main base after five minutes).
+   *
+   * A bot released from a target stays in its pool, free, for the same pass
+   * to book again. A bot keeps its booking while its area is still a kept
+   * candidate of its own kind; otherwise it is released (the binary's
+   * `releaseAssignedResources` for the cut candidates, and on a status
+   * change through `AIStrategicArea::update`'s changed flag).
+   *
+   * NOT the binary's: the attacker share's 1.2x re-roll (SAI +0x214..+0x216,
+   * which frees the over-represented pool on the next pass) is not modelled;
+   * the nearest free bot is booked rather than the strategic-route order of
+   * the areas (+0x178[side]), and every unit can reach every area; each bot
+   * counts one towards the strength it is booked for.
+   *
    * `opts.garrison` (the garrison play, doctrine-garrison.js; INVENTION,
    * labelled at each branch): every free bot attacks whatever the strategy's
    * aggression; the strategy's defence targets are not collected; before the
    * collection `garrison.post({ sai, side, bots, alive })` posts at most one
    * bot on each flag it chooses (the record's `post`, not free, no SAI
-   * order: the play gives the post its own); and after it a free bot joins
-   * the nearest attack target instead of holding where it is.
+   * order: the play gives the post its own).
    */
   _distribute(side, alive, opts = null) {
     const garrison = opts?.garrison ?? null;
@@ -644,75 +698,43 @@ export class StrategicAI {
       b.isAttack = attack;
       if (attack) attackers++; else defenders++;
     }
-    // Targets.
-    const nAttacks = strategy?.attacks ?? 1;
-    const nDefences = strategy?.defences ?? 0;
-    const attackCands = this.layer.areas.map(a => ({ area: a, value: this._attackValue(a, side) }))
-      .filter(c => c.value > SAI.candidateMin).sort((x, y) => y.value - x.value);
-    const defenceCands = this.layer.areas.map(a => ({ area: a, value: this._defenceNeed(a, side) }))
-      .filter(c => c.value > SAI.candidateMin).sort((x, y) => y.value - x.value);
-    const attacks = attackCands.slice(0, Math.max(0, nAttacks));
+    const nAttacks = Math.max(0, strategy?.attacks ?? 1);
     // The garrison collects no defenders: one post a flag stands for them.
-    const defences = garrison ? [] : defenceCands.slice(0, Math.max(0, nDefences));
-    S.attacks = attacks.map(c => c.area);
-    S.defences = defences.map(c => c.area);
-    for (const [area, st] of this.areaState) st[side].isAttack = S.attacks.includes(area);
-    // Release bots assigned to areas no longer targeted.
+    const nDefences = garrison ? 0 : Math.max(0, strategy?.defences ?? 0);
+    const defence = this._defenceTargets(side, nDefences);
+    const attack = this._attackTargets(side, nAttacks);
+    // Release a booking whose area is no longer a kept candidate of its kind.
     for (const b of myBots) {
       if (b.post && !b.free) continue;   // a garrison post: the play releases it
-      if (b.assignedTo && !S.attacks.includes(b.assignedTo) && !S.defences.includes(b.assignedTo)) {
-        b.assignedTo = null; b.free = true;
-      }
+      if (!b.assignedTo) continue;
+      const kept = b.isAttack ? attack.kept : defence.kept;
+      if (!kept.includes(b.assignedTo)) { b.assignedTo = null; b.free = true; }
     }
     if (garrison) garrison.post({ sai: this, side, bots: myBots, alive });
-    // Collect: each target takes the nearest free bots of its kind until
-    // present >= wanted; one bot per target per round so several targets
-    // share the pool (`collectAdditionalResources(1)` round-robin).
-    const targets = [...attacks.map(c => ({ area: c.area, attack: true })), ...defences.map(c => ({ area: c.area, attack: false }))];
-    let progressed = true;
-    let guard = 64;
-    while (progressed && guard-- > 0) {
-      progressed = false;
-      for (const t of targets) {
-        const st = this.areaState.get(t.area)[side];
-        const have = myBots.filter(b => b.assignedTo === t.area).length;
-        if (have >= st.wanted) continue;
-        const centre = this.layer.orderPosition(t.area);
-        let best = null, bestD = Infinity;
-        for (const b of myBots) {
-          if (!b.free || b.isAttack !== t.attack) continue;
-          const p = alive.get(b.id);
-          const d = Math.hypot(p[0] - centre[0], p[2] - centre[1]);
-          if (d < bestD) { bestD = d; best = b; }
-        }
-        if (!best) continue;
-        this._order(best, t.area, side);
-        best.free = false;
-        best.assignedTo = t.area;
-        progressed = true;
+    // Defence first: no first collection, straight to the heap.
+    this._spread(defence.targets, side, false, myBots, alive);
+    // Attack: the first collection, a target that books nothing gives way.
+    const targets = attack.targets;
+    const spare = attack.kept.filter(a => !targets.includes(a));
+    for (let i = 0; i < targets.length; i++) {
+      const area = targets[i];
+      const satisfied = this._collect(area, side, true, myBots, alive);
+      if (!satisfied && this._assignedPart(area, side, myBots) <= SAI.candidateMin) {
+        if (spare.length) targets.push(spare.shift());
+        targets.splice(i, 1);
+        i--;
       }
     }
-    // The garrison: a free bot left over joins the nearest attack target
-    // rather than holding where it is (the base it spawned at, the flag it
-    // just took).
-    if (garrison && attacks.length) {
-      for (const b of myBots) {
-        if (!b.free) continue;
-        const p = alive.get(b.id);
-        let best = null, bestD = Infinity;
-        for (const t of attacks) {
-          const c = this.layer.orderPosition(t.area);
-          const d = Math.hypot(p[0] - c[0], p[2] - c[1]);
-          if (d < bestD) { bestD = d; best = t.area; }
-        }
-        this._order(b, best, side);
-        b.free = false;
-        b.isAttack = true;
-        b.assignedTo = best;
-      }
+    this._spread(targets, side, true, myBots, alive);
+    for (const area of spare) {
+      if (!myBots.some(b => b.free && b.isAttack)) break;
+      this._collect(area, side, true, myBots, alive);
     }
+    S.attacks = targets;
+    S.defences = defence.targets;
+    for (const [area, st] of this.areaState) st[side].isAttack = targets.includes(area);
     // Free bots hold where they are (`retainBot`: an empty route = this
-    // area), re-ordered every 20 s while idle.
+    // area), re-ordered every 20 s while idle: a pool with no target.
     for (const b of myBots) {
       if (!b.free) continue;
       if (this.time - b.orderedAt < SAI.reorderIdle) continue;
@@ -727,6 +749,108 @@ export class StrategicAI {
       if (o?.captureFlag && b.ringless?.has(o.captureFlag)) this._order(b, o.area, side);
     }
     this._reorderArrived(myBots, side);
+  }
+
+  /**
+   * `categoryDistributeDefence` 0x086333b0: the owned areas whose need is
+   * above 0.1, highest first, kept down to rank 2N and on while within 0.9x
+   * of the 2N-th; the first N are the targets. Nothing when N is 0
+   * (`distributeDefence` 0x08633320).
+   */
+  _defenceTargets(side, n) {
+    if (n <= 0) return { kept: [], targets: [] };
+    const cands = this.layer.areas.map(a => ({ area: a, value: this._defenceNeed(a, side) }))
+      .filter(c => c.value > SAI.candidateMin).sort((x, y) => y.value - x.value);
+    let cut = cands.length, at2N = 0;
+    for (let i = 0; i < cands.length; i++) {
+      const rank = i + 1;
+      if (rank === 2 * n) at2N = cands[i].value;
+      else if (rank > 2 * n && cands[i].value < at2N * SAI.defenceKeep) { cut = i; break; }
+    }
+    const kept = cands.slice(0, cut).map(c => c.area);
+    return { kept, targets: kept.slice(0, n) };
+  }
+
+  /**
+   * `categoryDistributeAttack` 0x08633d00: the areas whose value is above
+   * 0.1, highest first, kept down to rank N and on to rank 2N while within
+   * 0.8x of the N-th. The targets are the kept areas already attacked, then
+   * the rest in order, while there are no more than N of them: so N + 1 at
+   * most (the list's size is tested before each add). Nothing when N is 0.
+   */
+  _attackTargets(side, n) {
+    if (n <= 0) return { kept: [], targets: [] };
+    const cands = this.layer.areas.map(a => ({ area: a, value: this._attackValue(a, side) }))
+      .filter(c => c.value > SAI.candidateMin).sort((x, y) => y.value - x.value);
+    let cut = cands.length, atN = 0;
+    for (let i = 0; i < cands.length; i++) {
+      const rank = i + 1;
+      if (rank <= n) { atN = cands[i].value; continue; }
+      if (rank > 2 * n || cands[i].value < atN * SAI.attackKeep) { cut = i; break; }
+    }
+    const kept = cands.slice(0, cut).map(c => c.area);
+    const current = this.sides[side].attacks;
+    const targets = [];
+    for (const a of kept) if (targets.length <= n && current.includes(a)) targets.push(a);
+    for (const a of kept) if (targets.length <= n && !targets.includes(a)) targets.push(a);
+    return { kept, targets };
+  }
+
+  /** The share of its wanted strength a target holds
+   *  (`getAssignedPartOfWantedStrength`). */
+  _assignedPart(area, side, myBots) {
+    const have = myBots.filter(b => b.assignedTo === area).length;
+    return have / Math.max(1, this.areaState.get(area)[side].wanted);
+  }
+
+  /** The free bot of the pool nearest the area's order position, or null. */
+  _nearestFree(area, attack, myBots, alive) {
+    const centre = this.layer.orderPosition(area);
+    let best = null, bestD = Infinity;
+    for (const b of myBots) {
+      if (!b.free || b.isAttack !== attack) continue;
+      const p = alive.get(b.id);
+      const d = Math.hypot(p[0] - centre[0], p[2] - centre[1]);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    return best;
+  }
+
+  _book(b, area, side) {
+    this._order(b, area, side);
+    b.free = false;
+    b.assignedTo = area;
+  }
+
+  /** `collectResources` 0x0863eb50: book free bots of the pool until the
+   *  area holds its wanted strength. True when it does. */
+  _collect(area, side, attack, myBots, alive) {
+    const wanted = this.areaState.get(area)[side].wanted;
+    let have = myBots.filter(b => b.assignedTo === area).length;
+    while (have < wanted) {
+      const b = this._nearestFree(area, attack, myBots, alive);
+      if (!b) break;
+      this._book(b, area, side);
+      have++;
+    }
+    return have >= wanted;
+  }
+
+  /** The heap loop of both category distributions: the least filled target
+   *  books one more free bot of the pool (`collectAdditionalResources(1)`
+   *  0x0863ee80) until none can. Ties go to the earlier target. */
+  _spread(targets, side, attack, myBots, alive) {
+    if (!targets.length) return;
+    for (;;) {
+      let best = null, bestPart = Infinity;
+      for (const area of targets) {
+        const part = this._assignedPart(area, side, myBots);
+        if (part < bestPart) { bestPart = part; best = area; }
+      }
+      const b = this._nearestFree(best, attack, myBots, alive);
+      if (!b) return;
+      this._book(b, best, side);
+    }
   }
 
   /**
