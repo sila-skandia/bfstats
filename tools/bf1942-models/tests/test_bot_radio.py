@@ -85,7 +85,7 @@ class BotRadioTests(unittest.TestCase):
              "CheckYourSix": 0x34, "TakeCover": 0x29, "Medic": 0x28, "NeedRepairs": 0x36,
              "ArmorSpotted": 0x0F, "InfantrySpotted": 0x10, "UnitSpotted": 0x11, "ShipSpotted": 0x12,
              "SubmarineSpotted": 0x13, "AirplaneSpotted": 0x14, "ScoutSpotted": 0x15,
-             "BailOut": 0x2A, "GetIn": 0x33, "AbandonShip": 0x35, "FireInHole": 0x27},
+             "BailOut": 0x2A, "GetIn": 0x33, "AbandonShip": 0x35, "FireInHole": 0x27, "LocalNegative": 0x20},
             ids)
 
     def test_nobody_has_spoken_and_every_product_is_exactly_one(self) -> None:

@@ -143,7 +143,7 @@ export const BOT_EXIT_OFFSET = 3.5;
 export { CAPTURE_FALLBACK_SECONDS, captureRadius, captureDuration, controlPointSettings,
   controlPointStep, nearestEnemyFlag } from './control-point-law.js';
 import { captureRadius, controlPointStep } from './control-point-law.js';
-import { createAIRadio } from './bot-radio.js';
+import { createAIRadio, RM, NEGATIVE_HOLD_SECONDS, negativeTargets, negativeHolds } from './bot-radio.js';
 import { createPortalPassing } from './bot-portal.js';
 
 /**
@@ -374,9 +374,18 @@ export function createBotReferee(env) {
     const w = world();
     const bots = referee.bots.map(b => ({
       playerId: b.playerId, team: b.team, position: b.getPosition?.() ?? b.position,
-      dead: !!w?.armorOf?.(b.playerId)?.destroyed,
+      dead: !!w?.armorOf?.(b.playerId)?.destroyed, bot: b,
     }));
     referee.radio.send(id, { team, speakerId, at, broadcast, bots });
+    // OWNER ADDITION, not the engine's (retail's AI subscribes nothing to
+    // "Negative"): a shouted one (not team radio, id 2) holds every living
+    // bot of the speaker's side within 70 m, the speaker excepted, where it
+    // stands for 1.5 s; a repeat restarts the 1.5 s from now. Not kept in the
+    // AIRadio store (bot-radio.js `negativeTargets`; bot.js `_holdForNegative`).
+    if (id === RM.LocalNegative && !broadcast) {
+      const until = referee.clock + NEGATIVE_HOLD_SECONDS;
+      for (const e of negativeTargets(bots, { team, speakerId, at })) e.bot.holdUntil = until;
+    }
   };
 
   /**
@@ -694,10 +703,17 @@ export function createBotReferee(env) {
     if (!record || w.armorOf(bot.playerId)?.destroyed) return false;
     const u = units();
     const seatFor = u?.spawnSeat ? spawn => u.spawnSeat(spawn, bot.team) : null;
-    const offered = f => (seatFor ? spawnOffered(f, { ai: true, seatFor }) : !f.inactive && !f.enterOnly);
+    // The group is the one a dead bot's respawn would choose
+    // (`BotSpawner::findSuitableSpawnGroup`, `respawnTick`): the roulette over
+    // the side's offered flags, none of them outside the combat area.
+    const outsideArea = outsideAreaOf(w);
+    const inArea = f => !outsideArea || !f.spawns?.length
+      || f.spawns.some(s => !s.position || !outsideArea(s.position[0], s.position[2]));
+    const offered = f => (seatFor ? spawnOffered(f, { ai: true, seatFor, outsideArea })
+      : !f.inactive && !f.enterOnly && inArea(f));
     const teamFlags = w.flags.filter(f => flagSide(f) === bot.team && !f.captureOnly && offered(f));
     if (!teamFlags.length) return false;
-    const flag = teamFlags[Math.floor(Math.random() * teamFlags.length)];
+    const flag = chooseSpawnFlag(teamFlags, f => referee.groupWeight(f, bot.team));
     if (bot.vehicle) referee.leaveVehicle(bot);
     record.spawnIndex = Math.floor(Math.random() * 0x7fffffff);
     const spawned = w.spawnPlayer(bot.playerId, { flag, advance: false, group: bot.team, ai: !!seatFor, seatFor });
@@ -1767,6 +1783,9 @@ export function createBotReferee(env) {
             { via: m.template ? `hull ${m.template}` : '', ...(how ? { weapon: how.weapon, splash: how.splash, stamped: true } : {}) });
           continue;
         }
+        // OWNER ADDITION, not the engine's: a bot held by a shouted "Negative"
+        // presses no Use (bot-radio.js); its request waits for the hold's end.
+        if (negativeHolds(bot, referee.clock)) continue;
         if (bot.exitRequest) {
           bot.exitRequest = false;
           // Its own Use: a restricted exit blocked on both sides refuses it,
@@ -1786,7 +1805,7 @@ export function createBotReferee(env) {
         continue;
       }
       const req = bot.enterRequest;
-      if (!req) continue;
+      if (!req || negativeHolds(bot, referee.clock)) continue;
       bot.enterRequest = null;
       const cand = cands.find(c => c.id === req.vehicleId);
       if (cand && !cand.occupiedBy) referee.enterVehicle(bot, cand);

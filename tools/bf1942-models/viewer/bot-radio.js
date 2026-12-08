@@ -96,6 +96,10 @@ export const RM = Object.freeze({
   SubmarineSpotted: 19, AirplaneSpotted: 20, ScoutSpotted: 21,
   Wait: 36, Fire: 37, HoldFire: 38, FireInHole: 39, Medic: 40, TakeCover: 41, BailOut: 42,
   CoverMe: 43, HoldPosition: 44, Go: 49, GetIn: 51, CheckYourSix: 52, AbandonShip: 53, NeedRepairs: 54,
+  // `RADIO_LOCAL_NEGATIVE`, the shouted "Negative" (team radio's is id 2).
+  // OWNER ADDITION, not the engine's: no vanilla `radio.con` subscribes it
+  // and retail's AI reads nothing from it (see `negativeTargets`).
+  LocalNegative: 32,
 });
 
 /**
@@ -323,4 +327,49 @@ export function coverRadioFactor(s) {
  */
 export function medicRadioFactors(s) {
   return { soldier: 1 + s(RM.Medic), other: 1 + s(RM.NeedRepairs) };
+}
+
+// -----------------------------------------------------------------------
+// OWNER ADDITION, not the engine's: a shouted "Negative" stops the bots
+// near the speaker for a moment.
+//
+// Retail's AI subscribes nothing to "Negative" (no vanilla `radio.con` line
+// names `RMLocalNegative`, id 32, and `BBChange`, `BBMoveTo`, `BBFire` and the
+// rest read no strength for it), so the engine does nothing with it. Here a
+// human's shout of it (not team radio, id 2, which is a different message)
+// holds every living bot of his side within `AI_RADIO_RANGE` of him, the
+// speaker excepted, where it stands for `NEGATIVE_HOLD_SECONDS`. It is not
+// kept in the AIRadio store and has no decay: the referee stamps
+// `bot.holdUntil` (bot-referee.js `radioMessage`) and bot.js `tick` applies
+// `negativeHolds` after the plan has run (bot.js `_holdForNegative`), so the
+// plan's state keeps running underneath it.
+// -----------------------------------------------------------------------
+
+/** How long a shouted "Negative" holds a bot (OWNER ADDITION, not the engine's). */
+export const NEGATIVE_HOLD_SECONDS = 1.5;
+
+/** Whether the bot is held by a shouted "Negative" at `now` (`now < holdUntil`). */
+export function negativeHolds(bot, now) {
+  return now < (bot?.holdUntil ?? -Infinity);
+}
+
+/**
+ * The bots a shouted "Negative" holds: those of `team` that are alive, are
+ * not the speaker (`speakerId`), and lie within `range` (70 m, `<=`, the same
+ * test `createAIRadio().send` makes: `range < d` skips) of `at` [x, y, z],
+ * the speaker's controlled object. `bots` as `send` takes them: `{ playerId,
+ * team, position, dead }`. Returns the matching entries; none without `at`.
+ */
+export function negativeTargets(bots, { team, speakerId = null, at = null, range = AI_RADIO_RANGE } = {}) {
+  const out = [];
+  if (!at) return out;
+  for (const bot of bots ?? []) {
+    if (bot.team !== team || bot.dead || bot.playerId === speakerId) continue;
+    const p = bot.position;
+    if (!p) continue;
+    const d = Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]);
+    if (range < d) continue;
+    out.push(bot);
+  }
+  return out;
 }

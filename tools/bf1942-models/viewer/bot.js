@@ -32,6 +32,8 @@ import * as planning from './bot-plans.js';
 import * as mounting from './bot-mount.js';
 import * as piloting from './bot-pilot.js';
 import { chooseSpawnFlag } from './bot-spawn-group.js';
+import { negativeHolds } from './bot-radio.js';
+import { boatResetControls } from './bot-vehicle-air.js';
 
 export { PI } from './bot-aim.js';
 export { BEHAVIOUR, STANDARD_WEIGHTS, URGENCY_CURVE, IDLE_FLOOR } from './bot-decision.js';
@@ -197,6 +199,10 @@ export class BotController {
     this._leftVehicle = null;
     this._footWeapons = null;
     this.avoidUntil = -Infinity;
+    /** OWNER ADDITION, not the engine's: a shouted "Negative" holds the bot
+     *  where it stands until this time (bot-radio.js `negativeHolds`;
+     *  bot-referee.js `radioMessage` sets it). */
+    this.holdUntil = -Infinity;
     this.avoidDir = null;
     /** Cover candidates the page supplies (`{ id, pos, value, width, height, radius }`). */
     this.covers = null;
@@ -329,6 +335,7 @@ export class BotController {
     if (this.ace && this.vehicle?.kind === 'air') this.ace(this, dt, now);
     // `pollRequestedSoldierPose`, the last step of `planExecution`.
     this._pollPose(now);
+    this._holdForNegative(now);
 
     // --- Deviation: dynamic channels + the AI term (`setBotSkill`) ---
     this.deviation.update(dt, {
@@ -425,6 +432,39 @@ export class BotController {
 
   /** `pollRequestedSoldierPose` 0x0852e930: the held pose for this tick. A
    *  seated bot's is left alone (a seat has no soldier poses). */
+  /**
+   * OWNER ADDITION, not the engine's (retail's AI reads nothing for
+   * "Negative"): while a shouted "Negative" holds the bot (`now <
+   * holdUntil`, bot-radio.js `negativeHolds`) the plan has already run, so
+   * its state goes on, and what it wrote for the body is overruled here,
+   * before the input is written:
+   *  - on foot: no move, no strafe, no jump (it may still aim and fire);
+   *  - driving a ground hull or a boat: no steer, and the throttle brakes
+   *    against the motion while the hull is over 1 m/s along its heading
+   *    (`boatResetControls`, the boat's `resetControls`), then rests at zero;
+   *  - a seat that does not drive (a gunner, a fixed gun) keeps its gun and
+   *    an aircraft pilot flies on: both unchanged.
+   * Its Use key is held back at the plan's actions (bot-mount.js
+   * `execEnterVehicle`, `execExitVehicle`, `execSwitchSeat`).
+   */
+  _holdForNegative(now) {
+    if (!negativeHolds(this, now)) return;
+    const m = this.vehicle;
+    if (!m) {
+      this.moveForward = 0;
+      this.moveStrafe = 0;
+      this.jumpRequest = false;
+      return;
+    }
+    if (m.kind === 'air' || !m.drives) return;
+    const v = m.drive?.state?.velocity;
+    const f = this._vehicleForward();
+    const r = boatResetControls(v && f ? v.x * f[0] + v.z * f[1] : 0);
+    this.moveForward = r.throttle;
+    this.moveStrafe = 0;
+    this.jumpRequest = false;
+  }
+
   _pollPose(now) {
     if (this.vehicle) return;
     this.stanceInput = this.poseRequest.poll(now, this.stance);

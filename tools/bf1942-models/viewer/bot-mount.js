@@ -17,7 +17,7 @@ import { PLAN_ACTION, approachGoal } from './bot-plans.js';
 import { candidateRunwayClear } from './bot-pilot.js';
 import { craftBailReason, levelZones, LANDING_CRAFT_RE } from './doctrine-landing.js';
 import { CHARACTER_HEIGHT } from './soldier-pose.js';
-import { changeRadioStrength, teleportRadioStrength, radioOf } from './bot-radio.js';
+import { changeRadioStrength, teleportRadioStrength, radioOf, negativeHolds } from './bot-radio.js';
 
 /** How long a human's request for a bot's seat lasts: `calculateVehicleUrgency`
  *  0x08583c61 (`15.0`, 0x86b01b0), past which the bot drops it (vt+0x184). */
@@ -839,6 +839,9 @@ export function chaseUnit(bot, c, d, now) {
 /** `ExitVehicle`: ask the page to unseat the bot (the Use key held). */
 export function execExitVehicle(bot) {
   if (!bot.vehicle) return true;
+  // OWNER ADDITION, not the engine's: a shouted "Negative" holds the bot
+  // where it is; the plan stays, the Use key is not pressed (bot-radio.js).
+  if (negativeHolds(bot, bot._now ?? 0)) return false;
   bot.exitRequest = true;
   return false;
 }
@@ -847,6 +850,8 @@ export function execExitVehicle(bot) {
 export function execSwitchSeat(bot, action) {
   if (!bot.vehicle) return true;
   if (bot.vehicle.seatId === action.seatId) return true;
+  // OWNER ADDITION, not the engine's: held by a shouted "Negative" (bot-radio.js).
+  if (negativeHolds(bot, bot._now ?? 0)) return false;
   bot.switchRequest = { vehicleId: action.vehicleId, seatId: action.seatId };
   return false;
 }
@@ -863,6 +868,8 @@ export function execSwitchSeat(bot, action) {
  */
 export function execEnterVehicle(bot, action) {
   if (bot.vehicle) return true;
+  // OWNER ADDITION, not the engine's: held by a shouted "Negative" (bot-radio.js).
+  if (negativeHolds(bot, bot._now ?? 0)) return false;
   const c = (bot.vehicleCandidates ?? []).find(x => x.id === action.vehicleId) ?? null;
   const at = c ? seatPoint(c) : action.seatPos;
   if (!at) return false;
