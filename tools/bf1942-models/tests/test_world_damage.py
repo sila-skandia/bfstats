@@ -120,5 +120,23 @@ class SubmersionDepthTests(unittest.TestCase):
         self.assertEqual(0, self.results["depthNoPart"])
 
 
+class AbsentHullTests(unittest.TestCase):
+    results: dict
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.results = run_harness()
+
+    def test_a_hull_not_in_the_world_takes_no_water(self) -> None:
+        # FHSW Arctic_Convoy-1942 (2026-12-08): the round pool's 1 hp
+        # PenetrateExplosion objects parked at the Tirpitz's origin drowned at
+        # load, and their 36 cm death blasts destroyed the Ar196s on her deck.
+        self.assertEqual(1, self.results["absentAfter2s"])
+        self.assertEqual(0, self.results["presentAfter2s"])
+
+    def test_stood_up_it_drowns_like_any_hull(self) -> None:
+        self.assertEqual(0, self.results["stoodAfter2s"])
+
+
 if __name__ == "__main__":
     unittest.main()

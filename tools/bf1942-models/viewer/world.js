@@ -134,6 +134,18 @@ export class World {
     /** The world's water pass must skip wrecks the page has faded out of the
      *  scene; the page passes `owner => visual.wrecked || visual.removed`. */
     this.isWrecked = isWrecked || (() => false);
+    /** A hull that is not in the world (`level-statics.js` `markAbsent`: the
+     *  other side's pad vehicle, a node parked for a round's spawner, which
+     *  waits where its spawner stands) has no damage clocks: in the engine the
+     *  object has not been created. Without this the water pass drowned the
+     *  pool's 1 hp `PenetrateExplosion36cm` objects parked at the Tirpitz's
+     *  origin under the sea, and their 36 cm death blasts took the Ar196s off
+     *  her deck at load (FHSW Arctic_Convoy-1942, 2026-12-08). Read off the
+     *  registered node, so the page and the room agree. */
+    this.isAbsent = owner => {
+      const data = this.damageableNodes.get(owner)?.userData;
+      return !!(data?.padAbsent || data?.cleared);
+    };
     /** Called at the END of every tick this world runs, after the bodies and
      *  the damage pass — i.e. with every piece of tick state final. The page
      *  registers its pose snapshot here (map.html's render interpolation): a
@@ -160,6 +172,8 @@ export class World {
     this.vehicleDamage = new VehicleDamageSet();
     this.bodyWorld = null;
     this.nodeOwners = new WeakMap();
+    /** owner -> the node `addDamageable` registered, for `isAbsent`. */
+    this.damageableNodes = new Map();
     /** owner -> [x, y, z] for the water pass: the registration pose for
      *  static furniture, refreshed from the body world after each body tick. */
     this.positions = new Map();
@@ -234,7 +248,7 @@ export class World {
   }
 
   addDamageable(owner, node = null, armorExtras = null, { name = null, position = null } = {}) {
-    if (node) this.nodeOwners.set(node, owner);
+    if (node) { this.nodeOwners.set(node, owner); this.damageableNodes.set(owner, node); }
     const vehicle = this.vehicleDamage.add(owner, armorExtras, {
       name, submarineData: node?.userData?.physics?.submarineData ?? null });
     if (vehicle && position) this.positions.set(owner, position);

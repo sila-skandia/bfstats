@@ -56,6 +56,7 @@ export function damageTick(world, dt) {
   // the water, the tilt, the air) and sends the hit points; here the pass
   // only re-picks the tier and notices a death the rows brought, at no time.
   const changes = world.vehicleDamage.update(world.remoteDamage ? 0 : dt, {
+    isAbsent: world.isAbsent,
     inWaterOwners: wetOwners,
     // After `inWaterOwners`, which refreshes `world.positions`.
     deepWaterOwners: deepWaterOwners(world),

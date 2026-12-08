@@ -915,15 +915,17 @@ export class VehicleDamageSet {
    *  vehicle whose own damage clocks took HP this step (`update`'s `tick`);
    *  `crews` collects `{ vehicle, owner, amount }` for a crew owed HP for
    *  want of air. `depthOf(owner)` is a hull's `underWater`, 0 when absent;
-   *  `upsideDownOwners` the hulls `Armor::update`'s tilt test passes for. */
+   *  `upsideDownOwners` the hulls `Armor::update`'s tilt test passes for.
+   *  `isAbsent(owner)`: a hull not in the world, whose clocks do not run. */
   update(dt, {
     inWaterOwners = null, upsideDownOwners = null, ticks = null, depthOf = null, crews = null,
-    deepWaterOwners = null,
+    deepWaterOwners = null, isAbsent = null,
   } = {}) {
     const changes = [];
     for (const [owner, vehicle] of this.byOwner) {
       // A destroyed vehicle with nothing left to announce costs one branch.
       if (vehicle.destroyed && vehicle.deathAnnounced) continue;
+      if (isAbsent?.(owner)) continue;
       const inWater = inWaterOwners?.has(owner) ?? false;
       const upsideDown = upsideDownOwners?.has(owner) ?? false;
       const depth = vehicle.submarine && depthOf ? depthOf(owner) : 0;

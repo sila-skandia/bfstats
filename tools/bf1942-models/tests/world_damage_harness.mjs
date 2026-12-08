@@ -7,7 +7,8 @@
 // `world.vehicleDamage.get` and a part's `shape.layers[0].vertices` and
 // `worldVertex`.
 
-import { upsideDownOwners, submersionDepth, UPSIDE_DOWN_COS } from './world-damage.js';
+import { upsideDownOwners, submersionDepth, UPSIDE_DOWN_COS, damageTick } from './world-damage.js';
+import { World } from './world.js';
 
 // A 2 m cube whose bottom is 1 m under the origin, turned by `axes` (rows: the
 // body's x, y, z in the world).
@@ -152,6 +153,28 @@ out.drivenRoofInGround = has(world([driven({ pos: [0, 1, 0], axes: rollAxes(180)
   out.depthDry = submersionDepth(dry, 5);
   const none = parked({ pos: [0, 2, 0], axes: rollAxes(0) });
   out.depthNoPart = submersionDepth(none, 5);
+}
+
+// A hull not in the world has no damage clocks (`World.isAbsent`): a node
+// parked for a round's spawner under the sea (FHSW Arctic Convoy's 1 hp
+// `PenetrateExplosion36cm`, `hpLostWhileDamageFromWater 7`, at the Tirpitz's
+// origin) does not drown; the same armor in the world does, and so does the
+// parked one once a spawner stands it up.
+{
+  const armor = { hitpoints: 1, maxHitpoints: 1, damageFromWater: true, hpLostWhileDamageFromWater: 7 };
+  const w = new World({ extras: {} });
+  w.collider = { waterLevel: 5, surfaceHeight: () => 0 };
+  const parkedNode = { userData: { padAbsent: true } };
+  const standing = { userData: {} };
+  w.addDamageable(1, parkedNode, armor, { position: [0, 0, 0] });
+  w.addDamageable(2, standing, armor, { position: [10, 0, 0] });
+  const run = ticks => { for (let i = 0; i < ticks; i++) damageTick(w, 1 / 30); };
+  run(60);
+  out.absentAfter2s = w.vehicleDamage.get(1).hitPoints;
+  out.presentAfter2s = w.vehicleDamage.get(2).hitPoints;
+  parkedNode.userData.padAbsent = false;
+  run(60);
+  out.stoodAfter2s = w.vehicleDamage.get(1).hitPoints;
 }
 
 process.stdout.write(JSON.stringify(out, null, 1));
