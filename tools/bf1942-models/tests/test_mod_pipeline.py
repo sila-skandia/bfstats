@@ -183,6 +183,29 @@ class RecipeShape(unittest.TestCase):
         self.assertEqual(rows["optimise"][1], "skip")
         self.assertEqual(M.step_by_name("loadouts").refresh_arg, "--refresh")
 
+    def test_the_worker_count_is_not_a_steps_identity(self):
+        """A run at `-j 8` after one at `-j 18` re-ran FHSW's 70-minute
+        models pass and every other done step: the hash held the `-j` value.
+        A record from before, which does, still names the same recipe."""
+        models = M.step_by_name("models")
+        ctx = M.Context(cfg=M.MODS["fhsw"], levels=["a"], level_names=["A"])
+        ctx.jobs = 18
+        legacy = M.command_hash(M.build_argv(models, ctx, game_dir=False))
+        new = M.recipe_hash(models, ctx)
+        ctx.jobs = 8
+        self.assertEqual(M.recipe_hash(models, ctx), new)
+        self.assertIn("8", M.build_argv(models, ctx)[0])
+        self.assertTrue(M.same_recipe(legacy, models, ctx, new))
+        self.assertTrue(M.same_recipe(new, models, ctx, new))
+        self.assertFalse(M.same_recipe(M.recipe_hash(M.step_by_name("kits"), ctx), models, ctx, new))
+        with tempfile.TemporaryDirectory() as t:
+            state = M.State(Path(t) / "state.json")
+            state.set("models", status="done", hash=legacy, inputs="fp")
+            with mock.patch.object(M, "input_fingerprint", return_value="fp"), \
+                    mock.patch.object(M, "check_needs", return_value=[]), \
+                    mock.patch.object(M, "check_outputs", return_value=[{"ok": True}]):
+                self.assertEqual(M._start(models, ctx, state, force=False, dry_run=False)[1], "skip")
+
     def test_no_verify_stops_after_the_steps(self):
         args = M.build_parser().parse_args(["run", "--mod", "fh", "--levels", "a", "--only-steps", "levels",
                                             "--no-verify"])

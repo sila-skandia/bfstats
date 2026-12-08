@@ -611,12 +611,15 @@ def _rel(p: Path) -> str:
         return str(p)
 
 
-def expand(template: str, ctx: Context) -> str:
+def expand(template: str, ctx: Context, identity: bool = False) -> str:
+    """`template` with the run's values in. With `identity` the worker count
+    and the viewer port stay as `{jobs}` and `{port}` (`recipe_hash`)."""
     out = template
     for key in ("models", "maps", "shared", "models_root", "maps_root"):
         out = out.replace("{" + key + "}", _rel(ctx.paths[key]))
+    if not identity:
+        out = out.replace("{jobs}", str(ctx.jobs)).replace("{port}", str(ctx.port))
     return (out.replace("{M}", ctx.cfg.install).replace("{id}", ctx.cfg.id)
-            .replace("{jobs}", str(ctx.jobs)).replace("{port}", str(ctx.port))
             .replace("{scratch}", str(ctx.scratch or "<scratch>")))
 
 
@@ -663,10 +666,13 @@ def set_game_dir(ctx: Context, game_dir: str | os.PathLike) -> None:
     os.environ["BF42_GAME_DIR"] = str(ctx.game_dir)
 
 
-def build_argv(step: Step, ctx: Context, game_dir: bool = True) -> list[list[str]]:
+def build_argv(step: Step, ctx: Context, game_dir: bool = True,
+               identity: bool = False) -> list[list[str]]:
     """Every command of the step as a concrete argv, one per entry of `cmds`.
     With `ctx.game_dir` set (`--game-dir`), each command whose script takes the
-    install folder gets it (`game_dir=False` leaves it out: the resume hash)."""
+    install folder gets it (`game_dir=False` leaves it out: the resume hash).
+    `identity` leaves the worker count and the port as placeholders
+    (`recipe_hash`)."""
     multi: dict[str, list[str]] = {
         "{levels...}": list(ctx.level_names or ctx.levels),
         "{kit_flags...}": list(ctx.cfg.kit_flags),
@@ -681,7 +687,7 @@ def build_argv(step: Step, ctx: Context, game_dir: bool = True) -> list[list[str
             if tok in multi:
                 argv.extend(multi[tok])
             else:
-                argv.append(expand(tok, ctx))
+                argv.append(expand(tok, ctx, identity))
         flag = GAME_DIR_FLAGS.get(argv[1]) if len(argv) > 1 and argv[0] == "python3" else None
         if game_dir and ctx.game_dir and flag:
             argv += [flag, str(ctx.game_dir)]
@@ -691,6 +697,31 @@ def build_argv(step: Step, ctx: Context, game_dir: bool = True) -> list[list[str
 
 def command_hash(argvs: list[list[str]]) -> str:
     return hashlib.sha1(json.dumps(argvs).encode()).hexdigest()[:12]
+
+
+def recipe_hash(step: Step, ctx: Context) -> str:
+    """What a step is, as the state file records it: its commands without the
+    install's place (`--game-dir`), the worker count or the viewer port. Those
+    say how a run went, not what it makes. With `-j` in, a run at `-j 8` after
+    one at the default planned FHSW's 70-minute models pass and every other
+    done step again (2026-12-08)."""
+    return command_hash(build_argv(step, ctx, game_dir=False, identity=True))
+
+
+def same_recipe(recorded: str | None, step: Step, ctx: Context, h: str) -> bool:
+    """True when a recorded hash is this step's recipe: `h` itself, or what a
+    pipeline from before 2026-12-08 recorded for it, the command as run with
+    its `-j` value in (any worker count up to 128, the port as this run has
+    it)."""
+    if not recorded:
+        return False
+    if recorded == h:
+        return True
+    template = build_argv(step, ctx, game_dir=False, identity=True)
+    port = str(ctx.port)
+    return any(recorded == command_hash([[tok.replace("{jobs}", str(jobs)).replace("{port}", port)
+                                          for tok in argv] for argv in template])
+               for jobs in range(1, 129))
 
 
 def manifest_set(path: Path) -> list[str]:
@@ -1698,12 +1729,13 @@ def _start(s: Step, ctx: Context, state: State, *, force: bool,
     run), `skip` (up to date), `fail` (its inputs or disk are missing) or `run`."""
     force = force or refresh_force(s, ctx)
     argvs = build_argv(s, ctx)
-    h = command_hash(build_argv(s, ctx, game_dir=False))   # the install's place is not the recipe
+    h = recipe_hash(s, ctx)   # the install's place and the worker count are not the recipe
     fp = input_fingerprint(s, ctx)
     missing = check_needs(s, ctx)
     outs = check_outputs(s, ctx)
     prior = state.get(s.name)
-    if (prior.get("status") == "failed" and prior.get("rc") in s.gap_rc and prior.get("hash") == h
+    recorded = same_recipe(prior.get("hash"), s, ctx, h)
+    if (prior.get("status") == "failed" and prior.get("rc") in s.gap_rc and recorded
             and prior.get("inputs") == fp and prior.get("log") and not dry_run and not force):
         # Recorded failed by a pipeline from before known gaps counted as done: the log it left is judged now, so a
         # finished run that only lacked clips the mod's data never had is not repeated.
@@ -1714,7 +1746,7 @@ def _start(s: Step, ctx: Context, state: State, *, force: bool,
         if gaps is not None and all(o["ok"] for o in outs):
             state.set(s.name, status="done", gaps=gaps)
             prior = state.get(s.name)
-    same_cmd = prior.get("status") == "done" and prior.get("hash") == h
+    same_cmd = prior.get("status") == "done" and recorded
     inputs_changed = same_cmd and prior.get("inputs", "") != fp
     up_to_date = same_cmd and not inputs_changed and all(o["ok"] for o in outs)
     row = {"step": s.name, "title": s.title, "argv": [" ".join(a) for a in argvs],
@@ -4041,10 +4073,11 @@ def cmd_adopt(args) -> int:
         if not all(o["ok"] for o in outs):
             short.append((s.name, [o for o in outs if not o["ok"]]))
             continue
-        h = command_hash(build_argv(s, ctx, game_dir=False))
+        h = recipe_hash(s, ctx)
         fp = input_fingerprint(s, ctx)
         prior = state.get(s.name)
-        if prior.get("status") == "done" and prior.get("hash") == h and prior.get("inputs", "") == fp:
+        if (prior.get("status") == "done" and same_recipe(prior.get("hash"), s, ctx, h)
+                and prior.get("inputs", "") == fp):
             continue
         adopted.append(s.name)
         if not args.dry_run:
