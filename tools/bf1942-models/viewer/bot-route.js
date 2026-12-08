@@ -35,7 +35,8 @@ import { SOLDIER_MASS } from './soldier-locomotion.js';
 import { friendlyHulls } from './bot-pilot.js';
 import { wrapAngle } from './bot-aim.js';
 import { SOLDIER_SMALLEST_RADIUS } from './bot-sense.js';
-import { movePose } from './bot-pose.js';
+import { movePose, waterDepthAt } from './bot-pose.js';
+import { SWIM_ENTER_WATER } from './swim.js';
 
 /** How close to a plain waypoint before it counts as reached. */
 const WAYPOINT_REACH_RADIUS = 3.0;
@@ -1598,11 +1599,18 @@ export function execInfantryMoveTo(bot, action, dt) {
     // search the tick's budget left mid-way stands the same way.
     if (!route.widen && !route.deferred) route.failed = true;
   }
-  // No route: the map cannot see a way, or the level has no map. The
-  // engine's bot stands still on state 3 until a re-plan; here a soldier
-  // walks straight at the goal so a squad without a map still moves. A
-  // hull does not: driven blind it wedges itself against the paint's walls.
-  if (bot.vehicle && bot._nav()) {
+  // No route: the map cannot see a way, or the level has no map. A failed
+  // path ends the move in the engine (AI-140: `getNewIntermediatePathPos`
+  // 0x0852ab60 returns false on path state 3, the plan goes invalid and the
+  // controls reset; AI-189: no new search until a new move), so the bot
+  // stands. A soldier here still walks straight at the goal (INVENTION, so
+  // a squad whose map has no answer still moves; standing every one of them
+  // took Omaha's landing from 46 deaths to none), but not to a goal he would
+  // drown reaching (`blindWalkDrowns`): on Midway it took
+  // sea orders and ship decks across the sea and the 90 s drowning clock (7
+  // to 14 drowned a round in the port, retail 0). A hull never drives blind:
+  // it wedges itself against the paint's walls.
+  if (bot._nav() && (bot.vehicle || blindWalkDrowns(bot, target))) {
     bot.moveForward = 0; bot.moveStrafe = 0; bot._lastThrottle = 0;
     return false;
   }
@@ -1610,6 +1618,41 @@ export function execInfantryMoveTo(bot, action, dt) {
   bot._dbgSteer = [target[0], target[2]];
   bot._lastThrottle = bot.moveForward;
   return false;
+}
+
+/** The stretch of a blind soldier's straight line that is looked at, and the step it is sampled by (m). */
+const BLIND_HORIZON = 400;
+const BLIND_STEP = 5;
+/**
+ * The deep water a blind soldier may cross (m): a swim of the 90 s grace
+ * (`WATER_DAMAGE_DELAY`) at his 2.27 m/s is 204 m, so a run past 150 m is a
+ * drowning.
+ */
+const BLIND_SWIM_MAX = 150;
+
+/**
+ * Whether a soldier with no route, walking straight at `target`, would drown
+ * on the way: the goal itself in water deeper than he wades (swim.js
+ * `SWIM_ENTER_WATER` over the terrain, bot-pose.js `waterDepthAt`: the engine
+ * refuses such a goal, `initPathfinding` 0x0852a0d0, AI-140), or more than
+ * `BLIND_SWIM_MAX` of deep water on the line to it within `BLIND_HORIZON`.
+ * A short swim to a shore still walks (Omaha's landing), and a ship's deck
+ * stands over the sea bed, so a soldier on one with only sea ahead stands.
+ */
+export function blindWalkDrowns(bot, target) {
+  const collider = bot.world?.collider;
+  if (!collider) return false;
+  if (waterDepthAt(collider, target[0], target[2]) > SWIM_ENTER_WATER) return true;
+  const x = bot.position[0], z = bot.position[2];
+  const dx = target[0] - x, dz = target[2] - z;
+  const d = Math.min(Math.hypot(dx, dz), BLIND_HORIZON);
+  if (!(d > 1e-6)) return false;
+  const ux = dx / Math.hypot(dx, dz), uz = dz / Math.hypot(dx, dz);
+  let deep = 0;
+  for (let s = BLIND_STEP; s <= d; s += BLIND_STEP) {
+    if (waterDepthAt(collider, x + ux * s, z + uz * s) > SWIM_ENTER_WATER) deep += BLIND_STEP;
+  }
+  return deep > BLIND_SWIM_MAX;
 }
 
 /** `BoatMoveTo`: the helm on a straight line to the point. */
