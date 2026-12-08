@@ -4,6 +4,7 @@ using api.Authorization;
 using api.PlayerTracking;
 using api.Recordings;
 using api.Shorts.Models;
+using api.StatsCollectors;
 using api.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
@@ -556,7 +557,18 @@ public sealed class ShortService(
                 if (hdVideoFile is not null) files.Promote(hdVideoFile, files.HdVideoPath(row.Slug));
                 files.Promote(posterFile, files.PosterPath(row.Slug));
                 db.ReplayShorts.Add(row);
-                await db.SaveChangesAsync(ct);
+                await SqliteBusy.SaveChangesWithRetriesAsync(db, logger, "Short commit", ct);
+            }
+            catch (Exception ex) when (SqliteBusy.IsBusy(ex))
+            {
+                db.ChangeTracker.Clear();
+                files.Delete(row.Slug);
+                logger.LogWarning(
+                    "Short commit skipped after {MaxAttempts} database-lock retries ({SqliteError})",
+                    SqliteBusy.MaxAttempts, SqliteBusy.Describe(ex));
+                throw new RecordingRejectedException(
+                    "The upload could not be recorded because the database is busy. Try again.",
+                    StatusCodes.Status503ServiceUnavailable);
             }
             catch
             {
