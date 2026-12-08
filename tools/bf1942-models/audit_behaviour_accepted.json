@@ -145,5 +145,13 @@
   "level": "Attack_on_Pearl_Harbor-1941",
   "retail_faithful": true,
   "evidence": "An air start: the three `99a_spawn02` pads in ObjectiveMode/ObjectSpawns.con stand at y 450 (7695.68/450/6883.52, 7716.16/450/6813.16, 7736.16/450/6951.16). A spawner creates its object at its own pose with no ground query (SPAWN-28) and every mobile hull is born awake (SHIP-8), so a Val nobody has boarded by load falls from 450 m, as it does in retail: 2.1 m from its pad across, 338.9 m down when the check reads it. Checked 2026-12-08."
+ },
+ {
+  "check": "air.fly",
+  "cause_key": "air.no-throttle",
+  "template_or_kit": "Avenger",
+  "level": "Leyte_of_Kamikaze",
+  "retail_faithful": true,
+  "evidence": "Stowed in the hangar, not on the deck: each escort carrier's `GambierBayPlaneSelector` (objects/StLo/Obj_StLo.con and its siblings) is a RotationalBundle that pitches 0..180 on `c_PIPitch` from the carrier's elevator seat, carrying `GambierBayPlaneSelectorDC` at 0/3/-18 (AvengerBomber, on the deck) and `GambierBayPlaneSelectorT` at 0/-3/18, whose `GambierBayTBF_TSpawner` (Obj_KalininBay.con, Avenger, holdObject 1) sits at rotation 180/-11.499/0. At rest the T slot is below the deck: the page places every carrier's Avenger at y 54.7 facing aft, against the deck planes' 60.7 on a 58.8 deck, so full throttle rolls it 4.1 m into the hangar's end, as retail does until the elevator lever turns the selector. Checked 2026-12-08."
  }
 ]
