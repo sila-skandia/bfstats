@@ -319,6 +319,19 @@ class SearchMapLoadTests(unittest.TestCase):
         self.assertEqual([r["level"] for r in rows], [0, 0, 2, 2])
         self.assertEqual(rows[2]["data"], files["Pathfinding/Boat2Level2Map.raw"])
 
+    def test_a_map_that_does_not_cover_the_world_fails(self) -> None:
+        # FHSW Arctic_Convoy-1942: `setWorldMapSize 8192 8192`, maps drawn
+        # for 4096. The CellMap is sized from the world, the header does not
+        # match it, and the first map's failure leaves every map all free.
+        files = {f"Pathfinding/Tank0Level{lv}Map.raw": _level_file(lv, 5 - lv) for lv in range(3)}
+        self.ai.settings["worldMapSize"] = [4096.0, 4096.0]
+        rows = level_search_maps(_Files(files), self.ai)
+        self.assertFalse(rows[0]["loaded"])
+        self.assertIn("the world is 4096 m", rows[0]["reason"])
+        self.assertEqual(rows[1]["reason"], "an earlier map failed to load")
+        self.ai.settings["worldMapSize"] = [2048.0, 2048.0]
+        self.assertTrue(level_search_maps(_Files(files), self.ai)[0]["loaded"])
+
     def test_a_header_that_does_not_match_the_level_fails(self) -> None:
         files = {f"Pathfinding/Tank0Level{lv}Map.raw": _level_file(lv, 5 - lv) for lv in range(3)}
         files["Pathfinding/Tank0Level1Map.raw"] = _level_file(0, 4)

@@ -961,6 +961,16 @@ def level_search_maps(files, ai: LevelAi | None) -> list[dict[str, Any]]:
     0x085f7af0). `AIConsole::loadMaps` 0x0846e2d0 drops the result; the
     server carries on with those maps.
 
+    The header is checked against the `CellMap` the level builds, and that
+    is sized from the world (`aiSettings.setWorldMapSize`): a level-L map of
+    a `2^n` m world is `2^(n - L - 6)` blocks across. Every shipped file but
+    one covers its world exactly; FHSW's Arctic_Convoy-1942 ships maps drawn
+    for a 4096 m world on an 8192 m level, so its `Tank0` fails and the
+    server's every map is all free, its strategic maps never read. Read
+    without the check, the page laid the 4096 m picture over the north-west
+    quarter, and every ship of the convoy stood on a blocked pixel and never
+    routed.
+
     One row per declared map: `name`, the search-map parameters, `loaded`,
     and when loaded `level` (the minimum, the level the viewer searches at)
     and `data` (that level's bytes); `reason` says why a map did not load.
@@ -969,6 +979,9 @@ def level_search_maps(files, ai: LevelAi | None) -> list[dict[str, Any]]:
     if ai is None:
         return rows
     chain_ok = True
+    size = ai.settings.get("worldMapSize") or [None, None]
+    size_bits = [int(v).bit_length() - 1 if v and int(v) == v and int(v) > 0
+                 and 1 << (int(v).bit_length() - 1) == int(v) else None for v in size[:2]]
     for sm in ai.searchMaps:
         row = {k: sm.get(k) for k in ("name", "waterMap", "waterDepth", "maxSlope", "brush",
                                         "lowClip", "hiClip", "considerAITypes", "minLevel", "maxLevel")}
@@ -991,6 +1004,10 @@ def level_search_maps(files, ai: LevelAi | None) -> list[dict[str, Any]]:
                 wb, hb, p5, p3, p4 = search_map_header(data)
                 if (p3, p5, p4) != (level, level + 6, 0) or wb != hb:
                     raise ValueError(f"header {(wb, hb, p5, p3, p4)}")
+                want = [None if b is None else b - level - 6 for b in size_bits]
+                if (want[0] is not None and wb != want[0]) or (want[1] is not None and hb != want[1]):
+                    raise ValueError(f"{1 << wb} x {1 << hb} blocks cover {(64 << level) << wb} m, "
+                                     f"the world is {int(size[0])} m")
                 if blocks_bits is not None and wb != blocks_bits - (level - lo):
                     raise ValueError(f"{wb} block bits after {blocks_bits} at level {lo}")
                 if level == lo:
