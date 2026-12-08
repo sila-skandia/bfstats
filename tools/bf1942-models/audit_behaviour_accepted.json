@@ -121,5 +121,29 @@
   "level": "Summa",
   "retail_faithful": true,
   "evidence": "The release, not the airframe: on Summa the ground roll saw the Gladiator lift off at 17.3 m/s, so the level-flight check released it at the 30 m/s floor at 500 m, where the air is half as dense (`aircraft.js` rho = 1 - y/1000, airDensityZeroAtHeight). From there it dives through the first trough of its phugoid, as every FinnWars I-153 released at 1.3 lift-off speeds does (228 to 292 m in 7 s, then nose 0.24 to 0.34 up and climbing at 15 s, 2026-11-29 gate), and its deeper trough reaches the ground 400 m down before the pull-out (1 m/s at 15 s). Released at 70 m/s on the other levels the same airframe flies: 105 m in 7 s, nose -0.15 at 15 s, 74 m/s. Checked 2026-11-29."
+ },
+ {
+  "check": "ship.sail",
+  "cause_key": "ship.immobile",
+  "template_or_kit": "Akagi",
+  "level": "Attack_on_Pearl_Harbor-1941",
+  "retail_faithful": true,
+  "evidence": "Moored by the level's own data: the 24th CM pack's Pearl Harbor declares its carriers in its own archive (LOAD-2 over FHSW's Compressed.con), and objects/Akagi/Physics.con gives `AkagiEngine` setMaxRotation 0/0/0, setMaxSpeed 0/0/0 and setAcceleration 0/0/0, so full throttle and astern turn nothing (8 s ahead 0.0 m, 5 s astern 0.0 m). Kaga, Hiryu, Soryu and Zuikaku are authored the same: the strike force is a set of decks to fly from. Checked 2026-12-08."
+ },
+ {
+  "check": "veh.engine-sound",
+  "cause_key": "veh.no-engine-sound",
+  "template_or_kit": "Akagi",
+  "level": "Attack_on_Pearl_Harbor-1941",
+  "retail_faithful": true,
+  "evidence": "Silent by the level's own data: `AkagiEngine` in the level's objects/Akagi/Physics.con loads `../Shokaku/Sounds/ShokakuEngine.ssc`, which resolves beside the file that holds the line (CON-14) to bf1942/levels/Attack_on_Pearl_Harbor-1941/objects/Shokaku/Sounds/ShokakuEngine.ssc. The archive ships objects/Shokaku/ with go.con, Physics.con and SpawnerBundle.con and no Sounds folder, so the engine has no sound in retail either, and with its speeds at 0 it never turns. Checked 2026-12-08."
+ },
+ {
+  "check": "veh.settle",
+  "cause_key": "veh.off-its-pad",
+  "template_or_kit": "AichiVal",
+  "level": "Attack_on_Pearl_Harbor-1941",
+  "retail_faithful": true,
+  "evidence": "An air start: the three `99a_spawn02` pads in ObjectiveMode/ObjectSpawns.con stand at y 450 (7695.68/450/6883.52, 7716.16/450/6813.16, 7736.16/450/6951.16). A spawner creates its object at its own pose with no ground query (SPAWN-28) and every mobile hull is born awake (SHIP-8), so a Val nobody has boarded by load falls from 450 m, as it does in retail: 2.1 m from its pad across, 338.9 m down when the check reads it. Checked 2026-12-08."
  }
 ]
