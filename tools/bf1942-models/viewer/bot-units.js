@@ -604,21 +604,35 @@ export function createBotUnits(env) {
     const byDoor = spawnSeatIndex.byDoor;
     const far = SPAWN_SEAT_REACH_AI + 50;   // a door's matrix may be a tick old
     const idOf = door => `${door.vehicle.uuid}:${door.seatId}`;
-    const door = findEntryPoint(env.entryPoints(false), SPAWN_SEAT_REACH_AI, {
-      open: e => {
-        const m = e.node.matrixWorld.elements;
-        if (Math.abs(m[12] - at[0]) > far || Math.abs(m[14] - at[2]) > far) return false;
-        const cand = byDoor.get(idOf(e));
-        if (!cand) return false;
-        return units.seatHolder(e.vehicle, e.seatId) == null && mayEnterHull(units.hullTeam(e.vehicle), team);
-      },
-      distanceOf: e => {
-        e.node.getWorldPosition(_entryWorld);
-        return Math.hypot(_entryWorld.x - at[0], _entryWorld.y - at[1], _entryWorld.z - at[2]);
-      },
+    const free = e => {
+      const m = e.node.matrixWorld.elements;
+      if (Math.abs(m[12] - at[0]) > far || Math.abs(m[14] - at[2]) > far) return false;
+      return units.seatHolder(e.vehicle, e.seatId) == null && mayEnterHull(units.hullTeam(e.vehicle), team);
+    };
+    const distanceOf = e => {
+      e.node.getWorldPosition(_entryWorld);
+      return Math.hypot(_entryWorld.x - at[0], _entryWorld.y - at[1], _entryWorld.z - at[2]);
+    };
+    const doors = env.entryPoints(false);
+    const door = findEntryPoint(doors, SPAWN_SEAT_REACH_AI, {
+      open: e => free(e) && byDoor.has(idOf(e)),
+      distanceOf,
     });
     if (door) return byDoor.get(idOf(door));
-    return spawn.enterOnSpawn ? null : SPAWN_STANDS;
+    if (spawn.enterOnSpawn) return null;
+    // `getActive` switches a seat point off when the finder returns nothing (SPAWN-25), whatever seats the page can work: a free door of
+    // ANY seat within 15 m keeps the point on and he is put in it (a seat the page cannot work leaves him standing, `SPAWN_STANDS`), and
+    // with none free the point is off. The old answer stood him on the point whenever no seat he could work was free, which on Wake left
+    // a Japanese soldier on a ship's deck, with no route on the infantry map, for the no-progress net to redeploy to the same point every
+    // 12 s for the round. Retail never does: 13 of 13 Japanese respawns in the lab (20261208-180021-survey-wake-coop) were in a craft or a
+    // deck aeroplane, none on foot at a ship's point. A point with no door of any hull near it (a level whose AI data names no seat) is
+    // not a seat point of the engine's reading and stands him as before.
+    const near = doors.some(e => {
+      const m = e.node.matrixWorld.elements;
+      return Math.abs(m[12] - at[0]) <= far && Math.abs(m[14] - at[2]) <= far && distanceOf(e) < SPAWN_SEAT_REACH_AI;
+    });
+    if (!near) return SPAWN_STANDS;
+    return doors.some(e => free(e) && distanceOf(e) < SPAWN_SEAT_REACH_AI) ? SPAWN_STANDS : null;
   };
 
   /** The controller's record of a seat taken (`BotController.mount`). */

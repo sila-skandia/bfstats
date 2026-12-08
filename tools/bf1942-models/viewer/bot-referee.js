@@ -668,7 +668,12 @@ export function createBotReferee(env) {
         bot._pathFailures = 0;
         bot.route = null;
         const record = w.player(bot.playerId);
-        if (record?.flag && !bot.vehicle) {
+        // A soldier the net finds stuck on a flag whose points seat a bot (a ship's deck: no route on the infantry map) is redeployed as retail's
+        // teleporter does it, to a group the roulette draws among those that are on, into the seat the point gives (`handleTeleportingBot`,
+        // SPAWN-25/27), not to the next point of the same flag, which stood him on the same deck for the net to find again 12 s on.
+        if (record?.flag && !bot.vehicle && (record.flag.spawns ?? []).some(p => wantsSeat(p, true)) && units()?.spawnSeat) {
+          referee.handleTeleportingBot(bot);
+        } else if (record?.flag && !bot.vehicle) {
           w.spawnPlayer(bot.playerId, { flag: record.flag, advance: true });
           bot.setPosition(record.soldier.x, record.soldier.y, record.soldier.z);
           bot._lastX = null;
