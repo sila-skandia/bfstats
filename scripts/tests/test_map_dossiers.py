@@ -197,5 +197,139 @@ class PlottableTests(unittest.TestCase):
         self.assertFalse(dossiers.control_points_are_plottable([{"name": "a"}]))
 
 
+class RemBlockTests(unittest.TestCase):
+    """`beginRem` .. `endRem` is dead script to the engine. Vanilla Aberdeen parks
+    three machine-gun spawners in one and Liberation of Caen a British kit set."""
+
+    def test_a_block_is_dropped_whole(self) -> None:
+        text = "a 1\nbeginRem\ngame.setKit 2 0 GB_Scout\nendRem\nb 2\nrem c 3\n"
+        self.assertEqual(dossiers.strip_comments(text), "a 1\nb 2")
+
+    def test_an_unclosed_block_runs_to_the_end(self) -> None:
+        self.assertEqual(dossiers.strip_comments("a 1\nBeginRem\nb 2\n"), "a 1")
+
+
+class IncludeTests(unittest.TestCase):
+    def test_init_reads_the_files_it_runs(self) -> None:
+        """Begleitgrenadier sets its armies in `Init/BegleitInfantry.con`."""
+        level = files(**{
+            "init.con": "run Init/BegleitInfantry\nrun Init/Terrain\n",
+            "init__begleitinfantry.con": "game.setTeamSkin 1 GermanSoldier\n"
+                                         "game.setKit 1 0 1German_OfficerMp40Smoke\n"
+                                         "game.setTeamSkin 2 RussianSoldier\n",
+        })
+        teams = dossiers.parse_teams(level)
+        self.assertEqual([t["nation"] for t in teams], ["ger", "rus"])
+        self.assertEqual([k["template"] for k in teams[0]["kits"]], ["1German_OfficerMp40Smoke"])
+
+    def test_a_run_resolves_from_the_including_files_folder_first(self) -> None:
+        level = files(**{
+            "init.con": "run objects/objects\n",
+            "objects__objects.con": "run Akebono/go\n",
+            "objects__akebono__go.con": "game.assaultTeam 2\n",
+        })
+        self.assertIn("game.assaultTeam 2", level.expanded("init.con"))
+
+    def test_a_file_that_runs_itself_ends(self) -> None:
+        level = files(**{"init.con": "run init\ngame.setTeamSkin 1 USSoldier\n"})
+        self.assertEqual(level.expanded("init.con").count("setTeamSkin"), 1)
+
+
+class KitSlotTests(unittest.TestCase):
+    def test_the_last_kit_for_a_slot_wins(self) -> None:
+        """Al Nas sets slot 0 twice; FH's Crete sets every slot in both arms of an
+        `if v_is_coop`, and the `else` arm is a Conquest server's."""
+        level = files(**{"init.con": "game.setKit 2 0 US_Sniper\ngame.setKit 2 1 US_Assault\n"
+                                     "game.setKit 2 0 US_Sniper_hvy\n"})
+        self.assertEqual([k["template"] for k in dossiers.parse_teams(level)[1]["kits"]],
+                         ["US_Sniper_hvy", "US_Assault"])
+
+
+class KitNationTests(unittest.TestCase):
+    def test_a_slot_number_is_not_a_nation(self) -> None:
+        self.assertEqual(dossiers.nation_of_kits(["1Jap_IJNPilotNpara", "5Jap_IJNSeaman"]), "jp")
+        self.assertEqual(dossiers.nation_of_kits(["1USN_PilotNpara"]), "us")
+
+    def test_the_first_slot_decides_over_a_borrowed_kit(self) -> None:
+        """Cretan Village: a British skin on Australian kits is Australia."""
+        self.assertEqual(dossiers.nation_of_kits(["1Auss_CloseQuartersOwenSmoke3R", "3GB_ATBoys"]), "aus")
+
+    def test_a_borrowed_numbered_kit_names_the_lender_not_the_side(self) -> None:
+        """Targu Frumos' Romanians (`1rom1`) carry `3German_` kits."""
+        self.assertIsNone(dossiers.nation_of_kits(["1rom1", "2rom2", "3German_ATPanzerfaust"]))
+
+    def test_an_unnumbered_kit_still_places_a_side(self) -> None:
+        """EoD's Special Forces are placed by their `US_` engineer."""
+        self.assertEqual(dossiers.nation_of_kits(["SF_Rifleman", "SF_Assault", "US_EngineerM16"]), "us")
+
+
+class SpawnerTeamTests(unittest.TestCase):
+    """The hull a placed spawner yields is its instance's team; `teamOnVehicle`
+    is a bool (features/teamonvehicle-is-a-bool)."""
+
+    TEMPLATES = """
+ObjectTemplate.create ObjectSpawner carrierSpawner
+ObjectTemplate.setObjectTemplate 2 enterprise
+ObjectTemplate.setObjectTemplate 1 shokaku
+ObjectTemplate.teamOnVehicle 1
+"""
+
+    def _arsenal(self, spawns: str) -> list[tuple]:
+        level = files(**{"conquest__objectspawntemplates.con": self.TEMPLATES,
+                         "conquest__objectspawns.con": spawns})
+        categories = {"enterprise": "sea", "shokaku": "sea"}
+        return [(a["team"], a["key"], a["spawnPoints"]) for a in dossiers.parse_arsenal(level, categories)]
+
+    def test_midway_gives_each_fleet_its_own_carrier(self) -> None:
+        spawns = ("Object.create carrierSpawner\nObject.absolutePosition 3398/19/2856\nObject.setteam  2\n"
+                  "Object.create carrierSpawner\nObject.absolutePosition 681/19/1592\nObject.setteam  1\n")
+        self.assertEqual(self._arsenal(spawns), [(1, "shokaku", 1), (2, "enterprise", 1)])
+
+    def test_a_flag_tied_spawner_yields_either_sides_hull(self) -> None:
+        spawns = "Object.create carrierSpawner\nObject.setTeam 1\nObject.setControlPointId 102\n"
+        self.assertEqual(self._arsenal(spawns), [(1, "shokaku", 1), (2, "enterprise", 1)])
+
+    def test_teamonvehicle_does_not_hide_the_other_side(self) -> None:
+        """Coral Sea gives every US hull `teamOnVehicle 1`."""
+        level = files(**{"objectivemode__objectspawntemplates.con":
+                         "ObjectTemplate.create ObjectSpawner carrierspawner_2\n"
+                         "ObjectTemplate.setObjectTemplate 2 yorktown\n"
+                         "ObjectTemplate.setObjectTemplate 1\nObjectTemplate.teamOnVehicle 1\n",
+                         "objectivemode__objectspawns.con": "Object.create carrierspawner_2\n"})
+        arsenal = dossiers.parse_arsenal(level, {"yorktown": "sea"}, mode="objectivemode")
+        self.assertEqual([(a["team"], a["key"]) for a in arsenal], [(2, "yorktown")])
+
+
+class GameModeTests(unittest.TestCase):
+    """A level that ships no Conquest is read from the mode it ships."""
+
+    CORAL_SEA = {
+        "init.con": "game.setTeamSkin 1 TurboWrenchJapaneseSoldier\n"
+                    "game.setKit 1 0 1Jap_IJNPilotNpara\n"
+                    "game.setTeamSkin 2 TurboWrenchUSSoldier\n"
+                    "game.setKit 2 0 1USN_PilotNpara\n"
+                    "game.assaultTeam 1\n"
+                    "Game.setNumberOfTickets 1 500\nGame.setNumberOfTickets 2 150\n"
+                    "Game.setTicketLostPerMin 1 0\nGame.setTicketLostPerMin 2 0\n",
+        "objectivemode.con": "rem sets nothing\n",
+        "objectivemode__controlpoints.con": PLACEMENTS,
+        "objectivemode__controlpointtemplates.con": TEMPLATES,
+    }
+
+    def test_the_mode_a_level_ships(self) -> None:
+        self.assertEqual(dossiers.level_mode(files(**self.CORAL_SEA)), "objectivemode")
+        self.assertEqual(dossiers.level_mode(files(**{"conquest__controlpoints.con": PLACEMENTS,
+                                                      **self.CORAL_SEA})), "conquest")
+
+    def test_an_objective_level_has_teams_flags_and_no_bleed(self) -> None:
+        level = files(**self.CORAL_SEA)
+        dossier = dossiers.build_dossier("fhsw", "battle_of_coral_sea-1942", level, {}, {})
+        self.assertIsNotNone(dossier)
+        self.assertEqual([(t["nation"], t["tickets"], t["ticketLossPerMin"], t["isAssault"])
+                          for t in dossier["teams"]],
+                         [("jp", 500, None, True), ("us", 150, None, False)])
+        self.assertEqual([p["id"] for p in dossier["controlPoints"]], ["axisbase"])
+
+
 if __name__ == "__main__":
     unittest.main()

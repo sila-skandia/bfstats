@@ -59,14 +59,19 @@ reads as broken layout rather than a preview. Nothing is available only on hover
 
 | Source file | What it yields |
 |---|---|
-| `Init.con` | `setTeamSkin` (the nationality), `setKit` (kit roles), `assaultTeam`, `setActiveCombatArea` (the rectangle the minimap art covers) |
+| `Init.con`, with every level file it `run`s read where it runs it | `setTeamSkin` (the nationality), `setKit` (kit roles, one per slot, the last for a slot winning), `assaultTeam`, `setActiveCombatArea` (the rectangle the minimap art covers) |
 | `Init/Terrain.con` | `worldSize`, the fallback framing for a level declaring no combat area |
 | `Conquest.con` (the level's root script; `GameTypes/Conquest.con` only when it ships none) | starting tickets and the per-minute bleed, per team, at 16 players |
 | `Conquest/ControlPoints.con` | each flag's name and world position |
 | `Conquest/ControlPointTemplates.con` | who holds each flag at round start |
 | `Conquest/ObjectSpawnTemplates.con` | what each spawner yields, per team |
 | `Conquest/ObjectSpawns.con` | how many of each spawner the level places |
-| `Objects*.rfa` layout | whether a template is land, air, sea, an emplacement, or not materiel at all |
+| `Objects*.rfa` layout, and the `PlayerControlObject`s each vehicle folder declares | whether a template is land, air, sea, an emplacement, or not materiel at all |
+
+A level that ships no Conquest is read from the first mode it does ship
+(`ObjectiveMode`, then `CTF`, `TDM`): the same files under that mode's folder, its root
+script's tickets (Init.con's when the script sets none), and no bleed, since the panel
+reads a bleed as "while outflagged".
 
 Patch archives (`Wake_003.rfa`) override the base archive, so the extractor merges
 them in filename order and lets the later file win — several maps had their tickets
@@ -146,6 +151,31 @@ spawner entries to ~5,300 real ones.
 
 The counts shown are **spawn points, not vehicles alive at once** — a spawner refills
 once its previous machine is lost.
+
+**Which hull a spawner yields is its instance's team, not `teamOnVehicle`.** The
+extractor read `ObjectTemplate.teamOnVehicle N` as "pinned to team N" until 2026-12-08,
+the bug the viewer had fixed in [teamonvehicle-is-a-bool](../teamonvehicle-is-a-bool/README.md):
+it is a bool. Vanilla Midway places one `carrierSpawner` per fleet with `Object.setteam
+1` and `2`, and the dossier listed the Shokaku twice and no Enterprise. Coral Sea in the
+24th CM festival pack gives every hull `teamOnVehicle 1`, US ones included, and its
+dossier had no US fleet at all. A placement with a team and no flag yields only that
+team's hull; one tied to a flag (`Object.setControlPointId`) yields either side's.
+
+**A level is not only Conquest, and Init.con is not one file.** Until 2026-12-08 the
+dossier read only `Conquest/` and only Init.con's own lines. A level that ships only an
+ObjectiveMode (25 in FHSW, 15 in FHSW Europe) got no flags, vehicles or tickets, and
+one whose skins this table did not know besides (Coral Sea, Scapa Flow, Operation A,
+11 in all) got no dossier. Begleitgrenadier sets its armies in `Init/BegleitInfantry.con`,
+which Init.con runs. `beginRem` .. `endRem` blocks were read as live script: vanilla
+Aberdeen's three parked machine-gun spawners and Liberation of Caen's British kit set
+counted. And kits were a list, so FH's Crete, which sets every slot in both arms of an
+`if v_is_coop`, showed eight kits; a Conquest server runs the `else` arm's five.
+
+**FHSW numbers its kits by slot.** `1Jap_IJNPilot` is a Japanese kit in slot 1, and the
+nation is what follows the digit. The first slot's kit decides when its faction is
+known (Cretan Village's British skin wears Australian kits); otherwise the first kit
+whose own name leads with a nation does, with no digit stripped, so Targu Frumos'
+Romanians (`1rom1`) are not made German by the `3German_` kits they borrow.
 
 ## Coverage
 
@@ -227,6 +257,19 @@ all to both, because their `GameTypes/Conquest.con` is only `run ..\Conquest.con
 The checklist for that run, six truncated FHSW and FHSW Europe archives on this PC
 included, is [`bf1942-mod-extraction` §12](../../.agents/skills/bf1942-mod-extraction/SKILL.md),
 and `features/bf1942-engine-reference/surveys/dossier_conquest_scripts.py` re-measures it.
+
+The 2026-12-08 republish (the fixes above, with the 24th CM festival pack's eight FHSW
+levels) went out from the Mac, whose installs differ from the ones the live tree was
+built from: other FH, DC Final and FinnWars releases, and Cretan Village with no world
+size. So it published only what the fixes move. It ran the old and the new extractor
+over every installed mod. It kept the dossiers where the two agree, and took the new one
+wherever the old one matched live. Where the old one did not (144 files) it merged field
+by field: a field the fixes moved was taken only where live held the old value, and
+nation and label were re-derived from live's own skin and kits. FinnWars' 48 drifted
+arsenals kept live's counts and took the corrected categories. 988 dossiers and the
+manifest went up, with 18 new: the pack's eight and ten the old reader dropped. BG42,
+Pirates, Interstate, WarFront and BF Heroes are not installed on the Mac and kept their
+2026-09 dossiers.
 
 ## Notes for whoever picks this up next
 

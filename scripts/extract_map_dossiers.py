@@ -5,7 +5,8 @@ Every level .rfa carries the config the engine itself reads at load time, in pla
 text once the LZO segments are unpacked. That config knows a great deal the stats
 site does not:
 
-    Init.con                          which armies fight, their kits, the assault team
+    Init.con                          which armies fight, their kits, the assault team,
+                                      with the files it runs read where it runs them
     Init/Terrain.con                  world size, which turns positions into map coords
     Conquest.con                      starting tickets and the per-minute bleed, as a
                                       16-player server has them (GameTypes/Conquest.con
@@ -14,6 +15,10 @@ site does not:
     Conquest/ControlPointTemplates.con  who starts holding each flag
     Conquest/ObjectSpawnTemplates.con   what each spawner yields per team
     Conquest/ObjectSpawns.con         how many of those spawners the level places
+
+A level that ships no Conquest is read from the first mode it does ship
+(ObjectiveMode, CTF, TDM; `GAME_MODES`): the same files under that mode's folder,
+its root script's tickets, and no bleed.
 
 This script turns that into one JSON dossier per map, addressed exactly the way
 map images already are (mod folder + level folder), so the API can resolve a live
@@ -32,6 +37,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path.home() / ".claude/skills/bf1942-map-images/scripts"))
+# The skill is checked in at the repo root too; that copy wins, as in
+# tools/bf1942-models/bf42/rfa.py, so a machine with nothing under ~/.claude runs this.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".claude/skills/bf1942-map-images/scripts"))
 
 try:
     from extract_map_images import RfaArchive, find_level_archives, mod_search_path
@@ -51,11 +59,27 @@ DEFAULT_OUT = REPO_ROOT / "tournament-images/dossiers"
 # --------------------------------------------------------------------------- #
 
 def strip_comments(text: str) -> str:
-    """Drop `rem` comment lines. The engine treats `rem` as a statement, not a prefix."""
-    return "\n".join(
-        line for line in text.splitlines()
-        if not line.lstrip().lower().startswith("rem")
-    )
+    """Drop `rem` lines and `beginRem` .. `endRem` blocks.
+
+    The engine treats `rem` as a statement, not a prefix, and skips every line
+    between `beginRem` and `endRem`: Coral Sea's Init.con parks a second lighting
+    set in one, and a kit or ticket line parked there must not count either.
+    """
+    kept: list[str] = []
+    in_block = False
+    for line in text.splitlines():
+        word = line.lstrip().lower()
+        if in_block:
+            if word.startswith("endrem"):
+                in_block = False
+            continue
+        if word.startswith("beginrem"):
+            in_block = True
+            continue
+        if word.startswith("rem"):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def con_values(text: str, command: str, arity: int) -> list[tuple[str, ...]]:
@@ -334,14 +358,28 @@ def nation_of_skin(skin: str) -> str | None:
 
 
 def nation_of_kits(kits: list[str]) -> str | None:
-    """Fallback when setTeamSkin is absent: the kit templates carry the nation too."""
-    for kit in kits:
-        head = kit.split("_", 1)[0].lower()
+    """Fallback when setTeamSkin is absent: the kit templates carry the nation too.
+
+    The first slot's kit decides when its faction is one this table knows. FHSW
+    numbers its kits by slot (`1Jap_IJNPilot`, `5USN_Seaman`), so its nation is
+    what follows the digit. Otherwise the first kit anywhere whose own name leads
+    with a nation does (EoD's `SF_Rifleman` side is placed by its `US_Engineer`).
+    A slot number is not stripped in that search: Targu Frumos' Romanians carry
+    `3German_` kits from slot 3, and a nation read there names the lender.
+    """
+    def code_of(head: str) -> str | None:
         if head == "na":
             return "national"
         if head == "ra":
             return "royal"
-        code = nation_of_skin(head)
+        return nation_of_skin(head)
+
+    if kits:
+        first = code_of(kits[0].split("_", 1)[0].lower().lstrip("0123456789"))
+        if first:
+            return first
+    for kit in kits:
+        code = code_of(kit.split("_", 1)[0].lower())
         if code:
             return code
     return None
@@ -510,6 +548,59 @@ class LevelFiles:
                 return text
         return ""
 
+    def has_dir(self, folder: str) -> bool:
+        """True when the level ships any file under `folder/` (case ignored)."""
+        prefix = folder.lower().rstrip("/") + "/"
+        return any(key.startswith(prefix) for key in self._files)
+
+    _INCLUDE = re.compile(r"^\s*(?:run|include)\s+(\S+)", re.IGNORECASE)
+
+    def _resolve(self, target: str, current: str) -> str | None:
+        """The key a `run`/`include` names, from the including file's folder first
+        and then the level root, as `run Akebono/go` inside `Objects/objects.con`
+        and `run Init/Terrain` inside `Init.con` both mean."""
+        path = target.replace("\\", "/").strip('"').lower()
+        parts = path.split("/")
+        if "levels" in parts and parts.index("levels") + 2 < len(parts):
+            path = "/".join(parts[parts.index("levels") + 2:])
+        if not path.endswith((".con", ".inc")):
+            path += ".con"
+        folder = current.rsplit("/", 1)[0] + "/" if "/" in current else ""
+        for key in (folder + path, path):
+            if key in self._files:
+                return key
+        return None
+
+    def expanded(self, key: str) -> str:
+        """The file at `key` with each `run`/`include` of another file of this
+        level spliced in where it runs, the way the engine reads it.
+
+        Begleitgrenadier's Init.con sets no skin or kit itself: it runs
+        `Init/BegleitInfantry`, which does. Coral Sea's runs its ObjectiveMode
+        scripts from Init.con. A file includes each other file once.
+        """
+        key = key.lower()
+        if key not in self._files:
+            return ""
+        seen = {key}
+        out: list[str] = []
+
+        def walk(current: str, depth: int) -> None:
+            for line in self._files[current].splitlines():
+                out.append(line)
+                if depth >= 8:
+                    continue
+                match = self._INCLUDE.match(line)
+                if not match:
+                    continue
+                child = self._resolve(match.group(1), current)
+                if child and child not in seen:
+                    seen.add(child)
+                    walk(child, depth + 1)
+
+        walk(key, 0)
+        return "\n".join(out)
+
     def __bool__(self) -> bool:
         return bool(self._files)
 
@@ -603,6 +694,7 @@ def vehicle_categories(mod_dir: Path) -> dict[str, str]:
     materiel and have no business in an arsenal.
     """
     categories: dict[str, str] = {}
+    declared_name: dict[str, str] = {}
     archives_dir = find_archives_dir(mod_dir)
     if not archives_dir:
         return categories
@@ -619,13 +711,33 @@ def vehicle_categories(mod_dir: Path) -> dict[str, str]:
                 if len(parts) < 4:
                     continue
                 group, name = parts[1], parts[3]
+                kind = None
                 if group == "vehicles" and parts[2] in ("land", "air", "sea"):
-                    categories.setdefault(normalise_template(name), parts[2])
+                    kind = parts[2]
+                    categories.setdefault(normalise_template(name), kind)
                 elif group == "stationary_weapons":
-                    categories.setdefault(normalise_template(parts[2]), "emplacement")
+                    kind = "emplacement"
+                    categories.setdefault(normalise_template(parts[2]), kind)
                 elif group == "handweapons":
                     categories.setdefault(normalise_template(parts[2]), "handweapon")
+                # A folder often declares more hulls than the one it is named for:
+                # FHSW's `Vehicles/Sea/Takao_Class` builds `atago` and `chokai`, and
+                # half of FHSW's arsenal read as "unknown" on the folder name alone.
+                if kind and entry_name.lower().endswith(".con"):
+                    try:
+                        text = archive.read(entry_name).decode("latin-1")
+                    except Exception:
+                        continue
+                    for declared in _DECLARED_VEHICLE.findall(text):
+                        declared_name.setdefault(normalise_template(declared), kind)
+    # The folder's own name wins over a declaration found inside another folder.
+    for key, kind in declared_name.items():
+        categories.setdefault(key, kind)
     return categories
+
+
+_DECLARED_VEHICLE = re.compile(r"^\s*ObjectTemplate\.create\s+PlayerControlObject\s+(\S+)",
+                               re.IGNORECASE | re.MULTILINE)
 
 
 def lookup_category(categories: dict[str, str], normalised: str) -> str:
@@ -650,8 +762,27 @@ def lookup_category(categories: dict[str, str], normalised: str) -> str:
 # Dossier assembly
 # --------------------------------------------------------------------------- #
 
-def parse_teams(files: LevelFiles, kit_types: dict[str, str] | None = None) -> list[dict]:
-    init = files.get("init.con")
+# The game modes a dossier can describe, in the order it prefers them. Nearly every
+# server runs Conquest, so a level that ships it is described by it. A level that
+# ships no Conquest (Coral Sea, Leyte of Kamikaze and Pearl Harbor in the 24th CM
+# festival pack, 25 FHSW levels in all) is described by the mode it does ship, so
+# its page still shows the bases each side spawns at and what each side fields.
+GAME_MODES = ("conquest", "objectivemode", "ctf", "tdm")
+
+
+def level_mode(files: LevelFiles) -> str:
+    """The first mode in `GAME_MODES` the level ships a folder for."""
+    for mode in GAME_MODES:
+        if files.has_dir(mode):
+            return mode
+    return "conquest"
+
+
+def parse_teams(files: LevelFiles, kit_types: dict[str, str] | None = None,
+                mode: str = "conquest") -> list[dict]:
+    # What Init.con sets, includes and all: Begleitgrenadier sets its skins and
+    # kits in a file Init.con runs.
+    init = files.expanded("init.con")
     # The server runs the level's root `Conquest.con`: `Setup::startHostGame` hands
     # `setGameStartup` the bare `conquest.con` and `Game::load` joins it to the level
     # path. `GameTypes/Conquest.con` is only checked for existence when a map is
@@ -665,18 +796,30 @@ def parse_teams(files: LevelFiles, kit_types: dict[str, str] | None = None) -> l
     # count x max players / 16 (times the server's ticket ratio) and bleeds
     # rate x max players / 16 a minute (TKT-1, TKT-4), so any size of server
     # bleeds out in the same time.
-    conquest = files.get("conquest.con", "gametypes/conquest.con")
+    #
+    # A level described by another mode (`level_mode`) takes its tickets from that
+    # mode's root script the same way, and from Init.con when the mode script sets
+    # none (Coral Sea's do: Init.con, 500 / 150). Its bleed is left out: the panel
+    # reads a bleed as "while outflagged", which is Conquest's rule.
+    script = files.get(f"{mode}.con", f"gametypes/{mode}.con")
 
     skins = {int(t): s for t, s in con_values(init, "game.setTeamSkin", 2) if t in ("1", "2")}
-    kits: dict[int, list[str]] = {1: [], 2: []}
-    for team, _slot, kit in con_values(init, "game.setKit", 3):
+    # One kit per slot, the last `setKit` for a slot winning, as the engine keeps it.
+    slots: dict[int, dict[str, str]] = {1: {}, 2: {}}
+    for team, slot, kit in con_values(init, "game.setKit", 3):
         if team in ("1", "2"):
-            kits[int(team)].append(kit)
+            slots[int(team)][slot] = kit
+    kits = {team: [slots[team][s] for s in sorted(slots[team], key=lambda s: int(s) if s.isdigit() else 99)]
+            for team in (1, 2)}
 
-    tickets = {int(t): int(float(n)) for t, n in con_values(conquest, "Game.setNumberOfTickets", 2)
-               if t in ("1", "2") and _numeric(n)}
-    bleed = {int(t): int(float(n)) for t, n in con_values(conquest, "Game.setTicketLostPerMin", 2)
-             if t in ("1", "2") and _numeric(n)}
+    def per_team(text: str, command: str) -> dict[int, int]:
+        return {int(t): int(float(n)) for t, n in con_values(text, command, 2)
+                if t in ("1", "2") and _numeric(n)}
+
+    tickets = per_team(script, "Game.setNumberOfTickets")
+    if mode != "conquest":
+        tickets = per_team(init, "Game.setNumberOfTickets") | tickets
+    bleed = per_team(script, "Game.setTicketLostPerMin") if mode == "conquest" else {}
 
     assault_raw = con_first(init, "game.assaultTeam")
     assault = int(assault_raw) if assault_raw and assault_raw.isdigit() else None
@@ -755,9 +898,10 @@ def map_frame(files: LevelFiles, world_size: float | None
 
 
 def parse_control_points(files: LevelFiles,
-                         frame: tuple[float, float, float, float] | None) -> list[dict]:
-    placements = files.get("conquest/controlpoints.con")
-    templates = files.get("conquest/controlpointtemplates.con")
+                         frame: tuple[float, float, float, float] | None,
+                         mode: str = "conquest") -> list[dict]:
+    placements = files.get(f"{mode}/controlpoints.con")
+    templates = files.get(f"{mode}/controlpointtemplates.con")
 
     # Starting owner comes from the template block, keyed by the template being built.
     owners: dict[str, int] = {}
@@ -801,21 +945,17 @@ def parse_control_points(files: LevelFiles,
 
 
 def parse_arsenal(files: LevelFiles, categories: dict[str, str],
-                  kit_types: dict[str, str] | None = None) -> list[dict]:
+                  kit_types: dict[str, str] | None = None, mode: str = "conquest") -> list[dict]:
     """What each side can field, and from how many spawn points.
 
     A spawner declares one template per team and the level then places that spawner
     some number of times, so the count is spawn points rather than simultaneous
     vehicles — a spawner refills after its TimeToLive elapses.
     """
-    templates_text = files.get("conquest/objectspawntemplates.con")
-    spawns_text = files.get("conquest/objectspawns.con")
+    templates_text = files.get(f"{mode}/objectspawntemplates.con")
+    spawns_text = files.get(f"{mode}/objectspawns.con")
 
     spawner_templates: dict[str, dict[int, str]] = {}
-    # `ObjectTemplate.teamOnVehicle N` pins a spawner's output to one side no matter who
-    # holds it — that is how a level gives one team a carrier while still declaring the
-    # same hull under both team slots.
-    spawner_owner: dict[str, int] = {}
     current: str | None = None
     for line in templates_text.splitlines():
         created = re.match(r"\s*ObjectTemplate\.create\s+ObjectSpawner\s+(\S+)", line, re.IGNORECASE)
@@ -832,29 +972,52 @@ def parse_arsenal(files: LevelFiles, categories: dict[str, str],
             if team in (1, 2) and name.lower() not in NON_VEHICLE_TEMPLATES:
                 spawner_templates[current][team] = name
             continue
-        pinned = re.match(r"\s*ObjectTemplate\.teamOnVehicle\s+(\d+)", line, re.IGNORECASE)
-        if pinned and int(pinned.group(1)) in (1, 2):
-            spawner_owner[current] = int(pinned.group(1))
 
-    placements: dict[str, int] = {}
-    for (name,) in con_values(spawns_text, "Object.create", 1):
-        lowered = name.lower()
-        if lowered in spawner_templates:
-            placements[lowered] = placements.get(lowered, 0) + 1
+    # Which hull a placed spawner yields is the team of that instance: the engine
+    # looks the template up by the spawner's own team (`ObjectSpawner::spawnObject`).
+    # `ObjectTemplate.teamOnVehicle` plays no part; it is a bool, whether the spawner
+    # stamps its team on what it spawns (features/teamonvehicle-is-a-bool). Midway
+    # places one `carrierSpawner` per fleet, `Object.setteam 1` and `2`, and Coral
+    # Sea gives every hull, Japanese or American, `teamOnVehicle 1`.
+    #
+    # An instance tied to a flag (`Object.setControlPointId`) changes team with it,
+    # so it can yield either side's hull; one with a team and no flag yields only
+    # that team's. A placement is (spawner, its fixed team or None).
+    placements: dict[tuple[str, int | None], int] = {}
+    placed: str | None = None
+    fixed: int | None = None
+    flag = False
+
+    def place() -> None:
+        if placed is not None:
+            key = (placed, None if flag else fixed)
+            placements[key] = placements.get(key, 0) + 1
+
+    for line in spawns_text.splitlines():
+        created = re.match(r"\s*Object\.create\s+(\S+)", line, re.IGNORECASE)
+        if created:
+            place()
+            name = created.group(1).lower()
+            placed, fixed, flag = (name if name in spawner_templates else None), None, False
+            continue
+        team_set = re.match(r"\s*Object\.setTeam\s+(\d+)", line, re.IGNORECASE)
+        if team_set:
+            fixed = int(team_set.group(1)) if int(team_set.group(1)) in (1, 2) else None
+            continue
+        if re.match(r"\s*Object\.setControlPointId\s+\S+", line, re.IGNORECASE):
+            flag = True
+    place()
 
     # A level that ships no ObjectSpawns.con (or one guarded behind a host block we do
     # not evaluate) still declares its spawners, so fall back to counting each once.
     if not placements:
-        placements = {name: 1 for name in spawner_templates}
+        placements = {(name, None): 1 for name in spawner_templates}
 
     tally: dict[tuple[int, str], dict] = {}
-    for spawner, count in placements.items():
-        pinned_to = spawner_owner.get(spawner)
+    for (spawner, fixed_team), count in placements.items():
         for team, template in spawner_templates.get(spawner, {}).items():
-            if pinned_to is not None:
-                if team != pinned_to:
-                    continue
-                team = pinned_to
+            if fixed_team is not None and team != fixed_team:
+                continue
             normalised = normalise_template(template)
             category = lookup_category(categories, normalised)
             # A rifle or soldier kit in a vehicle spawner is a kit drop, not something you drive.
@@ -906,9 +1069,10 @@ def build_dossier(mod: str, level: str, files: LevelFiles, categories: dict[str,
     world_raw = con_first(terrain, "GeometryTemplate.worldSize")
     world_size = float(world_raw) if world_raw and _numeric(world_raw) else None
 
-    teams = parse_teams(files, kit_types)
-    control_points = parse_control_points(files, map_frame(files, world_size))
-    arsenal = parse_arsenal(files, categories, kit_types)
+    mode = level_mode(files)
+    teams = parse_teams(files, kit_types, mode)
+    control_points = parse_control_points(files, map_frame(files, world_size), mode)
+    arsenal = parse_arsenal(files, categories, kit_types, mode)
 
     # A level that yields nothing on every axis is a stub (menu-only or broken archive)
     # and a dossier for it would be an empty panel on the site.
