@@ -80,6 +80,16 @@ class DeckCarryTests(unittest.TestCase):
         self.assertLess(abs(moving["drift"]["x"] - still["drift"]["x"]), 1.5)
         self.assertAlmostEqual(still["v"]["x"] + 8.0, moving["v"]["x"], delta=0.32)
 
+    def test_a_man_put_down_on_a_deck_under_way_is_at_her_speed(self) -> None:
+        # A spawn on a carried flag or a placement: the friction alone took six ticks (0.2 s, a
+        # metre and a half at 8 m/s) to bring him to her speed from rest.
+        for run in self.r["putDown"]:
+            with self.subTest(speed=run["speed"]):
+                self.assertEqual(2.0, run["y"])
+                self.assertLess(abs(run["driftFirstSecond"]), 0.1)
+                self.assertLess(abs(run["drift"]), 0.2)
+                self.assertAlmostEqual(run["speed"], run["v"], delta=0.32)
+
     def test_a_landing_craft_well_carries_them(self) -> None:
         run = self.r["well"]
         self.assertIsNone(run["offAt"])

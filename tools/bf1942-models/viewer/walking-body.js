@@ -46,7 +46,7 @@ import {
   LOCOMOTION_GAIN, SLOW_DOWN_MOD, ENGINE_TICK_RATE, SoldierJumpState,
 } from './soldier-locomotion.js';
 import {
-  HULL_REACH, pushOutOfHulls, resolveMove, refuseSteepGround, settleFeet,
+  HULL_REACH, pushOutOfHulls, resolveMove, refuseSteepGround, settleFeet, seedOnDeck,
 } from './soldier-resolve.js';
 import { createDeckTrack, deckPointVelocity, rememberDecks } from './deck-carry.js';
 
@@ -267,6 +267,8 @@ export class SoldierBody {
     this.forwardRamp = 0;
     this.strafeRamp = 0;
     this.jumpArmed = false;
+    // Put down on a deck under way, he starts at her speed (`seedOnDeck`, the tick's first act).
+    this._deckSeed = true;
     this.lowerBody.reset();
     this.gatePose = this.pose;
     this.contactNormal.x = 0;
@@ -517,6 +519,7 @@ export class SoldierBody {
    */
   step(dt, input = {}) {
     const body = this.body;
+    if (this._deckSeed) { this._deckSeed = false; seedOnDeck(this, dt); }
     const forward = clamp(input.forward ?? 0, -1, 1);
     const strafe = clamp(input.strafe ?? 0, -1, 1);
     const walk = Boolean(input.walk);

@@ -166,7 +166,30 @@ function ride(kind, { lx = 0, lz = 0, seconds = 3, input = {}, yaw = 0, motion }
   };
 }
 
-const out = { straight: [], turning: null, accelerating: null, walking: null, well: null, still: null };
+/**
+ * A man put down on a deck already under way (a spawn on a carried flag, a placement): the
+ * deck has run at `speed` for 15 ticks before he is placed, and he stands still for 2 s.
+ * Returns his drift in the deck's frame over the first second and his lowest drift after.
+ */
+function putDown({ speed, lx = 0 }) {
+  const { world, at } = stage('deck');
+  for (let i = 0; i < 15; i++) { at.dx = speed * (i + 1) * DT; at.publish(); }
+  const s = new SoldierBody({ world, yaw: 0 });
+  s.place(C.x + at.dx + lx, TOP, C.z, 0);
+  const start = deckLocal(at, s.position.x, s.position.z);
+  let first = null;
+  for (let i = 0; i < 60; i++) {
+    at.dx += speed * DT; at.publish(); s.step(DT, {});
+    if (i === 29) first = deckLocal(at, s.position.x, s.position.z);
+  }
+  const end = deckLocal(at, s.position.x, s.position.z);
+  return { speed, y: r3(s.position.y),
+           driftFirstSecond: r3(first.x - start.x), drift: r3(end.x - start.x),
+           v: r3(s.velocity.x) };
+}
+
+const out = { straight: [], turning: null, accelerating: null, walking: null, well: null, still: null, putDown: [] };
+for (const speed of [3, 8]) out.putDown.push(putDown({ speed }));
 // The audit's runs: 1, 3 and 8 m/s along +x, standing still, 3 s.
 for (const speed of [1, 3, 8]) {
   out.straight.push({ speed, ...ride('deck', { motion: (t, at) => { at.dx = speed * t; } }) });

@@ -48,8 +48,13 @@ export function deckPointVelocity(track, collider, owner, x, y, z, dt, out) {
   out.x = 0; out.y = 0; out.z = 0;
   if (!(owner >= 0) || !(dt > 0)) return false;
   const m = collider?.moved?.get(owner);
-  const f = track?.prev.get(owner);
+  // A hull this consumer has not watched for a tick (a man just put down on it, or just come
+  // within reach) is carried by the move the hull last published itself.
+  const seen = track?.prev.get(owner);
+  const f = seen ?? (m?.hasPrev ? m.prev : null);
   if (!m || !f) return false;
+  // The hull's own last move spans `prevGap` world ticks; a consumer's own memory is its last tick.
+  const span = seen ? dt : dt * (m.prevGap ?? 1);
   const e = m.inv;
   // Where the point is in the hull's baked frame, and where that point was.
   const bx = e[0] * x + e[4] * y + e[8] * z + e[12];
@@ -60,7 +65,7 @@ export function deckPointVelocity(track, collider, owner, x, y, z, dt, out) {
   const pz = f[2] * bx + f[6] * by + f[10] * bz + f[14];
   const dx = x - px, dy = y - py, dz = z - pz;
   if (dx * dx + dy * dy + dz * dz > DECK_TELEPORT * DECK_TELEPORT) return false;
-  out.x = dx / dt; out.y = dy / dt; out.z = dz / dt;
+  out.x = dx / span; out.y = dy / span; out.z = dz / span;
   return true;
 }
 

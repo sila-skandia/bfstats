@@ -317,7 +317,7 @@ export class WorldCollider {
     let m = this.moved.get(owner);
     if (!m) {
       m = { fwd: new Float64Array(16), inv: new Float64Array(16), x: 0, y: 0, z: 0, radius: 0, sub: -1,
-            mass: null };
+            mass: null, prev: new Float64Array(16), hasPrev: false, prevGap: 1, published: 0 };
       this.moved.set(owner, m);
       this.statics?.disableOwner?.(owner);
       // The index answers for its own moved owners from here on, so a caller
@@ -330,6 +330,16 @@ export class WorldCollider {
         this.statics.movedPassOf = this;
       }
     }
+    // Her pose one publish ago (`deck-carry.js` `deckPointVelocity`): the move a soldier first
+    // meeting this hull is carried by, before he has watched it for a tick of his own. A second
+    // publish in the same world tick keeps the pose the tick began with.
+    if (m.published > 0 && (this.publishTick === undefined || m.tick !== this.publishTick)) {
+      m.prev.set(m.fwd);
+      m.hasPrev = true;
+      // World ticks between the two publishes, when the caller counts them.
+      m.prevGap = this.publishTick !== undefined && m.tick !== undefined ? Math.max(1, this.publishTick - m.tick) : 1;
+    }
+    m.published++;
     m.fwd.set(fwd); m.inv.set(inv);
     m.x = x; m.y = y; m.z = z; m.radius = radius;
     // The root's mass, for a soldier's share of its push (COL-2,

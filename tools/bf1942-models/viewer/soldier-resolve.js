@@ -6,6 +6,7 @@
 
 import { GRAVITY } from './point-body.js';
 import { ENGINE_TICK_RATE } from './soldier-locomotion.js';
+import { deckPointVelocity } from './deck-carry.js';
 import { BODY_RADIUS, CHARACTER_HEIGHT } from './soldier-pose.js';
 import {
   JUMP_CONTACT_NORMAL_Y, MATERIAL_WATER, MATERIAL_KILL, STEP_HEIGHT, SNAP_DOWN, MAX_GROUND_SLOPE,
@@ -547,6 +548,27 @@ function noHeadroom(walker, ground) {
   // would only hold it there.
   const depth = hit.depth ?? 0;
   return depth <= EDGE_SHELL && depth + (ground - p.y) - hit.t > EDGE_SHELL;
+}
+
+const _seedV = { x: 0, y: 0, z: 0 };
+
+/**
+ * A soldier put down on a moving hull's deck (a spawn on a carried flag, a placement)
+ * is put down at her point speed. COL-30 carries a man by the friction alone, which
+ * pulls him to the deck's speed at the soldier's kinetic grip (4.8 g): six ticks from
+ * rest to a destroyer's 7 m/s, over a metre of deck gone before he is on it. The
+ * deck's speed is the hull's own last publish (`deckPointVelocity`'s fallback: his
+ * `_deckTrack` has not seen her yet), so he is judged against it from his first tick.
+ * True when he was seeded.
+ */
+export function seedOnDeck(walker, dt) {
+  if (!walker.world?.moved?.size) return false;
+  const p = walker.body.position;
+  const g = groundUnder(walker, p.x, p.y, p.z, _ground);
+  if (g.terrain || !(g.owner >= 0) || !(p.y - g.y < 1.0) || !(p.y - g.y > -1.0)) return false;
+  if (!deckPointVelocity(null, walker.world, g.owner, p.x, g.y, p.z, dt, _seedV)) return false;
+  walker.body.setVelocity(_seedV.x, _seedV.y, _seedV.z);
+  return true;
 }
 
 /**
