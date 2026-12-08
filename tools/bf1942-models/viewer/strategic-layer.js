@@ -199,6 +199,23 @@ export class StrategicLayer {
     return best;
   }
 
+  /**
+   * The area `AIStrategicObjectManager::getClosestObject` 0x08646400 gives a point for a team 1 or 2: the one with the
+   * greatest gravity (`AIStrategicArea::gravity(Vec2, int)` 0x0863f4a0 -> `gravity(float d, int)` 0x0863f4f0), `radius`
+   * over `d^2` (the whole radius within 1 m), the team's radius being `|p2 - p1|` (`sideRadius`, +0x98 / +0x9c) and the
+   * distance the one to the area's centre p2. The first of a tie wins (the best starts at -1 and is replaced on `>`).
+   * A big area wins over a nearer small one.
+   */
+  gravityArea(x, z) {
+    let best = null, bestG = -1;
+    for (const a of this.areas) {
+      const d = Math.hypot(x - a.centre[0], z - a.centre[1]);
+      const g = d > 1 ? a.sideRadius / (d * d) : a.sideRadius;
+      if (g > bestG) { bestG = g; best = a; }
+    }
+    return best;
+  }
+
   /** The nearest area to a world point by centre distance. */
   nearestArea(x, z) {
     let best = null, bestD = Infinity;

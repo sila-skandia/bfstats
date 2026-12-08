@@ -37,6 +37,7 @@
 
 import { buildNavMap, isWalkable, OUTSIDE_MAP_MATERIAL } from './nav-grid.js';
 import { spawnBots } from './bot.js';
+import { chooseSpawnFlag, SPAWN_BY_TEMPERATURE } from './bot-spawn-group.js';
 import { newPathBudget } from './bot-route.js';
 
 /** `?nopathbudget`: every bot searches unbudgeted, the pre-budget behaviour,
@@ -414,6 +415,23 @@ export function createBotReferee(env) {
    * names each bot as the server does (`bot-names.js`). Returns the nav
    * map's build time in ms.
    */
+  /**
+   * A flag's weight as a spawn group for the side that holds it (bot-spawn-group.js, ledger AI-200). Retail's is the
+   * attack temperature (`AIStrategicArea` +0x9c[side]) of the strategic area the flag falls to by gravity
+   * (`StrategicLayer.gravityArea`); the viewer's temperatures do not reproduce retail's choices (`SPAWN_BY_TEMPERATURE`),
+   * so by default every group weighs 1 and the roulette is a uniform draw. With the switch on, a flag weighs its area's
+   * `attackTemp` once the SAI has made a pass, and 1 before it. A caller may replace it (the parity trace's stand-in).
+   * The empty vehicles a side knows in the area are not counted.
+   */
+  referee.groupWeight = (flag, team = flagSide(flag)) => {
+    const sai = referee.strategy?.sai;
+    const at = flag?.position ?? flag?.spawns?.find(p => p?.position)?.position;
+    if (!SPAWN_BY_TEMPERATURE || !sai?.passes || !at) return 1;
+    const area = sai.layer.gravityArea(at[0], at[2]);
+    const state = area ? sai.areaState.get(area)?.[team] : null;
+    return state ? state.attackTemp : 1;
+  };
+
   referee.spawn = ({ count, botSkill, teams, kitFor, nameFor = null, viewDistance = null }) => {
     const w = world();
     referee.reset();
@@ -428,13 +446,6 @@ export function createBotReferee(env) {
     referee.navGrid = buildNavMap(w.collider, worldSize, { waterLevel: w.collider?.waterLevel, seeds,
       impassableMaterial: OUTSIDE_MAP_MATERIAL });
     const navMs = performance.now() - navStarted;
-    referee.bots = spawnBots({ world: w, count, botSkill, teams, flags: w.flags, kitFor, nameFor, viewDistance });
-    // Each bot on foot fires at an input index of its own, one a life
-    // (bot-deviation.js, ledger AI-145); `respawn` takes the next.
-    for (const bot of referee.bots) {
-      bot.lives = 0;
-      bot.inputIndex = footInputIndex(bot.playerId, 0);
-    }
     // The strategic interface (doctrine.js) is the one order source: it runs
     // the engine's SAI and asks each side's doctrine (`env.doctrine`, default
     // the SAI itself) for the orders.
@@ -461,6 +472,14 @@ export function createBotReferee(env) {
         },
       })
       : null;
+    referee.bots = spawnBots({ world: w, count, botSkill, teams, flags: w.flags, kitFor, nameFor, viewDistance,
+      groupWeight: flag => referee.groupWeight(flag) });
+    // Each bot on foot fires at an input index of its own, one a life
+    // (bot-deviation.js, ledger AI-145); `respawn` takes the next.
+    for (const bot of referee.bots) {
+      bot.lives = 0;
+      bot.inputIndex = footInputIndex(bot.playerId, 0);
+    }
     referee.covers = buildBotCovers(w);
     referee.portals = createPortalPassing();
     referee.portalPlanes = null;
@@ -512,7 +531,6 @@ export function createBotReferee(env) {
     }
     if (!u.candidates().length) return;
     referee.firstLivesPending = false;
-    const index = { 1: 0, 2: 0 };
     for (const bot of referee.bots) {
       if (bot.vehicle || (bot.lives ?? 0) > 0 || w.armorOf(bot.playerId)?.destroyed) continue;
       const sideFlags = w.flags.filter(f => flagSide(f) === bot.team && !f.captureOnly);
@@ -520,8 +538,7 @@ export function createBotReferee(env) {
       const seatFor = spawn => u.spawnSeat(spawn, bot.team);
       const offered = sideFlags.filter(f => spawnOffered(f, { ai: true, seatFor }));
       if (!offered.length) continue;
-      const i = index[bot.team] = (index[bot.team] ?? 0) + 1;
-      const flag = offered[(i - 1) % offered.length];
+      const flag = chooseSpawnFlag(offered, f => referee.groupWeight(f, bot.team));
       const spawned = w.spawnPlayer(bot.playerId, { flag, advance: true, group: bot.team, ai: true, seatFor });
       if (!spawned) continue;
       const record = w.player(bot.playerId);
@@ -734,8 +751,9 @@ export function createBotReferee(env) {
     const seatFor = u?.spawnSeat ? spawn => u.spawnSeat(spawn, bot.team) : null;
     const offered = f => (seatFor ? spawnOffered(f, { ai: true, seatFor }) : !f.inactive && !f.enterOnly);
     const teamFlags = w.flags.filter(f => flagSide(f) === bot.team && !f.captureOnly && offered(f));
+    // The group is a roulette over the side's offered flags (`BotSpawner::findSuitableSpawnGroup`, bot-spawn-group.js).
     const flag = teamFlags.length
-      ? teamFlags[Math.floor(Math.random() * teamFlags.length)]
+      ? chooseSpawnFlag(teamFlags, f => referee.groupWeight(f, bot.team))
       : (w.player(bot.playerId)?.flag ?? null);
     // Nowhere to stand up: still down, and asking again next tick, as the
     // engine's bot keeps choosing a group `spawnPlayer` refuses.

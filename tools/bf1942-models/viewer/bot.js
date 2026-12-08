@@ -31,6 +31,7 @@ import * as deciding from './bot-decision.js';
 import * as planning from './bot-plans.js';
 import * as mounting from './bot-mount.js';
 import * as piloting from './bot-pilot.js';
+import { chooseSpawnFlag } from './bot-spawn-group.js';
 
 export { PI } from './bot-aim.js';
 export { BEHAVIOUR, STANDARD_WEIGHTS, URGENCY_CURVE, IDLE_FLOOR } from './bot-decision.js';
@@ -575,7 +576,9 @@ export class BotController {
  * choice is uniform among the side's allowed kits (`BotSpawner::
  * findKitDiff` is 1 for every kit in practice). `nameFor(team)` names each
  * bot as the server does (`bot-names.js` `createBotNamer`, one per level);
- * without it a bot takes the stand-in table's next name.
+ * without it a bot takes the stand-in table's next name. `groupWeight(flag)`
+ * is the weight of a flag as a spawn group (bot-spawn-group.js: the attack
+ * temperature of the strategic area nearest it); without it every flag weighs 1.
  */
 export function spawnBots({
   world,
@@ -589,8 +592,11 @@ export function spawnBots({
   kitFor = null,
   nameFor = null,
   viewDistance = null,
+  groupWeight = null,
+  random = Math.random,
 } = {}) {
   const bots = [];
+  const spawned = new Map();
   const teamList = Array.isArray(teams) && teams.length ? teams : null;
 
   for (let i = 0; i < count; i++) {
@@ -603,8 +609,12 @@ export function spawnBots({
     // spawn there and the bot stands at the origin, as Essen's Allies did,
     // the carried group listed after their airfield.
     const teamFlags = flags.filter(f => flagSide(f) === botTeam && !f.captureOnly && !f.inactive && !f.enterOnly);
-    const flag = teamFlags.length ? teamFlags[i % teamFlags.length] : null;
-    const spawnIndex = teamFlags.length ? Math.floor(i / teamFlags.length) : i;
+    // The group is the strategic AI's roulette (`BotSpawner::findSuitableSpawnGroup`, bot-spawn-group.js), one draw a bot;
+    // the point walks on one for each bot already put on the flag. Bot i on flag i mod n put every bot of a side on the
+    // same parity of its flags (the teams alternate), so a side holding 2 or 4 flags used half of them.
+    const flag = teamFlags.length ? chooseSpawnFlag(teamFlags, groupWeight, random) : null;
+    const spawnIndex = flag ? (spawned.get(flag) ?? 0) : i;
+    if (flag) spawned.set(flag, spawnIndex + 1);
 
     const playerId = `bot_${i}`;
     const player = world.addBotPlayer(playerId, { team: botTeam, flag, spawnIndex });

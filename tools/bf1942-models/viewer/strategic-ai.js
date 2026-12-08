@@ -227,6 +227,8 @@ export class StrategicAI {
     this._alive = null;
     this.time = 0;
     this.lastPass = -Infinity;
+    /** Passes made: the spawner's group weights read the areas' temperatures only once there is one (bot-referee.js `groupWeight`). */
+    this.passes = 0;
     /** Per side: the strategy container list and the active one. */
     this.sides = {};
     for (const side of [1, 2]) {
@@ -313,6 +315,7 @@ export class StrategicAI {
    * `update` does.
    */
   beginPass(alive) {
+    this.passes++;
     this.layer.bindFlags(this.layer.flags);
     this._updateAreas(alive);
   }
