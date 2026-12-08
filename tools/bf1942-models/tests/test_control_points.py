@@ -536,8 +536,8 @@ class FlagClothTests(unittest.TestCase):
                          ["SomeOtherPart"])
 
     def test_a_flag_only_another_layer_places_is_detached(self) -> None:
-        """BF1918 Monte_Piana's two Tdm flags: the default layer places
-        neither, the bake stands both (`union_control_points`), and each kept
+        """A flag only a non-default layer places (FHSWEurope gv_grodno-1939,
+        ARENA_TL): the bake stands it (`union_control_points`), and it kept
         its flat sheet while only the default's were stripped."""
         library, info = self._setup()
         tdm = info.gameplay

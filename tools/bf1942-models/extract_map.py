@@ -2654,9 +2654,9 @@ def detach_flag_cloth(library, info: LevelInfo) -> int:
     itself — the template's own `geometry` — is untouched, so a control point
     whose cloth cannot be built still gets its pole. Every layer, not only the
     default: a flag only another game type places is baked too
-    (`union_control_points`), and BF1918 Monte_Piana's two Tdm flags and
-    Mauerfall's two Ctf flags kept their sheet when only the default's were
-    stripped.
+    (`union_control_points`), and FHSWEurope gv_grodno-1939 and
+    slovak_uprising, ARENA_TL and shigaisen_C each kept one sheet (a 24
+    triangle part) when only the default's were stripped.
 
     Returns how many templates were stripped.
     """
