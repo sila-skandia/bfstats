@@ -226,6 +226,46 @@ export class StrategicLayer {
     return side ?? 0;
   }
 
+  /** The area's status for each side as the engine first holds it:
+   *  `setSide` 0x086440e0 writes Owned (0) for the side named and Hostile
+   *  (1) for the other, and the ctor 0x08643491 Neutral (2) for both. */
+  _statusOf(area) {
+    if (!area.presenceStatus) {
+      const a = area.side === 1 || area.side === 2 ? area.side : 0;
+      area.presenceStatus = { 1: a === 1 ? 'Owned' : a ? 'Hostile' : 'Neutral',
+                              2: a === 2 ? 'Owned' : a ? 'Hostile' : 'Neutral' };
+    }
+    return area.presenceStatus;
+  }
+
+  /** `side`'s status of the area (+0x70[side]): what `updatePointStatus` or
+   *  `updatePresenceOwner` last left. */
+  statusOf(area, side) {
+    return this._statusOf(area)[side];
+  }
+
+  /**
+   * `AIStrategicArea::update` 0x0863d6d0 for an area with a control point
+   * (0x0863dd83..0x0863ddd0, ledger AI-198): the point's team is the side's
+   * -> Owned (0x0863df21); the other side's -> Hostile; NO team (a grey flag)
+   * -> the status stays Neutral only where it is Neutral already (`cmp
+   * $0x2` at 0x0863ddb8) and is Hostile otherwise (0x0863ddc3). So a flag
+   * that starts grey in an area no `setSide` names is Neutral to both sides
+   * until somebody takes it, and from then on a grey flag there is Hostile
+   * to both: the side that has just lost it sees an enemy area to attack,
+   * not a neutral one. The team is `ownerOf`'s (the page may bind several
+   * points to an area; split counts as none).
+   */
+  updatePointStatus(area) {
+    if (!area.controlPoints.length) return;
+    const status = this._statusOf(area);
+    const team = this.ownerOf(area);
+    for (const side of [1, 2]) {
+      if (team === side) status[side] = 'Owned';
+      else if (team !== 0 || status[side] !== 'Neutral') status[side] = 'Hostile';
+    }
+  }
+
   /**
    * `AIStrategicArea::update` 0x0863d6d0 for an area without a control point
    * (+0x138 is -1): with units about, a side whose units are there and the
@@ -233,15 +273,12 @@ export class StrategicLayer {
    * side; status 0 at 0x0863df64), and a side with only enemy units there
    * loses it when the enemy may take it (+0x160 + (side == 1); status 1 at
    * 0x0863dfaa); an empty area keeps its status. `present` is the side's
-   * units in the area.
+   * units in the area's centre box (`isInside`): the engine counts what its
+   * grids return between p1 and 2 p2 - p1 (0x0863d953..0x0863da58).
    */
   updatePresenceOwner(area, present1, present2) {
     if (area.controlPoints.length) return;
-    if (!area.presenceStatus) {
-      const a = area.side === 1 || area.side === 2 ? area.side : 0;
-      area.presenceStatus = { 1: a === 1 ? 'Owned' : a ? 'Hostile' : 'Neutral',
-                              2: a === 2 ? 'Owned' : a ? 'Hostile' : 'Neutral' };
-    }
+    this._statusOf(area);
     for (const side of [1, 2]) {
       const friendly = side === 1 ? present1 : present2;
       const enemy = side === 1 ? present2 : present1;

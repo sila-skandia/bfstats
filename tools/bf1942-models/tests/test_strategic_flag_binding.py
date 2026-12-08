@@ -55,7 +55,11 @@ class FlagBindingTests(unittest.TestCase):
         self.assertEqual(self.out["owners"]["Pass"], 2)
 
     def test_the_axis_have_a_flag_to_attack(self) -> None:
-        self.assertEqual(self.out["axisTargets"], ["West"])
+        # West's capture-only point is bound, so West is a target. Pass is one
+        # too: `calculateAttackValue` 0x0863e3f0 has no `setTakeable` test
+        # (strategic-ai.js `_attackValue`), so the stand-in's area beside the
+        # Axis base counts.
+        self.assertEqual(self.out["axisTargets"], ["West", "Pass"])
 
     def test_control_point_is_still_the_pages_sum(self) -> None:
         # Not the engine's (flag-binding.md section 5, kept): every world flag

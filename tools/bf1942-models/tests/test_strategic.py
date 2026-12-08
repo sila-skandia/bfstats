@@ -124,6 +124,37 @@ class StrategicFixtureTests(unittest.TestCase):
         # empty or contested; a base Allies may not take stays Axis.
         self.assertEqual(self.results["pins"]["presence"], [1, 2, 2, 2, 1])
 
+    def test_an_area_counts_the_units_in_its_own_box(self) -> None:
+        # `AIStrategicArea::update` 0x0863d6d0 asks its grids for p1 ..
+        # 2 p2 - p1 (ledger AI-198). The pass is 0..20 x -20..0 with a create
+        # radius of 50: a soldier in the box takes it and warms it; one
+        # within the radius, or for whom it is only the nearest area, does
+        # neither.
+        b = self.results["pins"]["boxHold"]
+        self.assertEqual(b["inside"], {"owner": 2, "present": 1, "attackTemp": 51})
+        self.assertEqual(b["radius"], {"owner": 1, "present": 0, "attackTemp": 50})
+        self.assertEqual(b["far"], {"owner": 1, "present": 0, "attackTemp": 50})
+
+    def test_a_grey_flag_is_neutral_only_where_the_area_was_neutral(self) -> None:
+        # 0x0863dd83..0x0863ddd0: the point's team -> Owned; another team ->
+        # Hostile; no team -> Neutral kept, anything else Hostile. Flag team
+        # 0, 1, 0, 2, 0 in an area no `setSide` names, then in an Axis one.
+        p = self.results["pins"]["pointStatus"]
+        self.assertEqual(p["open"], [
+            ["Neutral", "Neutral"], ["Owned", "Hostile"], ["Hostile", "Hostile"],
+            ["Hostile", "Owned"], ["Hostile", "Hostile"]])
+        self.assertEqual(p["authored"][0], ["Hostile", "Hostile"])
+        self.assertEqual(p["authored"][1], ["Owned", "Hostile"])
+
+    def test_the_attack_value_is_less_the_cost_of_the_known_enemy(self) -> None:
+        # `calculateAttackCost` 0x0863e490. Four soldiers in a radius-20
+        # area with no hostile or neutral neighbour: (20 + 4) x 1.25 - 1.5 x
+        # 4 = 24. With two of the side's own inside: (20 + 6) x 1.25 - 1.5 x
+        # 4 x (1 + 16 / 48) = 24.5.
+        a = self.results["pins"]["attackCost"]
+        self.assertAlmostEqual(a["alone"], 24.0, places=4)
+        self.assertAlmostEqual(a["contested"], 24.5, places=4)
+
     def test_a_capture_only_flag_binds_only_where_the_engine_binds_it(self) -> None:
         # `AIStrategicArea::update` 0x0863d6d0 looks a point up only for an
         # area flagged `ControlPoint`, inside its centre box

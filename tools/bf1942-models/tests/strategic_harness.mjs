@@ -388,8 +388,58 @@ const wanted = {
     return { passSeen, passHidden: [st[1].wanted, st[2].wanted] };
   })(),
 };
+// Ledger AI-198, `AIStrategicArea::update` 0x0863d6d0 and
+// `calculateAttackCost` 0x0863e490.
+// (1) The units an area counts are those in its own centre box, p1 ..
+// 2 p2 - p1: an Allied soldier inside the Axis pass takes it; one within its
+// create radius but outside the box, or nearer to it than to any other area,
+// takes nothing.
+function boxHeldFrom(pos) {
+  const lay = new StrategicLayer({ strategicAreas: [
+    { name: 'Pass', min: [0, -10], max: [10, 0], radius: 50, side: 1, takeable: {} },
+  ] }, []);
+  const sai = new StrategicAI(lay, { random: () => 0.5 });
+  sai.addBot('b', 2, () => pos);
+  sai._updateAreas(new Map([['b', pos]]));
+  const st = sai.areaState.get(lay.areas[0]);
+  return { owner: lay.ownerOf(lay.areas[0]), present: st[2].present.length, attackTemp: st[1].attackTemp };
+}
+const boxHold = { inside: boxHeldFrom([19, 0, -19]), radius: boxHeldFrom([-30, 0, -5]), far: boxHeldFrom([400, 0, -400]) };
+// (2) An area with a control point: a grey flag is Neutral only to a side
+// the area is Neutral to already, and Hostile otherwise.
+function pointStatuses(side) {
+  const flag = { name: 'F', position: [10, 0, -10], team: 0 };
+  const lay = new StrategicLayer({ strategicAreas: [
+    { name: 'Town', min: [0, -10], max: [10, 0], radius: 20, side, flags: ['ControlPoint'], takeable: {} },
+  ] }, [flag]);
+  const sai = new StrategicAI(lay, { random: () => 0.5 });
+  const out = [];
+  for (const team of [0, 1, 0, 2, 0]) {
+    flag.team = team;
+    sai.beginPass(new Map());
+    const st = sai.areaState.get(lay.areas[0]);
+    out.push([st[1].status, st[2].status]);
+  }
+  return out;
+}
+const pointStatus = { open: pointStatuses(null), authored: pointStatuses(1) };
+// (3) The attack value is less the cost: 1.5 x the known enemy's strategic
+// strength in the area x (1 + the side's share of the battle strength there).
+function attackValueWith(friendlyInside) {
+  const lay = new StrategicLayer({ strategicAreas: [
+    { name: 'Home', min: [0, -10], max: [10, 0], radius: 20, side: 1, neighbours: ['Target'], takeable: {} },
+    { name: 'Target', min: [200, -10], max: [210, 0], radius: 20, side: 2, neighbours: ['Home'], takeable: {} },
+  ] }, []);
+  const sai = new StrategicAI(lay, { random: () => 0.5 });
+  const alive = new Map();
+  for (let i = 0; i < 4; i++) { sai.addBot(`e${i}`, 2, null); alive.set(`e${i}`, [210, 0, -10]); }
+  for (let i = 0; i < friendlyInside; i++) { sai.addBot(`f${i}`, 1, null); alive.set(`f${i}`, [212, 0, -12]); }
+  sai._updateAreas(alive);
+  return +sai._attackValue(lay.byName.get('target'), 1).toFixed(4);
+}
+const attackCost = { alone: attackValueWith(0), contested: attackValueWith(2) };
 const pins = {
-  wanted,
+  wanted, boxHold, pointStatus, attackCost,
   air, orderInside, prereq, presence, airHold, captureOnly, captureRing,
   corner: ia.corner, centre: ia.centre, min: ia.min, max: ia.max, sideRadius: +ia.sideRadius.toFixed(3),
   cpInside: island.isInside(ia, 838, -722), r0, r1: r1.map(v => +v.toFixed(3)),

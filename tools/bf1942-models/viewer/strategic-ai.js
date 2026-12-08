@@ -27,18 +27,25 @@ import { sCurveExact } from './bot-behaviours.js';
 //    stays inside 0.83 .. 1.2 and its TimeLimit has not passed (then 1.5x,
 //    1.75x ...); otherwise a roulette over the positive scores picks.
 //    Changing a strategy frees every bot.
-//  * `AIStrategicArea::update` 0x0863d6d0: attack temperature = unit
-//    strength in the area + the area's base (the `create` radius), defence
-//    temperature = base + static strength; status from the control point's
-//    owner; the wanted strength is the enemy's (`wantedStrength` below,
-//    ledger AI-168). `updateTemperature` 0x0863e8b0 multiplies both
+//  * `AIStrategicArea::update` 0x0863d6d0 (read again 2026-12-08, ledger
+//    AI-198): everything it counts comes from the side's and the neutral
+//    information grids asked for the area's own centre box, p1 .. 2 p2 - p1.
+//    Attack temperature (+0x9c[side]) = the `create` radius (+0x94) + the
+//    sum of `security x Information+0x14` (the template's `basicTemp`: a
+//    soldier 1, a Tiger 30) over EVERY object there, an empty vehicle too;
+//    defence temperature (+0xa4[side]) = the radius + the same sum over the
+//    objects that are not units. The viewer counts one per bot, no vehicle
+//    (NOT the binary's, see below). Status: with a control point, from its
+//    team and the status the area had (`StrategicLayer.updatePointStatus`);
+//    without one, by who stands in the box (`updatePresenceOwner`). The
+//    wanted strength is the enemy's (`wantedStrength` below, ledger AI-168). `updateTemperature` 0x0863e8b0 multiplies both
 //    by the strategy's modifier for each flag under the area's status, then
 //    Enemy / Front / Safe / Neutral. `calculateAttackValue` 0x0863e3f0 (read
 //    again 2026-12-08): not owned (+0x70[side] != 0) with an owned
 //    neighbour (vt+0x30 status 0) -> `(1 + X) * attackTemp`, X = +0xac[side]
 //    = 0, then x1 with a hostile neighbour (status 1), else x1.5 with a
-//    neutral one (status 2), else x1.25; minus the enemy cost (vt+0x28, 0
-//    here). No `setTakeable` test: an uncapturable enemy base next to an
+//    neutral one (status 2), else x1.25; minus `calculateAttackCost`
+//    0x0863e490 (vt+0x28; `_attackValue`). No `setTakeable` test: an uncapturable enemy base next to an
 //    owned area is a target, which is how DICE's Kharkov `finalPush` (Base
 //    x10 when Hostile) is meant to play. `calculateDefenseNeed` 0x0863e360:
 //    owned -> `(enemyStrength + attackTemp) * (2 - SCurve(X))` = x2, then
@@ -92,9 +99,10 @@ import { sCurveExact } from './bot-behaviours.js';
 //    `AreaAssignment` has no caller. So no kill or loss history enters: the
 //    commander wants more where it KNOWS more enemy, and that is all.
 //
-// INVENTION, labelled: the area factor `X` is 0 as in the binary; the
-// temperatures count one per soldier; strategic areas with no control point
-// take their authored side.
+// NOT the binary's, labelled: the temperatures count one per bot in the box
+// (a soldier's `basicTemp` is 1), known to the side or not, and no vehicle,
+// manned or empty, where the binary adds each object's `basicTemp` x the
+// side's security of it. The area factor `X` is 0 as in the binary.
 
 /** `SCConstant::compare`: Crisp gives +-1, Fuzzy the signed distance. */
 export function compareCondition(cond, a, b = null) {
@@ -136,6 +144,9 @@ export const SAI = {
    *  no hostile one), x1.25 with neither; x1 with a hostile neighbour. */
   attackNeutralNeighbour: 1.5,
   attackQuietNeighbour: 1.25,
+  /** `calculateAttackCost` 0x0863e490: 1.5 (0x86be4d0) - 0.5 (0x86b05e8) x
+   *  the area factor +0xac[side], which is 0. */
+  attackCostBase: 1.5,
   /** `calculateDefenseNeed` 0x0863e360: x1.5 with a hostile neighbour, else
    *  x1.25 with a neutral one. */
   defenceHostileNeighbour: 1.5,
@@ -413,10 +424,9 @@ export class StrategicAI {
     for (const b of this.bots.values()) {
       if (!alive.has(b.id)) { b.area = null; continue; }
       const p = alive.get(b.id);
-      const area = this.layer.areaAt(p[0], p[2]);
-      b.area = area;
-      if (!area) continue;
-      const st = this.areaState.get(area);
+      // The bot's own area (the nearest, for a free bot's hold and the
+      // arrived test) is the page's notion, kept.
+      b.area = this.layer.areaAt(p[0], p[2]);
       // `AIStrategicArea::update` 0x0863d6d0 counts the side's and the
       // enemy's units in the area (the two counts its hold is decided by,
       // after the loops) over the objects the side and neutral grids return
@@ -430,34 +440,56 @@ export class StrategicAI {
       // ledger AI-127). The viewer counts bots: one in an aircraft's root
       // seat is left out of the count.
       const unit = this.unitOf?.(b.id) ?? null;
-      if (!(unit?.air && unit?.root)) st[b.side].present.push(b.id);
-      st[b.side].friendly += SAI.unitValue;
-      st[b.side === 1 ? 2 : 1].enemy += SAI.unitValue;
       // The unit as each side holds it. Its own side's information is real
       // (security 1); the other side's exists only once the unit has been in
       // a frustum band of one of its bots or heard (bot-sense.js
       // `SideKnowledge`, AI-75), and a side with none does not count it.
       const other = b.side === 1 ? 2 : 1;
       const own = this.sampleOf ? this.sampleOf(b.id, b.side) : null;
-      st[b.side].friendlyStrength += own?.strength ?? SAI.soldierStrength;
       const seen = this.sampleOf ? this.sampleOf(b.id, other) : { security: 1 };
-      if (seen) {
-        st[other].known.push(seen);
-        st[other].enemyStrength += (seen.security ?? 1) * (seen.strength ?? SAI.soldierStrength);
+      // The grids are asked for the area's own box, p1 .. 2 p2 - p1 (the
+      // four `IAIInformationGrid` vt+0x1c calls at 0x0863d985..0x0863da58
+      // with +0x10c and position + (position - +0x10c)): the centre box
+      // `isInside` tests, each area for itself. Until 2026-12-08 the viewer
+      // counted a bot into the one area `areaAt` gave (the box grown by the
+      // create radius, else the NEAREST area anywhere), so an area with no
+      // control point changed hands to whoever stood within its radius:
+      // Berlin's RussianBaseExit (a 17 x 13 m box, radius 50) went to the
+      // Axis from the street, and with it the Soviets' only way out (ledger
+      // AI-198).
+      for (const [area, st] of this.areaState) {
+        if (!this.layer.isInside(area, p[0], p[2])) continue;
+        if (!(unit?.air && unit?.root)) st[b.side].present.push(b.id);
+        st[b.side].friendly += SAI.unitValue;
+        st[other].enemy += SAI.unitValue;
+        st[b.side].friendlyStrength += own?.strength ?? SAI.soldierStrength;
+        if (seen) {
+          st[other].known.push(seen);
+          st[other].enemyStrength += (seen.security ?? 1) * (seen.strength ?? SAI.soldierStrength);
+        }
       }
     }
     for (const [area, st] of this.areaState) {
       this.layer.updatePresenceOwner(area, st[1].present.length, st[2].present.length);
+      this.layer.updatePointStatus(area);
     }
     for (const [area, st] of this.areaState) {
       for (const side of [1, 2]) {
         const s = st[side];
-        const owner = this.layer.ownerOf(area);
-        const owned = owner === side;
-        s.status = owned ? 'Owned' : owner === 0 ? 'Neutral' : 'Hostile';
+        s.status = this.layer.statusOf(area, side);
+        const owned = s.status === 'Owned';
         s.attackTemp = s.friendly + s.enemy + area.radius;
         s.defenceTemp = area.radius;
         s.wanted = wantedStrength(owned, s.known, s.friendlyStrength, s.enemyStrength);
+        // `calculateAttackCost`'s two inputs (0x0863e490): the strategic
+        // statistics' second sum (`EnemyStatistics::sample` 0x0862dfa0 keeps
+        // this pass's `SampleHelper` sums: +8 is strategic strength 1 x
+        // health over the enemy units the side knows here, whatever the
+        // status) and the side's share of the battle strength (+0xb4[side]).
+        s.enemyStrategic = 0;
+        for (const u of s.known) s.enemyStrategic += ((u.strategic ?? SAI.soldierStrategic)[1] ?? 0) * (u.health ?? 1);
+        const total = s.friendlyStrength + s.enemyStrength;
+        s.share = total !== 0 ? s.friendlyStrength / total : 0;
       }
     }
   }
@@ -610,15 +642,26 @@ export class StrategicAI {
     }
   }
 
-  /** `AIStrategicArea::calculateAttackValue` 0x0863e3f0 (see the header). */
+  /**
+   * `AIStrategicArea::calculateAttackValue` 0x0863e3f0 (see the header),
+   * less `calculateAttackCost` 0x0863e490 (vt+0x28, subtracted on every
+   * path at 0x0863e411..0x0863e41a): `(1.5 - 0.5 X) x S x (1 + share)`, X =
+   * +0xac[side] = 0, S the strategic strength of the enemy the side knows
+   * in the area, share the side's part of the battle strength there (1.5 at
+   * 0x86be4d0, 0.5 at 0x86b05e8). An area held in strength costs more than
+   * a small one is worth: 16 known soldiers in a radius-20 waypoint leave
+   * 20 + 16 - 24 = 12 at best and nothing once the side has a third of the
+   * strength there.
+   */
   _attackValue(area, side) {
     const st = this.areaState.get(area)[side];
-    if (st.status === 'Owned') return 0;
-    if (!this._hasNeighbourWithStatus(area, side, 'Owned')) return 0;
-    let v = st.attackTemp;
-    if (this._hasNeighbourWithStatus(area, side, 'Hostile')) return v;
-    if (this._hasNeighbourWithStatus(area, side, 'Neutral')) return v * SAI.attackNeutralNeighbour;
-    return v * SAI.attackQuietNeighbour;
+    const cost = SAI.attackCostBase * (st.enemyStrategic ?? 0) * (1 + (st.share ?? 0));
+    if (st.status === 'Owned') return -cost;
+    if (!this._hasNeighbourWithStatus(area, side, 'Owned')) return -cost;
+    const v = st.attackTemp;
+    if (this._hasNeighbourWithStatus(area, side, 'Hostile')) return v - cost;
+    if (this._hasNeighbourWithStatus(area, side, 'Neutral')) return v * SAI.attackNeutralNeighbour - cost;
+    return v * SAI.attackQuietNeighbour - cost;
   }
 
   /** `AIStrategicArea::calculateDefenseNeed` 0x0863e360: the enemy term is
