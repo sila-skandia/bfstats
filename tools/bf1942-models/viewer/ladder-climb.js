@@ -153,21 +153,26 @@ export const LADDER_REACH_ACROSS = 0.15;
  *  One page number for all of them. */
 export const LADDER_TOUCH_ABOVE = 1.1;
 
-/** The down arm's touch: his body against the ladder's collision above its top, from its deck side (+z). Measured on a retail server (Midway's
- *  Fletcher at berth, `ShipLadder03` 63 and 64, walks off the top, the server's own track): the grab comes on the tick after his origin is
- *  0.43 m off the face on 64, whose top is 0.106 m under the deck, and 0.25 m off it on 63, whose top is 0.176 m under it (the stall he walks
- *  into, then the grab). Two ladders, so the page's fit is the line through them, held between 0.2 and 0.43 m; the touch was a flat 0.43
- *  and a placeholder 1.1 m of height before, and the Unreal client grabbed up to 0.18 m (three ticks) before the server on 63 and was pulled
- *  back 2.0-2.2 m. Past the box's edges the server took 64 at 0.335 m beyond the ladder's edge (a single walk), the page 0.34. */
-export const LADDER_REACH_ABOVE = 0.43;
-export const LADDER_REACH_ABOVE_MIN = 0.2;
-export const LADDER_REACH_ABOVE_SLOPE = 2.57;
-export const LADDER_REACH_ABOVE_DECK = 0.106;
+/** The down arm's touch: his body against the ladder's collision above its top, from its deck side (+z). The ladder's `.sm` collision layer
+ *  (`shokaku_lad_03_m1`, every `ShipLadder03`) is two plates 0.044 m apart: the climbing face (z -0.0218) runs 1.082 m above the header box's
+ *  top (2.886 against 1.804) and the deck face (+0.0226) stops at 0.72 m, under the deck. A man walking off the top at the deck meets the tall
+ *  plate with whichever of his 17 hull vertices (`SOLDIER_HULL_VERTICES`, origin 1 m over the feet) stand lower than its top, the farthest
+ *  out first: the ring at 1.0 m over the feet reaches 0.4 m out (0.42 m with the plate's half thickness), the ring at 0.4 m 0.2 m (0.22 m),
+ *  the feet's own vertex none (0.02 m). Measured on a retail server (Midway's Fletcher at berth, 63 and 64, the server's track): the grab
+ *  at 0.43 m with the ladder's top 0.106 m under the deck, 0.25 m with it 0.176 m under, the two rings' steps. The nominal plate top puts the
+ *  ring's step at 0.082 m, 0.024 m short of 64 holding it; the 0.07 m between the two ladders brackets it (0.106..0.176), so the page's top
+ *  is 1.14 m (1.082 plus 0.058, the unexplained part, mid-bracket). The across tolerance is one walk (0.335 m past 64's edge). */
+export const LADDER_PLATE_TOP = 1.14;
+export const LADDER_PLATE_HALF = 0.022;
+/** Hull vertex rows as [height over the feet, farthest reach toward the ladder]. */
+export const LADDER_HULL_ROWS = Object.freeze([[0, 0], [0.4, 0.2], [1.0, 0.4], [1.8, 0.4]]);
 export const LADDER_REACH_ABOVE_ACROSS = 0.34;
 
 /** How far off the face the down arm's touch reaches for a man whose feet are `h` metres over the ladder's top. */
 export function reachAbove(h) {
-  return Math.min(LADDER_REACH_ABOVE, Math.max(LADDER_REACH_ABOVE_MIN, LADDER_REACH_ABOVE - (h - LADDER_REACH_ABOVE_DECK) * LADDER_REACH_ABOVE_SLOPE));
+  let reach = 0;
+  for (const [up, out] of LADDER_HULL_ROWS) if (up < LADDER_PLATE_TOP - h) reach = Math.max(reach, out);
+  return reach + LADDER_PLATE_HALF;
 }
 
 function unit(x, y, z) {
