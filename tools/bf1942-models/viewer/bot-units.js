@@ -627,6 +627,7 @@ export function createBotUnits(env) {
     // 12 s for the round. Retail never does: 13 of 13 Japanese respawns in the lab (20261208-180021-survey-wake-coop) were in a craft or a
     // deck aeroplane, none on foot at a ship's point. A point with no door of any hull near it (a level whose AI data names no seat) is
     // not a seat point of the engine's reading and stands him as before.
+    if (!doors) return SPAWN_STANDS;
     const near = doors.some(e => {
       const m = e.node.matrixWorld.elements;
       return Math.abs(m[12] - at[0]) <= far && Math.abs(m[14] - at[2]) <= far && distanceOf(e) < SPAWN_SEAT_REACH_AI;
