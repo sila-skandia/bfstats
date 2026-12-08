@@ -2817,7 +2817,12 @@ async function flagPhase(s, level, team, summary) {
       const x = window.__soldier?.();
       return x ? { pos: [x.x, x.y, x.z], maxHp: x.maxHp, zones: window.__killZones?.(x.x, x.y, x.z) ?? [] } : null;
     }, [f.pos]);
-    const trapped = !!at?.zones.includes(side);
+    // Where he is set down is not always where he stands: a flag point
+    // authored under the ground (Road_To_Ramelle's Allied_Home_Base, 72.3 m
+    // under a terrain near 80 m) is lifted out onto it, into the reach of an
+    // `AxisKiller20m` 11 m up the slope that the buried point is outside of.
+    // So the zones are read on every frame he stands alive, too.
+    let trapped = !!at?.zones.includes(side);
     let round = null;
     const frames = Math.ceil(seconds / 0.1);
     let stood = 0, died = false, outside = null;
@@ -2826,8 +2831,8 @@ async function flagPhase(s, level, team, summary) {
       // The combat area's clock for him, read after every frame: the frame
       // he dies on releases it (`combatTick`), so the last live one is the
       // reading that says whether he was outside (CA-2, CA-5).
-      const o = await s.ev(([c, w, h]) => {
-        let seen = null;
+      const o = await s.ev(([c, w, h, side]) => {
+        let seen = null, inZone = false;
         for (let i = 0; i < c; i++) {
           window.__renderOnce(w, h, 0.1);
           const a = window.__combatArea?.();
@@ -2836,10 +2841,13 @@ async function flagPhase(s, level, team, summary) {
               materialToGiveDamage: a.materialToGiveDamage,
               material: a.frame?.material ?? null, inRect: a.frame?.inRect ?? null };
           }
+          const x = window.__soldier?.();
+          if (x && x.hp > 0 && (window.__killZones?.(x.x, x.y, x.z) ?? []).includes(side)) inZone = true;
         }
-        return seen;
-      }, [c, W, H]);
-      if (o) outside = o;
+        return { seen, inZone };
+      }, [c, W, H, side]);
+      if (o?.seen) outside = o.seen;
+      if (o?.inZone) trapped = true;
       stood += c * 0.1;
       // No soldier is a dead man (the page drops `page.soldier` with the
       // body): he no longer stands on it.
