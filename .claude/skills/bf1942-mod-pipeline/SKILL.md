@@ -124,6 +124,20 @@ all of this in one go. By hand:
    multiple of 64 KiB is truncated and skips. FHSW on this PC is 0.81 with 143
    levels; an earlier half-synced copy produced bakes that are void.
 
+6. **The tree is whole here.** A machine that never extracted the mod (the
+   owner's Mac holds most published trees only as manifests, with the rest
+   served from mesh.bfstats.io) cannot extend it: the delta steps and the
+   store merge into manifests from what is on disk, and a publish would take
+   every level they could not see off the site. A `--dry-run` showing
+   `output short: viewer/models/mods/<id>/*.glb 934 < 4091` or a
+   `loadouts.json` far smaller than the live one is that. Hydrate, then adopt:
+   ```bash
+   python3 hydrate_tree.py --mod <id> --take-newer -j 48     # read-only listing; downloads only
+   python3 mod_pipeline.py adopt --mod <Mod> -j <the run's -j> --state-file <main checkout's>
+   ```
+   `features/mod-extraction-pipeline/README.md`, "A thin checkout", has why
+   and which install-reading steps a level addition must force.
+
 Run it detached (`nohup ... > out/mod-pipeline/<id>-run.log 2>&1 &`), not under
 a foreground timeout. FHSW (2026-10-13 numbers, before the seat-pose change): `collision` is
 about 5 min at `-j 20`, `kits` 2.5 min, a level bake 1 to 3 min per level.

@@ -355,6 +355,52 @@ class Resume(unittest.TestCase):
         self.assertEqual("2", self.out.read_text())
 
 
+class Adopt(unittest.TestCase):
+    """`adopt`: a tree brought from the volume (hydrate_tree.py) is recorded, not rebuilt."""
+
+    setUp = Resume.setUp
+    tearDown = Resume.tearDown
+    step = Resume.step
+    run_one = Resume.run_one
+
+    def adopt(self, steps):
+        import argparse
+        args = argparse.Namespace(mod="fh", levels=None, pick=None, all_own_levels=False,
+                                  only_steps=None, dry_run=False,
+                                  state_file=str(self.state.path), jobs=4, port=M.DEFAULT_PORT,
+                                  min_free_gb=1.0, game_dir=None)
+        with mock.patch.object(M, "make_context", return_value=self.ctx), \
+                mock.patch.object(M, "select_steps", return_value=steps), \
+                redirect_stdout(io.StringIO()) as out:
+            M.cmd_adopt(args)
+        self.state = M.State(self.state.path)
+        return out.getvalue()
+
+    def test_a_present_step_is_recorded_and_then_skipped_without_running(self):
+        self.out.write_text("from the volume")
+        # The command would fail if it ran: adoption must make it up to date.
+        step = self.step("raise SystemExit(3)")
+        self.state.set("t", status="running", hash="from-a-killed-run")
+        self.assertIn("adopted 1 step(s): t", self.adopt([step]))
+        self.assertEqual("done", self.state.get("t")["status"])
+        self.assertIn("was running", self.state.get("t")["adopted"])
+        self.assertEqual("skipped-done", self.run_one(step)["status"])
+        self.assertEqual("from the volume", self.out.read_text())
+
+    def test_a_step_with_an_output_short_is_named_and_left_alone(self):
+        step = self.step("raise SystemExit(3)")
+        said = self.adopt([step])
+        self.assertIn("not adopted, t:", said)
+        self.assertEqual({}, self.state.get("t"))
+
+    def test_verification_steps_are_never_recorded(self):
+        self.out.write_text("x")
+        v = M.Step("v_t", "verify", kind="verify", action="check_all_outputs",
+                   outputs=((str(self.out), 1),))
+        self.assertIn("adopted 0 step(s)", self.adopt([v]))
+        self.assertEqual({}, self.state.get("v_t"))
+
+
 class DiskGuard(unittest.TestCase):
     def test_a_step_is_killed_below_the_floor(self):
         with tempfile.TemporaryDirectory() as d:

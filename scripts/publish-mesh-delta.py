@@ -236,7 +236,10 @@ class Volume:
         # Per run, not per tree: two publishes at once (two sessions sending
         # models) wrote one `/tmp/mesh-models-listing.txt` over each other, so
         # each read back the other's count and refused ("96948 of 39030").
-        tmp = f"/tmp/mesh-{tree}-listing-{os.getpid()}-{secrets.token_hex(4)}.txt"
+        # A subtree (`models/mods/fhsw`) names no directory under /tmp: flatten it,
+        # or the redirect fails and the listing arrives as "0 of  lines".
+        flat = tree.replace("/", "-")
+        tmp = f"/tmp/mesh-{flat}-listing-{os.getpid()}-{secrets.token_hex(4)}.txt"
         counted = self.run("sh", "-c", f"mkdir -p '{dest}' && cd '{dest}' && "
                            f"find . -type f -exec stat -c '%s %n' {{}} + > {tmp}; wc -l < {tmp}",
                            text=True).stdout.strip()

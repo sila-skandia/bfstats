@@ -4012,6 +4012,52 @@ def cmd_run(args) -> int:
     return rc
 
 
+def cmd_adopt(args) -> int:
+    """Record the steps a tree already holds as done: a tree that came from the volume.
+
+    A checkout that never ran a mod's pipeline (this Mac's FHSW tree, which
+    `hydrate_tree.py` filled from the assets volume) holds the product of full
+    runs made elsewhere with no state record of them. Without one every step
+    plans a full pass (`no state record`): `viewmodels` rebuilds the mod's every
+    rig, `poses_kit` every pose, and a `models` record left `running` by a
+    killed run starts the hour-long extraction again. Adopting records each
+    extract step whose outputs are all present as `done` under the command and
+    input sets this checkout would run now (the baked set of `maps.json`), so
+    the next level addition re-runs only what the new levels move, through each
+    extractor's `--delta`. A step with an output short is left as it is and
+    named. Verification steps and hooks are never recorded. Use `-j` as the run
+    will: the command hash carries it."""
+    args.levels = None
+    args.pick = None
+    args.all_own_levels = False
+    ctx = make_context(args)
+    state = State(Path(args.state_file) if args.state_file else _work_dir(ctx) / "state.json")
+    steps = select_steps(args.only_steps, None, ctx.cfg)
+    adopted, short = [], []
+    for s in steps:
+        if s.kind != "extract" or not s.cmds:
+            continue
+        outs = check_outputs(s, ctx)
+        if not all(o["ok"] for o in outs):
+            short.append((s.name, [o for o in outs if not o["ok"]]))
+            continue
+        h = command_hash(build_argv(s, ctx, game_dir=False))
+        fp = input_fingerprint(s, ctx)
+        prior = state.get(s.name)
+        if prior.get("status") == "done" and prior.get("hash") == h and prior.get("inputs", "") == fp:
+            continue
+        adopted.append(s.name)
+        if not args.dry_run:
+            state.set(s.name, status="done", hash=h, inputs=fp, rc=0, finished=now(),
+                      adopted=f"{now()}: outputs present (a tree brought from the volume); "
+                              f"was {prior.get('status') or 'unrecorded'}")
+    print(f"{'would adopt' if args.dry_run else 'adopted'} {len(adopted)} step(s): {' '.join(adopted) or '-'}")
+    for name, outs in short:
+        for o in outs:
+            print(f"  not adopted, {name}: {o['pattern']} {o['found']} < {o['minimum']}")
+    return 0
+
+
 def cmd_verify(args) -> int:
     if getattr(args, "last_run", False) and args.levels:
         raise SystemExit("verify: --last-run or --levels, not both")
@@ -4136,6 +4182,13 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--since", type=float, metavar="EPOCH",
                    help="with --levels: v_static reads only model files written since then")
     v.set_defaults(fn=cmd_verify)
+
+    ad = sub.add_parser("adopt", help="record every step whose outputs the tree already holds as done "
+                        "(a tree brought from the volume by hydrate_tree.py)")
+    common(ad)
+    ad.add_argument("--only-steps", nargs="*")
+    ad.add_argument("--dry-run", action="store_true")
+    ad.set_defaults(fn=cmd_adopt)
 
     g = sub.add_parser("gates", help="the gates and scorecard only; touches nothing")
     common(g)

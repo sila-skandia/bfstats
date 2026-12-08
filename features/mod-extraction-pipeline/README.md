@@ -257,6 +257,46 @@ adds. Guards: `tests/test_delta_extract.py` (the pair diff, the skin-row reuse
 rule, the matrix-row reuse rule, and the `wants_delta` wiring end to end on a
 fake step).
 
+### A thin checkout: hydrate, then adopt (2026-12-08)
+
+The pipeline assumes the tree it extends is whole on disk. This Mac never held
+FHSW whole: on 2026-12-08 its `models/mods/fhsw` had 934 of 4,091 model glbs,
+no first-person rig, 112 of 6,422 poses and no sound, and 129 of the 140
+exported levels had no `scene.glb` (their `scene.json` and `load.webp` were
+symlinks into `serve_viewer.py`'s remote cache). A run over such a tree is
+worse than slow. `loadouts --delta` merges into the `loadouts.json` on disk,
+`viewmodels --delta` and `poses_kit --delta` rebuild their indexes from the
+directory, `store_glbs.py` drops the sha of every row whose per-tree glb is
+absent, and `dogfight_arenas` and the level-skins pass read every level's
+scene. Each writes a manifest that names only what this checkout could see,
+and publishing it takes the rest of the mod off the live site.
+
+Two commands make such a tree whole before a run:
+
+1. `python3 hydrate_tree.py --mod <id> --take-newer [--keep <tree>/<rel>]`
+   lists the volume's `models/mods/<id>` and `maps/mods/<id>` (read-only,
+   the publisher's filebrowser path), downloads what is missing from
+   mesh.bfstats.io, replaces the remote-cache symlinks with real files,
+   restores every model, rig and pose glb the manifests name by sha from
+   `glbs/<sha>.glb` under its per-tree name (the volume keeps most of them
+   only in the store), and fetches the shared textures those glbs point at.
+   A local file newer than the volume's is another session's work and is kept;
+   `--keep` holds a file the volume has newer but worse (FHSW's `maps.json`,
+   whose newer copy carried stale `objects` counts). FHSW was 1.5 GB of model
+   files, 20 GB of maps and 9.1 GB of store glbs.
+2. `python3 mod_pipeline.py adopt --mod <id> -j <the run's -j>` records each
+   step whose outputs are present as `done` under this checkout's command and
+   input sets (the hash carries `-j`). Without it every step plans a full pass
+   (`no state record`), and a record a killed run left `running` starts the
+   whole extraction again. Then `run --levels <new>` re-runs what the new levels
+   move, with `--delta` where the extractor has it.
+
+A level addition that installs new archives also moves steps whose inputs the
+state cannot see: `collision`, `vehicle_ai` and `weapon_sounds` read every
+installed level, `bot_names` every level's `Skirmish.con`, `effects` every
+`maps.json` row. Force them for the run (`--only-steps ... --force-steps`)
+between the bake and the delta run.
+
 ### Parallel steps and CPU use (2026-10-13)
 
 The runner starts steps side by side. A step waits for every step it is `after`,
