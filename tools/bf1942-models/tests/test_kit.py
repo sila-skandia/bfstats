@@ -20,6 +20,7 @@ from bf42.kit import (  # noqa: E402
     carried_templates,
     classify,
     collect,
+    expanded_init,
     kit_parts,
     level_loadouts,
     level_pads,
@@ -1123,6 +1124,83 @@ class LevelInitConTests(unittest.TestCase):
     def test_none_without_a_root_one(self) -> None:
         from bf42.roster import level_init_con
         self.assertIsNone(level_init_con(["bf1942/levels/L/Menu/Init.con"]))
+
+
+class _Pool:
+    """The two calls `expanded_init` makes of a level pool."""
+
+    def __init__(self, files: dict[str, str]) -> None:
+        self.files = files
+
+    def names(self) -> list[str]:
+        return list(self.files)
+
+    def try_read(self, name: str) -> bytes | None:
+        text = self.files.get(name)
+        return None if text is None else text.encode("latin-1")
+
+
+class InitRunTests(unittest.TestCase):
+    """`game.setKit` wherever `Init.con`'s run graph sets it (the 24th CM
+    pack's Begleitgrenadier runs `Init/BegleitInfantry`, which sets both
+    teams; the level baked with no loadout, 2026-12-08)."""
+
+    ROOT = "bf1942/levels/Begleit/"
+
+    def kits(self, files: dict[str, str]) -> dict[int, TeamLoadout]:
+        pool = _Pool({self.ROOT + k: v for k, v in files.items()})
+        return parse_level_kits(expanded_init(pool, self.ROOT + "Init.con"))
+
+    def test_a_script_init_con_runs_binds_its_kits(self) -> None:
+        teams = self.kits({
+            "Init.con": "run objects/go\nrun Init/Infantry\nrun Init/Terrain\n",
+            "Init/Infantry.con": ("game.setTeamSkin 1 GermanSoldier16\n"
+                                  "game.setKit 1 0 1German_OfficerMp40Smoke\n"
+                                  "game.setTeamSkin 2 RussianSoldier\n"
+                                  "game.setKit 2 2 3Rus_BG_SKT40_LPG44\n"),
+            "Init/Terrain.con": "rem nothing here\n",
+        })
+        self.assertEqual("GermanSoldier16", teams[1].soldier)
+        self.assertEqual("1German_OfficerMp40Smoke", teams[1].slots[0])
+        self.assertEqual("3Rus_BG_SKT40_LPG44", teams[2].slots[2])
+
+    def test_a_line_after_the_run_still_wins(self) -> None:
+        teams = self.kits({
+            "Init.con": "run Init/Infantry\ngame.setKit 1 0 Later\n",
+            "Init/Infantry.con": "game.setKit 1 0 Earlier\ngame.setKit 1 1 Kept\n",
+        })
+        self.assertEqual({0: "Later", 1: "Kept"}, teams[1].slots)
+
+    def test_a_target_resolves_from_its_own_folder_then_the_root(self) -> None:
+        teams = self.kits({
+            "Init.con": "run Init/go\n",
+            "Init/go.con": "run Army\ninclude Init/Other.con\n",
+            "Init/Army.con": "game.setKit 1 0 FromFolder\n",
+            "Init/Other.con": "game.setKit 2 0 FromRoot\n",
+        })
+        self.assertEqual("FromFolder", teams[1].slots[0])
+        self.assertEqual("FromRoot", teams[2].slots[0])
+
+    def test_a_cycle_and_a_file_the_level_lacks_are_left_alone(self) -> None:
+        teams = self.kits({
+            "Init.con": "run Init/A\nrun ../../kits/notHere\n",
+            "Init/A.con": "game.setKit 1 0 A\nrun ../Init\n",
+        })
+        self.assertEqual({0: "A"}, teams[1].slots)
+
+
+BEGLEIT_RFA = (Path.home() / ".wine/drive_c/EA Games/Battlefield 1942/Mods"
+               "/FHSW/Archives/bf1942/levels/Begleitgrenadier-1944.rfa")
+
+
+@unittest.skipUnless(BEGLEIT_RFA.exists(), "the 24th CM pack is not installed")
+class BegleitgrenadierLoadoutTests(unittest.TestCase):
+    def test_both_teams_are_handed_their_kits(self) -> None:
+        teams = level_loadouts([("Begleitgrenadier-1944", BEGLEIT_RFA)])["Begleitgrenadier-1944"]
+        self.assertEqual("GermanSoldier16", teams[1].soldier)
+        self.assertEqual("RussianSoldier", teams[2].soldier)
+        self.assertEqual(5, len(teams[1].slots))
+        self.assertEqual("3Rus_BG_SKT40_LPG44", teams[2].slots[2])
 
 
 if __name__ == "__main__":

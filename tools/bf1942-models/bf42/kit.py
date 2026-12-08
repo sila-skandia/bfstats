@@ -37,6 +37,7 @@ See `features/bf1942-3d-models/kits.md` for the evidence behind each rule.
 
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -628,6 +629,63 @@ def parse_level_kits(text: str) -> dict[int, TeamLoadout]:
     return teams
 
 
+_RUN_LINE = re.compile(r"^\s*(?:run|include)\s+(\S+)", re.IGNORECASE)
+
+
+def expanded_init(pool, init: str, max_depth: int = 8) -> str:
+    """A level's `Init.con` with each `run`/`include` of another of the level's
+    own files spliced in where it runs, the way the engine reads it.
+
+    `game.setKit` and `game.setTeamSkin` bind wherever the run graph sets them:
+    the 24th CM pack's Begleitgrenadier (FHSW) sets neither in `Init.con` and
+    runs `Init/BegleitInfantry`, which sets both teams' skins and all ten
+    kits, so the level baked with no loadout and a player there had no kit
+    (the pipeline's `level-has-no-loadout`, 2026-12-08). A target resolves
+    from the running file's folder first, then the level root (`run
+    Init/Terrain` in `Init.con`, `run Akebono/go` in `Objects/objects.con`); a
+    path naming the level's own `bf1942/levels/<L>/` is taken from the root.
+    A file the level does not ship (a mod script) is left out, and a file is
+    spliced once."""
+    names = {n.replace("\\", "/").lower(): n for n in pool.names()}
+    start = init.replace("\\", "/").lower()
+    root = start.rsplit("/", 1)[0] + "/"
+    seen = {start}
+    out: list[str] = []
+
+    def resolve(target: str, current: str) -> str | None:
+        path = target.replace("\\", "/").strip('"').lower()
+        parts = path.split("/")
+        if "levels" in parts and parts.index("levels") + 2 < len(parts):
+            path = "/".join(parts[parts.index("levels") + 2:])
+        if not path.endswith((".con", ".inc")):
+            path += ".con"
+        folder = current.rsplit("/", 1)[0] + "/"
+        for key in (posixpath.normpath(folder + path), posixpath.normpath(root + path)):
+            if key in names:
+                return key
+        return None
+
+    def walk(current: str, depth: int) -> None:
+        blob = pool.try_read(names[current])
+        if blob is None:
+            return
+        for line in blob.decode("latin-1", "replace").splitlines():
+            out.append(line)
+            if depth >= max_depth:
+                continue
+            match = _RUN_LINE.match(line)
+            if match is None:
+                continue
+            child = resolve(match.group(1), current)
+            if child is not None and child not in seen:
+                seen.add(child)
+                walk(child, depth + 1)
+
+    if start in names:
+        walk(start, 0)
+    return "\n".join(out)
+
+
 def level_loadouts(level_paths: list[tuple[str, Path]]) -> dict[str, dict[int, TeamLoadout]]:
     """Per level, what each team is handed — every level archive with an `Init.con`.
 
@@ -648,7 +706,7 @@ def level_loadouts(level_paths: list[tuple[str, Path]]) -> dict[str, dict[int, T
         init = roster_mod.level_init_con(pool.names())
         if init is None:
             continue
-        loadouts[level_name] = parse_level_kits(pool.read(init).decode("latin-1"))
+        loadouts[level_name] = parse_level_kits(expanded_init(pool, init))
     return loadouts
 
 
