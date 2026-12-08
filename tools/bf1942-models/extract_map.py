@@ -297,6 +297,37 @@ def level_object_scripts(files: LevelFiles) -> set[str]:
             if head not in _SCRIPTS_READ_ELSEWHERE and head != "objects"}
 
 
+# The `Init/` scripts whose declarations other readers own outright: the terrain
+# object (`parse_terrain_con`) and the sun's lens flare (`parse_init_con`).
+_INIT_SCRIPTS_NOT_OBJECTS = ("init/terrain.con", "init/skyandsun.con")
+
+
+def level_init_scripts(files: LevelFiles) -> set[str]:
+    """`Init.con` and the `Init/` scripts it runs, as lower-case archive
+    paths, for `add_level_objects(extra=)`: the templates a level declares in
+    them are as real as its `Objects/` ones, because `Game::load` runs
+    `Init.con` before anything else (lnxded 0x0805b785).
+
+    `level_run_scripts` leaves them out, as scripts read elsewhere (lighting,
+    terrain, kits), and so did the object pool until 2026-12-08. Begleitgrenadier
+    (24th CM festival pack, FHSW) declares its cottages, sheds, fences and sandbag
+    roofs in `Init.con` itself, 20 templates placed 1,300-odd times, and baked
+    without them. Across the 1,066 exported levels of every installed tree no
+    other level refers to a template only its `Init` scripts declare, nor to
+    one they redeclare, apart from the terrain object and the sun, whose
+    scripts are left out here. They rank in run order (`level_run_order`,
+    `Init.con` first), as the engine declares them."""
+    from bf42.level import _level_relative
+    out: set[str] = set()
+    for path in level_run_order(files):
+        rel = _level_relative(files, path).replace("\\", "/").lower()
+        if rel in _INIT_SCRIPTS_NOT_OBJECTS:
+            continue
+        if rel == "init.con" or rel.startswith("init/"):
+            out.add(path.lower())
+    return out
+
+
 def add_level_run_objects(objects: ArchivePool, chain: list[Path],
                           level: str) -> list[str]:
     """Register in `objects` what loading `level` declares, and nothing else
@@ -309,9 +340,12 @@ def add_level_run_objects(objects: ArchivePool, chain: list[Path],
     paths = find_level_archives(game_dir, chain[0].name, level, chain=chain)
     if not paths:
         return []
-    runs = level_run_scripts(load_level_files(paths, level))
+    files = load_level_files(paths, level)
+    runs = level_run_scripts(files)
+    inits = level_init_scripts(files)
     for path in reversed(paths):
-        objects.add_level_objects(path, label=f"{level} objects", runs=runs)
+        objects.add_level_objects(path, label=f"{level} objects", runs=runs,
+                                  extra=inits)
     return runs
 
 

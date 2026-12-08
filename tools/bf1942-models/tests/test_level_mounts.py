@@ -402,6 +402,43 @@ class MountTests(unittest.TestCase):
         self.assertEqual("L/Objects/Zulu/Objects.con",
                          em.TemplateIndex(objects).get("pack").source.split("levels/", 1)[1])
 
+    def test_templates_init_con_declares_are_level_objects(self) -> None:
+        """Begleitgrenadier (24th CM pack, FHSW) declares its cottages in
+        `Init.con` itself; the terrain object and the sun stay with their own
+        readers."""
+        own = self._rfa("L.rfa", {
+            "bf1942/levels/L/Init.con": (
+                b"run Init/Terrain\nrun Init/SkyAndSun\nrun Init/Extra\n"
+                b"run Objects/Objects\n"
+                b"ObjectTemplate.create SimpleObject BG44_Cottage\n"
+                b"ObjectTemplate.geometry BG44_Cottage_M1\n"),
+            "bf1942/levels/L/Init/Terrain.con":
+                b"ObjectTemplate.create TerrainObject Terrain\n",
+            "bf1942/levels/L/Init/SkyAndSun.con":
+                b"ObjectTemplate.create Sun TSun\n",
+            "bf1942/levels/L/Init/Extra.con":
+                b"ObjectTemplate.create SimpleObject LongWoodShed\n",
+            "bf1942/levels/L/Objects/Objects.con":
+                b"ObjectTemplate.create SimpleObject Market\n",
+        })
+        files = level.LevelFiles([RfaArchive(own)], "L")
+        self.assertEqual(em.level_init_scripts(files), {
+            "bf1942/levels/l/init.con",
+            "bf1942/levels/l/init/extra.con",
+        })
+        objects = ArchivePool()
+        objects.add_level_objects(own, runs=em.level_run_scripts(files),
+                                  extra=em.level_init_scripts(files))
+        index = em.TemplateIndex(objects)
+        for name in ("bg44_cottage", "longwoodshed", "market"):
+            self.assertIsNotNone(index.get(name), name)
+        self.assertIsNone(index.get("terrain"))
+        self.assertIsNone(index.get("tsun"))
+        # Before 2026-12-08 the pool took the run graph's scripts alone.
+        bare = ArchivePool()
+        bare.add_level_objects(own, runs=em.level_run_scripts(files))
+        self.assertIsNone(em.TemplateIndex(bare).get("bg44_cottage"))
+
 
 def _game_dir() -> Path | None:
     try:

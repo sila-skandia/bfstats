@@ -289,9 +289,12 @@ class LevelContext:
             # scripts `Init.con` runs, wherever they sit: a load never walks a
             # level's `Objects/` on its own (LOAD-5).
             runs = em.level_run_scripts(self.files)
+            # And `Init.con` with its `Init/` scripts, which declare templates
+            # too (Begleitgrenadier's cottages); `em.level_init_scripts`.
+            inits = em.level_init_scripts(self.files)
             for path in reversed(self.paths):
                 objects.add_level_objects(path, label=f"{self.info.name} objects",
-                                          runs=runs)
+                                          runs=runs, extra=inits)
             self._pools = (meshes, textures, objects, game)
         return self._pools
 
