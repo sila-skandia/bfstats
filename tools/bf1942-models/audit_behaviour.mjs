@@ -38,7 +38,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rightTurn, steerVerdict, SETTLE_RATE, heldByData, deployVerdict, rigFamilies, weldDeviation,
   weldVerdict, padGroundVerdict, rollsFreely, botHolding, roundEnded, releaseSpeed, airDiverges,
-  staticSoundTable, staticSoundExplains, airAxisRole } from './audit_verdicts.mjs';
+  staticSoundTable, staticSoundExplains, airAxisRole, lookAxis, allHorns } from './audit_verdicts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > -1 ? process.argv[i + 1] : d; };
@@ -1165,8 +1165,10 @@ async function testSeatsAndGuns(s, tpl, level, rec, cls) {
           o: window.__hull().axes }));
         return { before, after };
       };
+      // The mouse's axes only (`lookAxis`): a key lever is `checkHeldAxes`'s.
+      const aimAxis = lookAxis;
       for (const axis of ['yaw', 'pitch']) {
-        if (!rig.find(r => r.axis === axis)) continue;
+        if (!aimAxis(rig, axis)) continue;
         // The hand keeps going while the gun is still short of 0.2 degrees, up
         // to SLOW_AIM_ROUNDS of six deltas: a heavy gun's servo is slow by its
         // own data (a siege howitzer that traverses at `setMaxSpeed 3` and
@@ -1176,9 +1178,9 @@ async function testSeatsAndGuns(s, tpl, level, rec, cls) {
         // the other way, as a player would.
         const push = axis === 'yaw' ? [60, 0] : [0, -60];
         const first = await aim(...push);
-        const a0 = first.before.r.find(x => x.axis === axis)?.angle;
+        const a0 = aimAxis(first.before.r, axis)?.angle;
         let r = first, rounds = 1, reversed = false;
-        let a1 = r.after.r.find(x => x.axis === axis)?.angle;
+        let a1 = aimAxis(r.after.r, axis)?.angle;
         while (Math.abs((a1 ?? 0) - (a0 ?? 0)) < 0.2 && rounds < SLOW_AIM_ROUNDS) {
           if (!reversed && Math.abs((a1 ?? 0) - (a0 ?? 0)) < 1e-6) {
             reversed = true;
@@ -1186,7 +1188,7 @@ async function testSeatsAndGuns(s, tpl, level, rec, cls) {
           }
           r = await aim(...push);
           rounds++;
-          a1 = r.after.r.find(x => x.axis === axis)?.angle;
+          a1 = aimAxis(r.after.r, axis)?.angle;
         }
         r = { before: first.before, after: r.after };
         const moved = Math.abs((a1 ?? 0) - (a0 ?? 0));
@@ -1214,7 +1216,7 @@ async function testSeatsAndGuns(s, tpl, level, rec, cls) {
         rec[`${axis}_${seat.index}`] = { before: a0, after: a1, dirOk, muzzle: [r.before.m, r.after.m],
           ...(rounds > 1 ? { rounds } : {}), ...(reversed ? { reversed } : {}) };
         // Limits make a zero move legitimate only when the rig is clamped; report as minor.
-        const held = heldByData(first.before.r.find(x => x.axis === axis));
+        const held = heldByData(aimAxis(first.before.r, axis));
         if (moved < 0.2 && held) {
           // The rig's own words keep it still (GUN-2b's servo: no `maxSpeed`
           // buys no rate; a non-wrapping range of zero width clamps to it).
@@ -1519,8 +1521,20 @@ async function testSeatsAndGuns(s, tpl, level, rec, cls) {
         rec.failed = true;
       }
       if (maxProj === 0 && hitsSeen === 0) {
-        add({ check: 'veh.fire', level, template_or_kit: tag, severity: 'minor', cause_key: 'veh.gun-no-round',
-          evidence: `${shots} shots but no projectile or tracer ever in flight` });
+        // A FireArms that names no projectile template is a horn: a civilian
+        // truck's `CivTrckHorn` (`velocity 0`, `fireOnce 1`, a sound script
+        // and no `setProjectileTemplate`) on its driver's seat (corpus,
+        // 2026-12-08). Retail fires nothing from it either; the press plays
+        // its sound script.
+        const armed = (await s.ev(() => window.__occupancy?.fireArms ?? [])) || [];
+        if (allHorns(armed)) {
+          add({ check: 'veh.fire', level, template_or_kit: tag, severity: 'info', cause_key: 'veh.fire-no-round-template',
+            retail_faithful: true,
+            evidence: `${shots} shots of ${armed.map(f => f.name).join(', ')}, which name no projectile template (a horn)` });
+        } else {
+          add({ check: 'veh.fire', level, template_or_kit: tag, severity: 'minor', cause_key: 'veh.gun-no-round',
+            evidence: `${shots} shots but no projectile or tracer ever in flight` });
+        }
       }
       // A deploy seat whose FireArms bind no sound script at all (the audio
       // rack builds no weapon for them: a towing tractor's unhitch and
@@ -1768,6 +1782,16 @@ async function testVehicle(s, v, tpl, level, team, rec) {
       window.__combatArea({ damagePerSecond: 0 });
       return a.damagePerSecond;
     }) : null;
+  // A gun that destroys its own vehicle when it runs dry (FA-30,
+  // `destroyVehicleWhenNoAmmo 1`: a kamikaze plane's one bomb, its pilot
+  // going with the hull): read now, while the hull is still there to read.
+  const destroyGun = await s.ev(() => {
+    let name = null;
+    window.__seatOccupancy?.()?.root?.traverse(o => {
+      if (o.userData?.fireArms?.destroyVehicleWhenNoAmmo === true) name ??= o.name;
+    });
+    return name;
+  });
   try {
     if (cls.kind === 'ground' || cls.kind === 'ship' || cls.kind === 'static') await checkHeldAxes(s, tpl, level, rec);
     if (cls.kind === 'ground') await testGround(s, tpl, level, rec, cls);
@@ -1810,9 +1834,17 @@ async function testVehicle(s, v, tpl, level, team, rec) {
       return h ? { travelled: +h.travelled.toFixed(1), family: h.family ?? null,
                    splash: h.splashRadius ?? null } : null;
     });
-    add({ check: 'veh.exit', level, template_or_kit: tpl, severity: 'minor', cause_key: 'veh.tester-died-firing',
-      evidence: 'the tester died in the seat during the fire probe'
-        + (near ? ` (nearest burst ${near.travelled} m from the muzzle on ${near.family}, splash ${near.splash})` : '') });
+    const burst = near ? ` (nearest burst ${near.travelled} m from the muzzle on ${near.family}, splash ${near.splash})` : '';
+    if (destroyGun) {
+      // Its own gun's word took the hull, and the seat with it (FA-30): the
+      // A6M8c_Kamikaze's `Kami_FireArm1` (corpus, 2026-12-08).
+      add({ check: 'veh.exit', level, template_or_kit: tpl, severity: 'info', cause_key: 'veh.destroyed-by-own-gun',
+        retail_faithful: true,
+        evidence: `${destroyGun} declares destroyVehicleWhenNoAmmo 1; the fire probe emptied it and the hull went, the tester in it${burst}` });
+    } else {
+      add({ check: 'veh.exit', level, template_or_kit: tpl, severity: 'minor', cause_key: 'veh.tester-died-firing',
+        evidence: `the tester died in the seat during the fire probe${burst}` });
+    }
     await s.open();
     await s.spawn(team);
   }
@@ -2711,8 +2743,8 @@ async function spawnPhase(s, level, scene, summary) {
     // that grounded: the trench spawns stood on their terrain floor, under
     // 1.4 m of sea, and did not move (T4). A point over the surf sinks to its
     // floor first: placement stands the feet on the sea (`Soldier.settle`,
-    // the higher of terrain and sea), and FHSW Omaha_Charlie's beach13, 1.14 m
-    // over a seabed under 0.98 m of water, went down a metre to wade there.
+    // the higher of terrain and sea), and a beach point 1.14 m over a seabed
+    // under 0.98 m of water went down a metre to wade there (corpus, 2026-12-08).
     // Ending on the floor is the test; a drop over 1.5 m is a hang (above).
     else if (!b.grounded && !(Number.isFinite(b.sea) && b.y < b.sea && Math.abs(b.y - b.ground) <= 0.5)) {
       why = 'not grounded after settling';
@@ -2817,11 +2849,11 @@ async function flagPhase(s, level, team, summary) {
       const x = window.__soldier?.();
       return x ? { pos: [x.x, x.y, x.z], maxHp: x.maxHp, zones: window.__killZones?.(x.x, x.y, x.z) ?? [] } : null;
     }, [f.pos]);
-    // Where he is set down is not always where he stands: a flag point
-    // authored under the ground (Road_To_Ramelle's Allied_Home_Base, 72.3 m
-    // under a terrain near 80 m) is lifted out onto it, into the reach of an
-    // `AxisKiller20m` 11 m up the slope that the buried point is outside of.
-    // So the zones are read on every frame he stands alive, too.
+    // Where a tester is set down is not always where they stand: a flag point
+    // authored under the ground (a base 72.3 m under a terrain near 80 m,
+    // corpus 2026-12-08) is lifted out onto it, into the reach of a kill zone
+    // 11 m up the slope that the buried point is outside of. So the zones are
+    // read on every frame the tester stands alive, too.
     let trapped = !!at?.zones.includes(side);
     let round = null;
     const frames = Math.ceil(seconds / 0.1);

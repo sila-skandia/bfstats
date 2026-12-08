@@ -69,6 +69,27 @@ export function steerVerdict({ preRate = 0, turnA, dtA = 1, turned, speed, loade
  * bounds. A carrier's elevator seat declares `setInputToPitch` on a camera
  * rotator whose pitch `setMaxSpeed` is 0.
  */
+/**
+ * The axis of `list` (`__aimSeat` rows) the look probe drives for `axis`: a
+ * mouse axis, never a key lever (`lever: true`). A carrier's elevator seat
+ * lists only its plane selector (`AkagiPlaneSelector`, `setInputToPitch
+ * c_PIPitch`, on the arrows), which a look delta never moves in retail
+ * either; the levers are `checkHeldAxes`'s.
+ */
+export function lookAxis(list, axis) {
+  return (list ?? []).find(x => x.axis === axis && !x.lever);
+}
+
+/**
+ * Whether a seat's guns (`__occupancy.fireArms` rows) are all horns: a
+ * FireArms naming no projectile template launches nothing, and the press
+ * plays its sound script (FH's `CivTrckHorn`: `velocity 0`, `fireOnce 1`).
+ * An empty seat is not.
+ */
+export function allHorns(fireArms) {
+  return Array.isArray(fireArms) && fireArms.length > 0 && fireArms.every(f => !f?.projectile);
+}
+
 export function heldByData(a) {
   if (!a || a.maxSpeed === undefined) return null;
   if (a.automaticReset) return a.max ? null : 'automaticReset towards a max of 0';

@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { rightTurn, steerVerdict, SETTLE_RATE, heldByData, deployVerdict, rigFamilies, weldDeviation,
   weldVerdict, padGroundVerdict, rollsFreely, botHolding, roundEnded, releaseSpeed, airDiverges,
-  RELEASE_MIN, RELEASE_MAX, staticSoundTable, staticSoundExplains, airAxisRole } from '../audit_verdicts.mjs';
+  RELEASE_MIN, RELEASE_MAX, staticSoundTable, staticSoundExplains, airAxisRole, lookAxis, allHorns } from '../audit_verdicts.mjs';
 
 let failures = 0;
 const test = (name, fn) => {
@@ -351,6 +351,24 @@ test('a stick axis is judged by what the hull binds to it', () => {
   assert.equal(airAxisRole([{ node: 'Gasgano_cockpit_rot', kind: 'RotationalBundle', engine: false, wing: false }]),
     'cosmetic');
   assert.equal(airAxisRole([{ node: 'Old', kind: 'RotationalBundle', engine: false }]), 'surface');
+});
+
+// A carrier's elevator seat (Pearl Harbor's Akagi, 2026-12-08): its only
+// pitch is the plane selector on the arrows, which the mouse never moves.
+test('the look probe takes a mouse axis, never a key lever', () => {
+  const selector = { axis: 'pitch', angle: 0, lever: true, input: 'c_PIPitch' };
+  assert.equal(lookAxis([selector], 'pitch'), undefined);
+  const gun = { axis: 'pitch', angle: 0, lever: false, input: 'c_PIMouseLookY' };
+  assert.equal(lookAxis([selector, gun], 'pitch'), gun);
+  assert.equal(lookAxis(null, 'yaw'), undefined);
+});
+
+// FH's CivTrck (Road_To_Ramelle-1944, 2026-12-08): its driver's FireArms is a horn.
+test('a seat whose guns name no projectile template is a horn', () => {
+  assert.equal(allHorns([{ name: 'CivTrckHorn', projectile: null }]), true);
+  assert.equal(allHorns([{ name: 'CivTrckHorn', projectile: null }, { name: 'MG', projectile: 'Bullet' }]), false);
+  assert.equal(allHorns([]), false);
+  assert.equal(allHorns(null), false);
 });
 
 if (failures) { console.log(`${failures} failed`); process.exit(1); }
