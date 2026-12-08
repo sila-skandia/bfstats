@@ -319,9 +319,12 @@ class LevelContext:
                 info, files = self.info, self.files
                 # The level's own templates first: they win (`em.LevelFirst`).
                 library = build_library(self.ordered_objects)
-                # What the load declared before any game type's script runs:
-                # a flag of a name already taken is not a flag (LOAD-1).
-                earlier = {name: obj.kind for name, obj in library.objects.items()}
+                # What the load declared before any game type's script runs,
+                # the level's sound scripts included: a flag of a name already
+                # taken is not a flag (LOAD-1).
+                earlier = em.level_declared_kinds(files)
+                for name, obj in library.objects.items():
+                    earlier.setdefault(name, obj.kind)
                 # A level's flags live in each layer's own
                 # `ControlPointTemplates.con`, which `build_library` never
                 # reads: every layer's, the default's first
@@ -330,7 +333,7 @@ class LevelContext:
                     for cpt in em.flag_template_scripts(info):
                         library.add_con(cpt, files.read(cpt).decode("latin-1", "replace"))
                     em.detach_flag_cloth(library, info)
-                    em.drop_shadowed_control_points(info, earlier)
+                    em.drop_shadowed_control_points(info, earlier, library)
                     # The vehicles and depots a layer's game type declares
                     # beside its machinery, with the spawners they carry
                     # (Begleitgrenadier's factories), every layer's, the

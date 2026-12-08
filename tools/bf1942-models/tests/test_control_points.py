@@ -635,6 +635,23 @@ class ShadowedControlPointTests(unittest.TestCase):
         statics = extract_map.union_mode_statics(info, library)
         self.assertEqual([(inst.template, modes) for inst, modes in statics], [("mine", ["Tdm"])])
 
+    def test_a_name_only_another_reader_holds_unmakes_the_flag_in_the_library(self) -> None:
+        """BF1918 Liberation_of_Roeselare's Conquest `Harbour`: the level's
+        `Sounds/Harbour.con` creates the SimpleObject first, and only the
+        sound reader holds it, so the library's `harbour` was the flag's own
+        `create`, which the load never makes. It goes, and the placement
+        stands as the sound object."""
+        info, tdm = self._info()
+        library = con_mod.ObjectLibrary()
+        library.add_con("Tdm/ControlPointTemplates.con", WAKE_TEMPLATES.replace("The_Airfield", "Mine"))
+        self.assertIn("mine", library.objects)
+        self.assertEqual(extract_map.drop_shadowed_control_points(
+            info, {"mine": "SimpleObject"}, library), ["mine"])
+        self.assertNotIn("mine", library.objects)
+        self.assertEqual(tdm.shadowed_control_points, {"mine": "SimpleObject"})
+        statics = extract_map.union_mode_statics(info, library)
+        self.assertEqual([(inst.template, modes) for inst, modes in statics], [("mine", ["Tdm"])])
+
     def test_round_machinery_is_not_scenery(self) -> None:
         """FHSWEurope adak_race's Conquest `USbase` is vanilla's CTF flag
         base: gameplay, which a mode's statics leave out."""

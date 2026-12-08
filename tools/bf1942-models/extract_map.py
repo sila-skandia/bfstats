@@ -284,6 +284,28 @@ def level_run_scripts(files: LevelFiles) -> list[str]:
             if head not in _SCRIPTS_READ_ELSEWHERE]
 
 
+_CREATE_KIND = re.compile(r"(?im)^\s*ObjectTemplate\.create\s+(\S+)\s+(\S+)")
+
+
+def level_declared_kinds(files: LevelFiles) -> dict[str, str]:
+    """Every template the level's `Init.con` run graph creates, name (lower
+    case) to kind, the first `create` of a name winning (LOAD-1), in run
+    order. Its sound and menu scripts too, which the object pool leaves to
+    their own readers (`level_run_scripts`) but the load declares all the
+    same: BF1918 Liberation_of_Roeselare's `Sounds/Harbour.con` creates the
+    SimpleObject `Harbour` before Conquest's flag of that name
+    (`drop_shadowed_control_points`)."""
+    out: dict[str, str] = {}
+    for path in level_run_order(files):
+        try:
+            text = files.read(path).decode("latin-1", "replace")
+        except KeyError:
+            continue
+        for kind, name in _CREATE_KIND.findall(con_mod.strip_comments(text)):
+            out.setdefault(name.lower(), kind)
+    return out
+
+
 def level_object_scripts(files: LevelFiles) -> set[str]:
     """The object scripts the level's `Init.con` runs outside its `Objects/`.
 
@@ -2583,14 +2605,15 @@ def flag_template_scripts(info: LevelInfo) -> list[str]:
     return list(out.values())
 
 
-def drop_shadowed_control_points(info: LevelInfo, earlier: dict[str, str]) -> list[str]:
+def drop_shadowed_control_points(info: LevelInfo, earlier: dict[str, str],
+                                 library=None) -> list[str]:
     """Take out of every layer the control point templates whose name a
     script the load ran before the game type's already created as something
     else, and return their names.
 
     `earlier` maps each template name the level's `Init.con` reach and the
-    mod's `objects/` declare (lower case) to its kind: the library before any
-    game type's script. A later `create` of a taken name makes nothing and
+    mod's `objects/` declare (lower case) to its kind: what the load declared
+    before any game type's script (`level_declared_kinds`, then the library). A later `create` of a taken name makes nothing and
     configures nothing (ledger LOAD-1), so `Object.create <name>` in the
     layer's `ControlPoints.con` makes the earlier object, and no flag. Three
     exported levels do it (2026-12-08): BF1918 Liberation_of_Roeselare's
@@ -2599,6 +2622,11 @@ def drop_shadowed_control_points(info: LevelInfo, earlier: dict[str, str]) -> li
     vanilla's CTF flag base, and BF1918 Desert_Winds' Tdm and SinglePlayer
     `mine` the Minensuchboot's sea-mine projectile. The placement stands as
     that object in its layers instead (`union_mode_statics`).
+
+    With `library`, a flag template that took such a name there is taken out
+    again: when the owner is a script only another reader holds (Roeselare's
+    sound), the flag's `create` was the library's first, and the load never
+    made it.
     """
     dropped: set[str] = set()
     for layer in _layers(info):
@@ -2606,7 +2634,13 @@ def drop_shadowed_control_points(info: LevelInfo, earlier: dict[str, str]) -> li
             kind = earlier.get(name)
             if kind is not None and kind.lower() != "controlpoint":
                 del layer.control_point_templates[name]
+                layer.shadowed_control_points[name] = kind
                 dropped.add(name)
+    if library is not None:
+        for name in dropped:
+            obj = library.objects.get(name)
+            if obj is not None and obj.kind.lower() == "controlpoint":
+                del library.objects[name]
     return sorted(dropped)
 
 
@@ -3200,13 +3234,16 @@ def union_mode_statics(info: LevelInfo, library=None) -> list[tuple]:
         # A `ControlPoints.con` placement whose template the layer does not
         # make a point of, but the load knows as scenery, is that scenery:
         # `Object.create` makes whatever owns the name
-        # (`drop_shadowed_control_points`, Desert_Winds' sea mine).
+        # (`drop_shadowed_control_points`: Desert_Winds' sea mine, and
+        # Roeselare's harbour sound, which only the sound reader holds).
         for layer_name, layer in info.modes.items():
             for inst in layer.control_points:
                 if layer.template_for(inst) is not None:
                     continue
                 template = library.object(inst.template)
-                if template is None or is_gameplay_kind(template.kind):
+                kind = (template.kind if template is not None
+                        else layer.shadowed_control_points.get(inst.template.lower()))
+                if kind is None or is_gameplay_kind(kind):
                     continue
                 key = _static_key(inst)
                 if key in shared:

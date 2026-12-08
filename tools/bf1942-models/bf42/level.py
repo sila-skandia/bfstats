@@ -1363,6 +1363,9 @@ class GameplayObjects:
     # order: where the bake's object library finds this layer's flags
     # (`extract_map.flag_template_scripts`).
     control_point_template_files: list[str] = field(default_factory=list)
+    # The flag templates a name collision unmade, to the kind of what the
+    # load created under that name first (`extract_map.drop_shadowed_control_points`).
+    shadowed_control_points: dict[str, str] = field(default_factory=dict)
     soldier_spawns: list[StaticInstance] = field(default_factory=list)
     soldier_spawn_templates: dict[str, SoldierSpawnTemplate] = field(default_factory=dict)
     # From `<mode>/spawnPointManagerSettings.con`: group -> side (1 or 2).
