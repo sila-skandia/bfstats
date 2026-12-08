@@ -2709,8 +2709,12 @@ async function spawnPhase(s, level, scene, summary) {
     else if (b.y < b.ground - 1.0) why = `feet ${b.y.toFixed(1)} m are under the terrain ${b.ground.toFixed(1)} m`;
     // In water over its floor the soldier wades and the page does not call
     // that grounded: the trench spawns stood on their terrain floor, under
-    // 1.4 m of sea, and did not move (T4).
-    else if (!b.grounded && !(Number.isFinite(b.sea) && b.y < b.sea && Math.abs(b.y - b.ground) <= 0.5 && fell <= 0.5)) {
+    // 1.4 m of sea, and did not move (T4). A point over the surf sinks to its
+    // floor first: placement stands the feet on the sea (`Soldier.settle`,
+    // the higher of terrain and sea), and FHSW Omaha_Charlie's beach13, 1.14 m
+    // over a seabed under 0.98 m of water, went down a metre to wade there.
+    // Ending on the floor is the test; a drop over 1.5 m is a hang (above).
+    else if (!b.grounded && !(Number.isFinite(b.sea) && b.y < b.sea && Math.abs(b.y - b.ground) <= 0.5)) {
       why = 'not grounded after settling';
     }
     if (why) {
