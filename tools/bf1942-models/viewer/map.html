@@ -2782,16 +2782,14 @@ function restartRound(fromRoom = null) {
   // which calls this with the row.
   if (room.roomJoined && !fromRoom) return;
   const w = level.world;
-  for (const bot of fromRoom ? [] : referee.bots) {
+  const bots = fromRoom ? [] : referee.bots;
+  for (const bot of bots) {
     try {
       if (bot.vehicle) referee.leaveVehicle(bot, { silent: true });
       const armor = w?.armorOf(bot.playerId);
       if (armor && !armor.destroyed) armor.applyDamage(armor.hitPoints + 1);
-      // The restart stands everyone up at once, wave or not.
-      bot._respawnForce = true;
-      referee.respawnTick(bot, 1);
     } catch (err) {
-      console.warn('[round] restart could not respawn', bot.playerId, err);
+      console.warn('[round] restart could not clear', bot.playerId, err);
     }
   }
   // A soldier in a seat is playing too: the seat checks the pilot box
@@ -2842,8 +2840,21 @@ function restartRound(fromRoom = null) {
     wrecks.clearWorld();
     level.vehiclePads?.restartVehiclePads?.({ players: w?.players?.size ?? 0, maxPlayers: ROUND_MAX_PLAYERS });
     wrecks.restartHulls();
+    // Wake's Japanese spawn points ride ships on pads. Stand the pads that
+    // are ready now before choosing a group, without advancing their delays.
+    wrecks.stepPads?.(0);
+    hullBodies.rebaseDeckSpawns();
+  }
+  for (const bot of bots) {
+    try {
+      bot._respawnForce = true;
+      referee.respawnTick(bot, 1);
+    } catch (err) {
+      console.warn('[round] restart could not respawn', bot.playerId, err);
+    }
   }
   round.restart();
+  if (!fromRoom) spawning.restartLocalRound?.();
   ticketsWritten = null;
   syncTickets();
   if (fromRoom) {

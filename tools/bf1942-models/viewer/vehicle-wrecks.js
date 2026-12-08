@@ -1295,6 +1295,7 @@ export function createVehicleWrecks(page) {
     unregisterDamageable,
     showDamageTier,
     killOccupantInSeat,
+    stepPads,
     stepWrecks,
     templateNameOf,
     wreckUrls,

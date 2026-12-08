@@ -91,15 +91,29 @@ const click = btn => btn.on.click.forEach(fn => fn({ stopPropagation() {} }));
 click(page.deploySuicideBtn);
 out.suicide = { at: r2(round.clock), waiting: spawning.waveWaiting, left: r2(spawning.waveSecondsLeft()),
                 soldier: !!state.soldier, stoodAt: tickTo(60) };
-// A restart starts the clock over: the old round's wait is gone.
+// A restart discards the old death wait and opens a fresh window.
+const restart = () => {
+  ++round.restarts;
+  round.clock = 0;
+  state.soldier = null;
+  state.soldierDead = false;
+  spawning.restartLocalRound?.();
+};
 die();
-round.restarts = 1; round.clock = 0;
+restart();
+tickTo(2);
 out.afterRestart = commit();
+restart();
+tickTo(6);
+out.afterMissedWindow = commit();
+out.afterMissedWindow.stoodAt = tickTo(26);
 // A room: the server's word (`sw`) is the wait, not the page's own clock.
 state.roomJoined = true;
 die();
 spawning.noteServerSpawnWait(0.2);
 out.room = commit();
+spawning.restartLocalRound?.();
+out.room.waitingAfterLocalReset = spawning.waveWaiting;
 const t0 = Date.now();
 while (Date.now() - t0 < 300) { /* the room's deadline is performance.now()'s */ }
 spawning.waveTick();

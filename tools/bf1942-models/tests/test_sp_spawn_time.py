@@ -112,6 +112,14 @@ class SinglePlayerPlayerRespawnTests(unittest.TestCase):
         self.assertAlmostEqual(17, c["stoodAt"], delta=0.1)
         self.assertAlmostEqual(47, r["suicide"]["stoodAt"], delta=0.1)
 
+    def test_a_restart_allows_deploy_with_flat_spawn_time(self) -> None:
+        for seconds in ("default", "0", "7"):
+            with self.subTest(seconds=seconds):
+                r = run("spawning_wave_harness.mjs", seconds)
+                self.assertTrue(r["afterRestart"]["stood"])
+                self.assertTrue(r["afterMissedWindow"]["stood"])
+                self.assertFalse(r["afterMissedWindow"]["waiting"])
+
     def test_a_room_still_waits_for_its_servers_word(self) -> None:
         r = run("spawning_wave_harness.mjs", "7")
         self.assertTrue(r["room"]["waiting"])

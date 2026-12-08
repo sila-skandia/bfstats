@@ -10,7 +10,7 @@ import { kitOverridesAirMovement, kitPackSpec } from './kit-loadout.js';
 import { KIT_CLASSES } from './scoreboard.js';
 import { deployRowForKit, nearestFlagIndex } from './server-life.js';
 import { flagSide } from './spawn-flags.js';
-import { deployCountdownLine, spawnReadyAt, waveSecondsLeft } from './spawn-timer.js';
+import { DEFAULT_SPAWN_TIME, deployCountdownLine, spawnReadyAt, waveSecondsLeft } from './spawn-timer.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -764,6 +764,14 @@ export function createSpawning(page) {
     const round = page.round;
     if (!round || !Number.isFinite(round.clock)) return;
     waveReadyAt = spawnReadyAt(round.clock, waveParams());
+    waveRestarts = round.restarts ?? 0;
+  };
+  /** The local round opens on its first reinforcement window (SPAWN-35). */
+  spawning.restartLocalRound = () => {
+    const round = page.round;
+    if (!round || page.roomJoined || page.serverOwnsSpawn?.()) return;
+    spawning.waveWaiting = false;
+    waveReadyAt = (waveParams()?.spawnTime ?? DEFAULT_SPAWN_TIME) > 0 ? round.clock : null;
     waveRestarts = round.restarts ?? 0;
   };
   /** A room's word on this player's wait, in seconds from now (the `killed`

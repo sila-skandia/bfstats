@@ -55,10 +55,18 @@ class SpawningWaveTests(unittest.TestCase):
     def test_a_restart_forgets_the_old_rounds_wait(self) -> None:
         self.assertTrue(self.r["afterRestart"]["stood"])
 
+    def test_a_restart_after_the_first_window_waits_for_the_next(self) -> None:
+        c = self.r["afterMissedWindow"]
+        self.assertFalse(c["stood"])
+        self.assertTrue(c["waiting"])
+        self.assertAlmostEqual(19, c["left"], delta=0.05)
+        self.assertAlmostEqual(25, c["stoodAt"], delta=0.05)
+
     def test_a_room_waits_for_its_servers_word(self) -> None:
         room = self.r["room"]
         self.assertFalse(room["stood"])
         self.assertTrue(room["waiting"])
+        self.assertTrue(room["waitingAfterLocalReset"])
         self.assertTrue(room["stoodAfterWait"])
 
 
