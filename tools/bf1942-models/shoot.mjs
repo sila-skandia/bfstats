@@ -106,6 +106,14 @@ if (thumbs) {
 
   async function worker(workerPage) {
     await workerPage.setViewportSize({ width: 820, height: 500 });
+    // A thumbnail is the model alone. `canvas.screenshot` takes the canvas's
+    // screen rectangle, so whatever the page lays over the stage is in it:
+    // since the part inspector's "Take apart" button (2026-11-12, 4cd0ddea6)
+    // 741 thumbnails in five trees carried it in their corner. Everything but
+    // the canvas is hidden for the shot (visibility, so nothing reflows).
+    await workerPage.addStyleTag({
+      content: 'body * { visibility: hidden !important; } main canvas { visibility: visible !important; }',
+    });
     const canvas = workerPage.locator('main canvas');
     while (true) {
       const idx = nextIndex++;
