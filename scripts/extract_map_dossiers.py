@@ -548,6 +548,10 @@ class LevelFiles:
                 return text
         return ""
 
+    def texts(self) -> list[str]:
+        """Every file's text, in key order."""
+        return [self._files[key] for key in sorted(self._files)]
+
     def has_dir(self, folder: str) -> bool:
         """True when the level ships any file under `folder/` (case ignored)."""
         prefix = folder.lower().rstrip("/") + "/"
@@ -693,11 +697,48 @@ def vehicle_categories(mod_dir: Path) -> dict[str, str]:
     spawner list is full of things like `killercage` and `activegatehouse` that are not
     materiel and have no business in an arsenal.
     """
+    return _scan_objects(mod_dir)[0]
+
+
+def vehicle_lods(mod_dir: Path) -> dict[str, tuple[str, str]]:
+    """Each LOD selector a classified hull draws through (its first `addTemplate
+    lod...` child) -> (its category, the hull). A level that declares its own copy
+    of a hull, re-skinned (Begleitgrenadier's `BG_StuGSP65` over
+    `lodStuG3GLateSkirt`), keeps the selector, which `level_vehicles` reads."""
+    return _scan_objects(mod_dir)[1]
+
+
+_OBJECTS_SCAN: dict[Path, tuple[dict[str, str], dict[str, tuple[str, str]]]] = {}
+_PCO_BLOCK = re.compile(r"^\s*ObjectTemplate\.create\s+(\S+)\s+(\S+)", re.IGNORECASE | re.MULTILINE)
+_ADD_TEMPLATE = re.compile(r"^\s*ObjectTemplate\.addTemplate\s+(\S+)", re.IGNORECASE | re.MULTILINE)
+
+
+def _pco_blocks(text: str) -> list[tuple[str, str]]:
+    """(name, block text) of every PlayerControlObject a script declares."""
+    out: list[tuple[str, str]] = []
+    creates = list(_PCO_BLOCK.finditer(text))
+    for i, match in enumerate(creates):
+        if match.group(1).lower() != "playercontrolobject":
+            continue
+        end = creates[i + 1].start() if i + 1 < len(creates) else len(text)
+        out.append((match.group(2), text[match.start():end]))
+    return out
+
+
+def _lod_child(block: str) -> str | None:
+    return next((c for c in _ADD_TEMPLATE.findall(block) if c.lower().startswith("lod")), None)
+
+
+def _scan_objects(mod_dir: Path) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+    if mod_dir in _OBJECTS_SCAN:
+        return _OBJECTS_SCAN[mod_dir]
     categories: dict[str, str] = {}
+    lods: dict[str, tuple[str, str]] = {}
     declared_name: dict[str, str] = {}
+    _OBJECTS_SCAN[mod_dir] = (categories, lods)
     archives_dir = find_archives_dir(mod_dir)
     if not archives_dir:
-        return categories
+        return categories, lods
     for archive_path in sorted(p for p in archives_dir.iterdir() if p.suffix.lower() == ".rfa"):
         if not archive_path.name.lower().startswith("objects"):
             continue
@@ -730,10 +771,80 @@ def vehicle_categories(mod_dir: Path) -> dict[str, str]:
                         continue
                     for declared in _DECLARED_VEHICLE.findall(text):
                         declared_name.setdefault(normalise_template(declared), kind)
+                    for hull, block in _pco_blocks(text):
+                        lod = _lod_child(block)
+                        if lod:
+                            lods.setdefault(normalise_template(lod), (kind, normalise_template(hull)))
     # The folder's own name wins over a declaration found inside another folder.
     for key, kind in declared_name.items():
         categories.setdefault(key, kind)
-    return categories
+    return categories, lods
+
+
+# What a level's own `setVehicleType` says about a hull the mod does not declare.
+# Only kinds no scripting object borrows: Battle of Britain's factories and control
+# towers are `VTArtillery` with `hasMobilePhysics 0`, push cages and landslides
+# `VTScoutCar` with no mobile physics word, doors `VTDefGun`, radios
+# `VTStationaryMG`, radar towers `AAGun` (the 2026-12-08 census of every unknown
+# arsenal row). A land hull counts only when it says it moves.
+_LEVEL_AIR_TYPES = frozenset({"vtfighter", "vtbomber", "vtdivebomber", "vtlevelbomber"})
+_LEVEL_LAND_TYPES = frozenset({"vtlighttank", "vtheavytank", "vttankhunter", "vtapc",
+                               "vtarmoredcar", "vtscoutcar", "vtartillery"})
+_LEVEL_SCRIPTING_TYPES = frozenset({"vtartillery", "vtscoutcar", "aagun", "vtaagun", "vtdefgun"})
+_CATEGORY_WORDS = {"vcland": "land", "vcair": "air", "vcsea": "sea"}
+
+
+def _template_word(block: str, word: str) -> str | None:
+    found = re.search(r"^\s*ObjectTemplate\." + word + r"\s+(\S+)", block, re.IGNORECASE | re.MULTILINE)
+    return found.group(1).lower() if found else None
+
+
+def level_vehicles(files: "LevelFiles", categories: dict[str, str],
+                   lods: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+    """The hulls a level declares itself that the mod's archives do not classify:
+    normalised name -> (category, icon).
+
+    A level's copy of a mod hull keeps the hull's LOD selector, and with it the
+    hull's category and icon (Begleitgrenadier's StuG, ZiS-3 and T-35 copies). A
+    hull of the level's own reads its `setVehicleCategory`: every `VCSea` hull is a
+    ship (Leyte's escort carriers, Coral Sea's Shoho), a `VCAir` one a plane when
+    its `setVehicleType` is a flying one and it moves, a `VCLand` one a vehicle
+    when its type is a tank's, a car's or a gun carriage's and it says
+    `hasMobilePhysics 1`. Anything named a dummy is not one. Before 2026-12-08 all
+    of them read as "unknown", which the API drops: 413 rows in 152 dossiers,
+    vanilla Coral Sea's Hiryu and Hornet among them.
+    """
+    out: dict[str, tuple[str, str]] = {}
+    for text in files.texts():
+        for name, block in _pco_blocks(text):
+            norm = normalise_template(name)
+            if norm in categories or norm in out or "dummy" in norm:
+                continue
+            lod = _lod_child(block)
+            if lod and "dummy" in lod.lower():
+                continue
+            category = _template_word(block, "setVehicleCategory")
+            kind = _template_word(block, "setVehicleType")
+            mobile = _template_word(block, "hasMobilePhysics")
+            # The scripting objects' signature: a factory or a tower that cannot
+            # move (Project Danny's `Factory_Objective` over FH's objective LOD).
+            if mobile == "0" and kind in _LEVEL_SCRIPTING_TYPES:
+                continue
+            hit = lods.get(normalise_template(lod)) if lod else None
+            # The level's own category word outranks the hull it borrows the LOD
+            # from (FHSW Europe's moon UFO is `VCAir` over a land hull's LOD).
+            if hit is not None:
+                own = _CATEGORY_WORDS.get(category or "")
+                if own is None or own == hit[0] or (own == "land" and hit[0] == "emplacement"):
+                    out[norm] = hit
+                    continue
+            if category == "vcsea":
+                out[norm] = ("sea", norm)
+            elif category == "vcair" and kind in _LEVEL_AIR_TYPES and mobile != "0":
+                out[norm] = ("air", norm)
+            elif category == "vcland" and kind in _LEVEL_LAND_TYPES and mobile == "1":
+                out[norm] = ("land", norm)
+    return out
 
 
 _DECLARED_VEHICLE = re.compile(r"^\s*ObjectTemplate\.create\s+PlayerControlObject\s+(\S+)",
@@ -945,7 +1056,8 @@ def parse_control_points(files: LevelFiles,
 
 
 def parse_arsenal(files: LevelFiles, categories: dict[str, str],
-                  kit_types: dict[str, str] | None = None, mode: str = "conquest") -> list[dict]:
+                  kit_types: dict[str, str] | None = None, mode: str = "conquest",
+                  own: dict[str, tuple[str, str]] | None = None) -> list[dict]:
     """What each side can field, and from how many spawn points.
 
     A spawner declares one template per team and the level then places that spawner
@@ -956,14 +1068,36 @@ def parse_arsenal(files: LevelFiles, categories: dict[str, str],
     spawns_text = files.get(f"{mode}/objectspawns.con")
 
     spawner_templates: dict[str, dict[int, str]] = {}
+    # A spawner's own `ObjectTemplate.team`, which is the team of a spawner no
+    # level script places: one a vehicle carries (`addTemplate`).
+    spawner_teams: dict[str, int] = {}
+    # The vehicles the round script declares itself, with the templates each
+    # carries. Begleitgrenadier's invisible factories hold the HQs' tank
+    # spawners and the front's reinforcements (`factory_spawners` below).
+    carriers: dict[str, list[str]] = {}
     current: str | None = None
+    carrier: str | None = None
     for line in templates_text.splitlines():
-        created = re.match(r"\s*ObjectTemplate\.create\s+ObjectSpawner\s+(\S+)", line, re.IGNORECASE)
+        created = re.match(r"\s*ObjectTemplate\.create\s+(\S+)\s+(\S+)", line, re.IGNORECASE)
         if created:
-            current = created.group(1).lower()
-            spawner_templates.setdefault(current, {})
+            kind, name = created.group(1).lower(), created.group(2).lower()
+            current = name if kind == "objectspawner" else None
+            carrier = name if kind == "playercontrolobject" else None
+            if current:
+                spawner_templates.setdefault(current, {})
+            if carrier:
+                carriers.setdefault(carrier, [])
+            continue
+        if carrier:
+            held = re.match(r"\s*ObjectTemplate\.addTemplate\s+(\S+)", line, re.IGNORECASE)
+            if held:
+                carriers[carrier].append(held.group(1).lower())
             continue
         if not current:
+            continue
+        team_word = re.match(r"\s*ObjectTemplate\.team\s+(\d+)", line, re.IGNORECASE)
+        if team_word:
+            spawner_teams[current] = int(team_word.group(1))
             continue
         assigned = re.match(r"\s*ObjectTemplate\.setObjectTemplate\s+(\d+)\s+(\S+)", line, re.IGNORECASE)
         if assigned:
@@ -1013,13 +1147,37 @@ def parse_arsenal(files: LevelFiles, categories: dict[str, str],
     if not placements:
         placements = {(name, None): 1 for name in spawner_templates}
 
-    tally: dict[tuple[int, str], dict] = {}
-    for (spawner, fixed_team), count in placements.items():
+    # A vehicle the round script declares that carries spawners is no vehicle
+    # anyone drives: it is where they stand. Each carried spawner yields its
+    # own team's hull (its `ObjectTemplate.team`; no level line places it to
+    # set another), once per placement of whatever spawns the carrier.
+    factory_spawners = {name: [h for h in held if h in spawner_templates]
+                        for name, held in carriers.items()}
+    factory_spawners = {name: held for name, held in factory_spawners.items() if held}
+
+    def yields(spawner: str, fixed_team: int | None, depth: int = 0) -> list[tuple[int, str]]:
+        out: list[tuple[int, str]] = []
         for team, template in spawner_templates.get(spawner, {}).items():
             if fixed_team is not None and team != fixed_team:
                 continue
+            held = factory_spawners.get(template.lower())
+            if held is None or depth > 4:
+                out.append((team, template))
+                continue
+            for inner in held:
+                own = spawner_teams.get(inner)
+                out.extend(yields(inner, own if own in (1, 2) else team, depth + 1))
+        return out
+
+    tally: dict[tuple[int, str], dict] = {}
+    for (spawner, fixed_team), count in placements.items():
+        for team, template in yields(spawner, fixed_team):
             normalised = normalise_template(template)
             category = lookup_category(categories, normalised)
+            icon = ICON_ALIASES.get(template.lower(), normalised)
+            # A hull the level declares itself (`level_vehicles`).
+            if category == "unknown" and own and normalised in own:
+                category, icon = own[normalised][0], ICON_ALIASES.get(template.lower(), own[normalised][1])
             # A rifle or soldier kit in a vehicle spawner is a kit drop, not something you drive.
             if category == "handweapon" or (kit_types and normalised in kit_types):
                 continue
@@ -1029,7 +1187,7 @@ def parse_arsenal(files: LevelFiles, categories: dict[str, str],
                 "template": template,
                 "name": vehicle_label(template),
                 "key": normalised,
-                "icon": ICON_ALIASES.get(template.lower(), normalised),
+                "icon": icon,
                 "category": category,
                 "spawnPoints": 0,
             })
@@ -1064,7 +1222,8 @@ def control_points_are_plottable(points: list[dict]) -> bool:
 
 
 def build_dossier(mod: str, level: str, files: LevelFiles, categories: dict[str, str],
-                  kit_types: dict[str, str] | None = None) -> dict | None:
+                  kit_types: dict[str, str] | None = None,
+                  lods: dict[str, tuple[str, str]] | None = None) -> dict | None:
     terrain = files.get("init/terrain.con")
     world_raw = con_first(terrain, "GeometryTemplate.worldSize")
     world_size = float(world_raw) if world_raw and _numeric(world_raw) else None
@@ -1072,7 +1231,8 @@ def build_dossier(mod: str, level: str, files: LevelFiles, categories: dict[str,
     mode = level_mode(files)
     teams = parse_teams(files, kit_types, mode)
     control_points = parse_control_points(files, map_frame(files, world_size), mode)
-    arsenal = parse_arsenal(files, categories, kit_types, mode)
+    arsenal = parse_arsenal(files, categories, kit_types, mode,
+                            own=level_vehicles(files, categories, lods or {}))
 
     # A level that yields nothing on every axis is a stub (menu-only or broken archive)
     # and a dossier for it would be an empty panel on the site.
@@ -1103,6 +1263,18 @@ def categories_cached(mod_dir: Path) -> dict[str, str]:
     if mod_dir not in _CATEGORY_CACHE:
         _CATEGORY_CACHE[mod_dir] = vehicle_categories(mod_dir)
     return _CATEGORY_CACHE[mod_dir]
+
+
+def inherited_lods(mod_dir: Path, mod_dirs: dict[str, Path]) -> dict[str, tuple[str, str]]:
+    """`vehicle_lods` across the mod and its parents, nearest first."""
+    lods: dict[str, tuple[str, str]] = {}
+    for name in mod_search_path(mod_dir):
+        parent = mod_dirs.get(name)
+        if parent is None:
+            continue
+        for key, value in vehicle_lods(parent).items():
+            lods.setdefault(key, value)
+    return lods
 
 
 def inherited_categories(mod_dir: Path, mod_dirs: dict[str, Path]) -> dict[str, str]:
@@ -1157,6 +1329,7 @@ def extract_mod(mod_dir: Path, out_root: Path, force: bool, mod_dirs: dict[str, 
     stats = {"written": 0, "skipped": 0, "empty": 0, "failed": [], "maps": []}
 
     categories = inherited_categories(mod_dir, mod_dirs)
+    lods = inherited_lods(mod_dir, mod_dirs)
     kit_types = inherited_kit_types(mod_dir, mod_dirs)
     levels = read_levels_cached(mod_dir)
 
@@ -1179,7 +1352,7 @@ def extract_mod(mod_dir: Path, out_root: Path, force: bool, mod_dirs: dict[str, 
             stats["maps"].append(level)
             continue
         try:
-            dossier = build_dossier(mod, level, files, categories, kit_types)
+            dossier = build_dossier(mod, level, files, categories, kit_types, lods)
         except Exception as exc:
             stats["failed"].append(f"{level}: {exc}")
             continue

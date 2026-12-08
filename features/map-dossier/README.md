@@ -177,6 +177,28 @@ known (Cretan Village's British skin wears Australian kits); otherwise the first
 whose own name leads with a nation does, with no digit stripped, so Targu Frumos'
 Romanians (`1rom1`) are not made German by the `3German_` kits they borrow.
 
+**A level declares hulls of its own, and some hulls are factories.** Until 2026-12-08 a
+hull only the level's own scripts declare read as `unknown`, which the API drops: 413
+rows in 152 dossiers, vanilla Coral Sea's Hiryu and Hornet, Battle of Britain's Ju 88,
+Leyte of Kamikaze's four escort carriers, most of FHSW Europe's own ships, tanks and
+planes. `level_vehicles` classifies them. A level's copy of a mod hull keeps the hull's
+LOD selector (Begleitgrenadier's `BG_StuGSP65` over `lodStuG3GLateSkirt`) and takes its
+category and icon; a hull of its own reads its `setVehicleCategory`, a `VCSea` hull being
+a ship, a `VCAir` one a plane when its type flies and it moves, a `VCLand` one a vehicle
+when its type is a tank's, a car's or a gun carriage's and it says `hasMobilePhysics 1`.
+The census of every unknown row set those bounds: factories and control towers are
+`VTArtillery` that cannot move, push cages `VTScoutCar` with no mobile word, doors
+`VTDefGun`, radios `VTStationaryMG`. The level's own category word outranks the LOD
+(FHSW Europe's moon UFO), and nothing named a dummy counts.
+
+Begleitgrenadier's round script also declares invisible factories, `PlayerControlObject`s
+whose child spawners stand each HQ's tanks and bring up the front's reinforcements (the
+viewer's half is in [mod-extraction-pipeline](../mod-extraction-pipeline/README.md)'s
+regression corpus). A spawner that lays one now counts the hulls its spawners hold, each
+for its own `ObjectTemplate.team`: the level went from eight vehicles a side to the
+PanzerIIGs, Hetzers, StuH 42s, Panther IIs, Jagdpanther IIs and Brummbär of the Axis and
+the T-34s, T-34-85s, SU-85s, KV-3 and T-44 of the Soviets.
+
 ## Coverage
 
 864 dossiers across 11 mods, extracted in about 15 seconds (~6MB). Broader than the
@@ -269,7 +291,10 @@ nation and label were re-derived from live's own skin and kits. FinnWars' 48 dri
 arsenals kept live's counts and took the corrected categories. 988 dossiers and the
 manifest went up, with 18 new: the pack's eight and ten the old reader dropped. BG42,
 Pirates, Interstate, WarFront and BF Heroes are not installed on the Mac and kept their
-2026-09 dossiers.
+2026-09 dossiers. The same day's second republish (level hulls and factories) moved only
+arsenals: 152 dossiers, each the live copy with its unknown rows reclassified, 145 of
+them taken whole because live still held the earlier code's output, after a check that
+the volume held exactly that baseline.
 
 ## Notes for whoever picks this up next
 

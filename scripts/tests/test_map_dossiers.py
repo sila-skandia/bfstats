@@ -299,6 +299,106 @@ ObjectTemplate.teamOnVehicle 1
         arsenal = dossiers.parse_arsenal(level, {"yorktown": "sea"}, mode="objectivemode")
         self.assertEqual([(a["team"], a["key"]) for a in arsenal], [(2, "yorktown")])
 
+    def test_a_factory_yields_the_hulls_its_spawners_hold(self) -> None:
+        """Begleitgrenadier: an HQ spawner lays an invisible factory that holds
+        the HQ's tank spawners; a flag's once-spawner lays one that brings up
+        Soviet SU-85s, whatever team the flag spawner is."""
+        templates = (
+            "ObjectTemplate.create ObjectSpawner BG_HQ_PanzerIIG_1\n"
+            "ObjectTemplate.setObjectTemplate 1 PanzerIIG\nObjectTemplate.setObjectTemplate 2 PanzerIIG\n"
+            "ObjectTemplate.team 1\n"
+            "ObjectTemplate.create ObjectSpawner BG_HQ_PanzerIIG_2\n"
+            "ObjectTemplate.setObjectTemplate 1 PanzerIIG\nObjectTemplate.setObjectTemplate 2 PanzerIIG\n"
+            "ObjectTemplate.team 1\n"
+            "ObjectTemplate.create PlayerControlObject BG_OldFactory\n"
+            "ObjectTemplate.hasMobilePhysics 0\nObjectTemplate.addTemplate lodCNSPAirDummy\n"
+            "ObjectTemplate.addTemplate BG_HQ_PanzerIIG_1\nObjectTemplate.setPosition -39/-60/-0.5\n"
+            "ObjectTemplate.addTemplate BG_HQ_PanzerIIG_2\n"
+            "ObjectTemplate.create ObjectSpawner BG_HQStart\n"
+            "ObjectTemplate.setObjectTemplate 1 BG_OldFactory\nObjectTemplate.setObjectTemplate 2 none\n"
+            "ObjectTemplate.team 1\n"
+            "ObjectTemplate.create ObjectSpawner BG_SU85_NewVehicleSpawner\n"
+            "ObjectTemplate.setObjectTemplate 1 SU85\nObjectTemplate.setObjectTemplate 2 SU85\n"
+            "ObjectTemplate.team 2\n"
+            "ObjectTemplate.create PlayerControlObject BG_SU85_NewFactory\n"
+            "ObjectTemplate.addTemplate lodCNSPAirDummy\nObjectTemplate.addTemplate BG_SU85_NewVehicleSpawner\n"
+            "ObjectTemplate.create ObjectSpawner BG_SU85_OnceSpawner\n"
+            "ObjectTemplate.setObjectTemplate 1 BG_SU85_NewFactory\nObjectTemplate.setObjectTemplate 2 none\n"
+            "ObjectTemplate.team 0\n")
+        spawns = ("Object.create BG_HQStart\nObject.setTeam 1\n"
+                  "Object.create BG_SU85_OnceSpawner\nObject.setTeam 0\nObject.setControlPointId 3\n")
+        level = files(**{"conquest__objectspawntemplates.con": templates,
+                         "conquest__objectspawns.con": spawns})
+        arsenal = dossiers.parse_arsenal(level, {"panzeriig": "land", "su85": "land"})
+        self.assertEqual([(a["team"], a["key"], a["spawnPoints"]) for a in arsenal],
+                         [(1, "panzeriig", 2), (2, "su85", 1)])
+
+
+class LevelVehicleTests(unittest.TestCase):
+    """A hull the level declares itself is classified from its own words or
+    the mod hull whose LOD it borrows; scripting objects stay unknown."""
+
+    OBJECTS = """
+ObjectTemplate.create PlayerControlObject BG_StuGSP65
+ObjectTemplate.setVehicleCategory VCLand
+ObjectTemplate.setVehicleType VTTankHunter
+ObjectTemplate.hasMobilePhysics 1
+ObjectTemplate.addTemplate lodStuG3GLateSkirt
+ObjectTemplate.create PlayerControlObject KalininBay
+ObjectTemplate.setVehicleCategory VCSea
+ObjectTemplate.setVehicleType VTCarrier
+ObjectTemplate.addTemplate lodKalininBay
+ObjectTemplate.create PlayerControlObject F4U-4CR
+ObjectTemplate.setVehicleCategory VCAir
+ObjectTemplate.setVehicleType VTFighter
+ObjectTemplate.hasMobilePhysics 1
+ObjectTemplate.addTemplate lodF4U-4CR
+ObjectTemplate.create PlayerControlObject Factory_Objective
+ObjectTemplate.setVehicleCategory VCLand
+ObjectTemplate.setVehicleType VTArtillery
+ObjectTemplate.hasMobilePhysics 0
+ObjectTemplate.addTemplate lodFactory_Objective
+ObjectTemplate.create PlayerControlObject PushCageAllies8m
+ObjectTemplate.setVehicleCategory VCLand
+ObjectTemplate.setVehicleType VTScoutCar
+ObjectTemplate.addTemplate lodPushCageAllies8m
+ObjectTemplate.create PlayerControlObject ufo
+ObjectTemplate.setVehicleCategory VCAir
+ObjectTemplate.setVehicleType VTScoutCar
+ObjectTemplate.hasMobilePhysics 1
+ObjectTemplate.addTemplate lodHaunebu3
+ObjectTemplate.create PlayerControlObject F4U-1D_Dummy
+ObjectTemplate.setVehicleCategory VCAir
+ObjectTemplate.setVehicleType VTFighter
+ObjectTemplate.hasMobilePhysics 1
+"""
+    LODS = {"lodstug3glateskirt": ("land", "stug3glateskirt"),
+            "lodfactoryobjective": ("land", "factoryobjective10000"),
+            "lodhaunebu3": ("land", "ju87f")}
+
+    def test_each_hull_reads_as_what_it_is(self) -> None:
+        level = files(**{"objects__begleitstug__objects.con": self.OBJECTS})
+        self.assertEqual(dossiers.level_vehicles(level, {}, self.LODS), {
+            "bgstugsp65": ("land", "stug3glateskirt"),
+            "kalininbay": ("sea", "kalininbay"),
+            "f4u4cr": ("air", "f4u4cr"),
+        })
+
+    def test_the_arsenal_takes_the_level_hull_and_its_icon(self) -> None:
+        level = files(**{
+            "objects__begleitstug__objects.con": self.OBJECTS,
+            "conquest__objectspawntemplates.con":
+                "ObjectTemplate.create ObjectSpawner BG_Vehicle1\n"
+                "ObjectTemplate.setObjectTemplate 1 BG_StuGSP65\n",
+            "conquest__objectspawns.con": "Object.create BG_Vehicle1\n"})
+        dossier = dossiers.build_dossier("fhsw", "begleitgrenadier-1944", level, {}, {}, self.LODS)
+        self.assertEqual([(a["team"], a["key"], a["category"], a["icon"]) for a in dossier["arsenal"]],
+                         [(1, "bgstugsp65", "land", "stug3glateskirt")])
+
+    def test_a_mod_hull_is_left_to_the_mods_archives(self) -> None:
+        level = files(**{"objects__begleitstug__objects.con": self.OBJECTS})
+        self.assertNotIn("kalininbay", dossiers.level_vehicles(level, {"kalininbay": "sea"}, {}))
+
 
 class GameModeTests(unittest.TestCase):
     """A level that ships no Conquest is read from the mode it ships."""
