@@ -959,5 +959,90 @@ class ModeTemplateEditsTests(unittest.TestCase):
         self.assertEqual([], mode_template_edits(_FakeFiles(self.FILES), None))
 
 
+class ModeTemplateDeclarationsTests(unittest.TestCase):
+    """The vehicles and depots a layer's game type declares beside its
+    machinery (`mode_template_declarations`), with the spawners they carry.
+    Begleitgrenadier's shape: an HQ spawner lays an invisible factory that
+    holds the HQ's tank spawners, and a later factory's depot retires it."""
+
+    FILES = {
+        "Conquest.con": (
+            "run Conquest/ObjectSpawnTemplates\n"
+            "run Conquest/Flag5AxisPush\n"
+            "if v_arg1 == host\n"
+            "run Conquest/ObjectSpawns\n"
+            "endIf\n"),
+        "Conquest/ObjectSpawnTemplates.con": (
+            "ObjectTemplate.create ObjectSpawner BG_HQ_PanzerIIG_1\n"
+            "ObjectTemplate.setObjectTemplate 1 PanzerIIG\n"
+            "\n"
+            "ObjectTemplate.create PlayerControlObject BG_Retire_OldFactory\n"
+            "ObjectTemplate.hasMobilePhysics 0\n"
+            "ObjectTemplate.addTemplate lodCNSPAirDummy\n"
+            "ObjectTemplate.addTemplate BG_HQ_PanzerIIG_1\n"
+            "ObjectTemplate.setPosition -39/-60/-0.5\n"
+            "\n"
+            "ObjectTemplate.create SupplyDepot BG_Retire_OldFactorySupply\n"
+            "ObjectTemplate.addVehicleType BG_Retire_OldFactory -1 -100000 0\n"
+            "\n"
+            "ObjectTemplate.create PlayerControlObject BG_Retire_NewFactory\n"
+            "ObjectTemplate.addTemplate BG_Retire_OldFactorySupply\n"
+            "\n"
+            "ObjectTemplate.create ObjectSpawner BG_Retire_HQStart\n"
+            "ObjectTemplate.setObjectTemplate 1 BG_Retire_OldFactory\n"
+            "\n"
+            "ObjectTemplate.create ObjectSpawner BG_Retire_OnceSpawner\n"
+            "ObjectTemplate.setObjectTemplate 1 BG_Retire_NewFactory\n"
+            "\n"
+            "ObjectTemplate.Active PanzerIIG\n"
+            "ObjectTemplate.mass 9000\n"
+            "rem ObjectTemplate.create PlayerControlObject BG_Remmed\n"),
+        "Conquest/Flag5AxisPush.con": (
+            "ObjectTemplate.create SupplyDepot BG_PushEffect\n"
+            "ObjectTemplate.radius 7.25\n"
+            "ObjectTemplate.create PlayerControlObject BG_PushCage\n"
+            "ObjectTemplate.addTemplate BG_PushEffect\n"),
+        "Conquest/ObjectSpawns.con": _flag("BG_Retire_HQStart", 1),
+    }
+    FILES["GameTypes/Conquest.con"] = FILES["Conquest.con"]
+
+    def _names(self, mode: str | None) -> list[str]:
+        from bf42.level import mode_template_declarations
+        return [text.splitlines()[0].split()[2]
+                for _path, text in mode_template_declarations(_FakeFiles(self.FILES), mode)]
+
+    def test_the_objects_and_the_spawners_they_hold_are_returned(self) -> None:
+        self.assertEqual([
+            "BG_HQ_PanzerIIG_1", "BG_Retire_OldFactory", "BG_Retire_OldFactorySupply",
+            "BG_Retire_NewFactory", "BG_PushEffect", "BG_PushCage",
+        ], self._names("Conquest"))
+
+    def test_a_reopened_block_is_not_a_declaration(self) -> None:
+        from bf42.level import mode_template_declarations
+        texts = [t for _p, t in mode_template_declarations(_FakeFiles(self.FILES), "Conquest")]
+        factory = next(t for t in texts if t.startswith(
+            "ObjectTemplate.create PlayerControlObject BG_Retire_OldFactory\n"))
+        self.assertIn("ObjectTemplate.addTemplate BG_HQ_PanzerIIG_1", factory)
+        self.assertNotIn("mass 9000", "\n".join(texts))
+
+    def test_the_library_places_the_factory_and_its_tank_spawner(self) -> None:
+        from bf42.con import ObjectLibrary
+        from bf42.level import mode_template_declarations
+        library = ObjectLibrary()
+        for path, text in mode_template_declarations(_FakeFiles(self.FILES), "Conquest"):
+            library.add_con(path, text)
+        factory = library.object("BG_Retire_OldFactory")
+        self.assertEqual("PlayerControlObject", factory.kind)
+        self.assertEqual(["lodCNSPAirDummy", "BG_HQ_PanzerIIG_1"],
+                         [c.template for c in factory.children])
+        self.assertEqual("ObjectSpawner", library.object("BG_HQ_PanzerIIG_1").kind)
+        # The pads' own spawners stay with the layer's readers.
+        self.assertIsNone(library.object("BG_Retire_HQStart"))
+
+    def test_a_layer_of_machinery_only_declares_nothing(self) -> None:
+        self.assertEqual([], self._names(None))
+        self.assertEqual([], self._names("ObjectiveMode"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2090,6 +2090,24 @@ def _objective_word(cmd: str) -> str:
     return cmd
 
 
+def _layer_script(files: LevelFiles, mode: str | None,
+                  game_types: "dict[str, GameType] | None" = None) -> str | None:
+    """The script a round of the layer `mode` runs: the game type named like
+    the layer when the level has it, else the first that loads the layer."""
+    if not mode:
+        return None
+    if game_types is None:
+        game_types = load_game_types(files)
+    wanted = mode.lower()
+    chosen = next((gt for name, gt in game_types.items() if name.lower() == wanted), None)
+    if chosen is None:
+        chosen = next((gt for gt in game_types.values()
+                       if (gt.mode or "").lower() == wanted), None)
+    if chosen is None:
+        return None
+    return chosen.source or game_type_script(files, chosen.name) or None
+
+
 def mode_template_edits(files: LevelFiles, mode: str | None,
                         game_types: "dict[str, GameType] | None" = None,
                         ) -> list[tuple[str, str]]:
@@ -2106,24 +2124,15 @@ def mode_template_edits(files: LevelFiles, mode: str | None,
     levels retune hulls and weapons. Only those blocks are returned, from an
     `active` to the next `create`: the templates a mode script declares are
     its spawners, spawn points, flags and objectives, which the layer's own
-    readers take (`load_gameplay_objects`, `parse_objective_setup`).
+    readers take (`load_gameplay_objects`, `parse_objective_setup`), and,
+    on Begleitgrenadier alone, vehicles and depots of its own
+    (`mode_template_declarations`).
 
     The game type is the one named like the layer when the level has it,
     else the first that loads the layer. The script is walked as a host runs
     it (`script_files`). Empty when no game type loads the layer.
     """
-    if not mode:
-        return []
-    if game_types is None:
-        game_types = load_game_types(files)
-    wanted = mode.lower()
-    chosen = next((gt for name, gt in game_types.items() if name.lower() == wanted), None)
-    if chosen is None:
-        chosen = next((gt for gt in game_types.values()
-                       if (gt.mode or "").lower() == wanted), None)
-    if chosen is None:
-        return []
-    script = chosen.source or game_type_script(files, chosen.name)
+    script = _layer_script(files, mode, game_types)
     if not script:
         return []
     out: list[tuple[str, str]] = []
@@ -2143,6 +2152,79 @@ def mode_template_edits(files: LevelFiles, mode: str | None,
                 kept.append(line)
         if kept:
             out.append((path, "\n".join(kept)))
+    return out
+
+
+_TEMPLATE_REFS = re.compile(
+    r"^\s*objecttemplate\.(?:addtemplate|setobjecttemplate\s+\d+)\s+(\S+)", re.IGNORECASE)
+
+
+def mode_template_declarations(files: LevelFiles, mode: str | None,
+                               game_types: "dict[str, GameType] | None" = None,
+                               ) -> list[tuple[str, str]]:
+    """The objects a layer's game type declares itself, beyond its round
+    machinery, as `(archive path, text)` blocks for `ObjectLibrary.add_con`.
+
+    A mode script's templates are its spawners, spawn points, flags and
+    objectives, which the layer's own readers take (`mode_template_edits`).
+    FHSW Begleitgrenadier (24th CM pack) also declares vehicles and depots
+    there: invisible `PlayerControlObject` factories that carry the
+    spawners of the Axis HQ's PanzerIIGs and of every tank the front brings
+    up, and the `SupplyDepot`s that retire an old factory when its flag
+    falls. The round's `ObjectSpawner`s lay them (`setObjectTemplate`), so
+    no bake placed one and the level lost every vehicle they hold. The
+    engine declares them like any other template once the script runs
+    (`Game::load`, after `Init.con` and the mod's `objects/`; the first
+    `create` owns a name, LOAD-1, which `add_con` keeps).
+
+    Returned: every block whose kind is not round machinery
+    (`is_gameplay_kind`), and, transitively, each template of the same
+    script such a block carries (`addTemplate`) or lays
+    (`setObjectTemplate`), the factories' own spawners among them. Across
+    the 1,066 levels exported in every installed tree on 2026-12-08 no other
+    level names such a template. In script order; empty when no game type
+    loads the layer.
+    """
+    script = _layer_script(files, mode, game_types)
+    if not script:
+        return []
+    blocks: list[tuple[str, str, str, list[str]]] = []
+    current: list[str] | None = None
+    for path, lines in script_files(files, script):
+        for line in lines:
+            match = _TEMPLATE_WORD.match(line)
+            if match is None:
+                continue
+            word = match.group(1).lower()
+            if word == "create":
+                tokens = line.split()
+                current = None
+                if len(tokens) >= 3:
+                    current = [line]
+                    blocks.append((path, tokens[1], tokens[2], current))
+            elif word in ("active", "activesafe"):
+                current = None
+            elif current is not None:
+                current.append(line)
+    first: dict[str, tuple[str, str, str, list[str]]] = {}
+    for block in blocks:
+        first.setdefault(block[2].lower(), block)
+    wanted = {name for name, block in first.items() if not is_gameplay_kind(block[1])}
+    todo = list(wanted)
+    while todo:
+        _path, _kind, _name, lines = first[todo.pop()]
+        for line in lines:
+            ref = _TEMPLATE_REFS.match(line)
+            if ref is None:
+                continue
+            name = ref.group(1).lower()
+            if name in first and name not in wanted:
+                wanted.add(name)
+                todo.append(name)
+    out: list[tuple[str, str]] = []
+    for path, _kind, name, lines in blocks:
+        if name.lower() in wanted and first[name.lower()][3] is lines:
+            out.append((path, "\n".join(lines)))
     return out
 
 
