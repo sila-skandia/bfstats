@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How retail bots spread out in the first minutes of a round: ground truth for a port's bots.
 
-    python3 lab/bot_push_survey.py scenario <map> [--mod bf1942] [--bots 32] [--minutes 25] [--mode GPM_COOP]
+    python3 lab/bot_push_survey.py scenario <map> [--mod bf1942] [--bots 32] [--minutes 25] [--mode GPM_COOP] [--lod-on]
         write lab/scenarios/survey-<map>.json (the run is then `lab.py start` of it)
     python3 lab/bot_push_survey.py analyse <run dir | replay.ndjson> --out <dir> [--map <name>] [--md]
         turn a server recording into <out>/<map>.json: the table row and every bot's track
@@ -334,16 +334,24 @@ def md_table(rows: list[dict]) -> str:
     return "\n".join(out)
 
 
-def scenario(map_name: str, mod: str, bots: int, minutes: int, mode: str) -> Path:
+def scenario(map_name: str, mod: str, bots: int, minutes: int, mode: str, lod_on: bool = False) -> Path:
+    """The survey scenario. Every bot is at AI LOD 0 (`aiSettings.lodEnable 0`) unless `lod_on`.
+
+    With the default `lodEnable 1` and no human in the round every bot drops to LOD 2 at the round's start (AI-136):
+    it slides on a fixed path with no body, no stance and no collision with its team, so a Berlin Co-op survey
+    recorded that way (Soviets leaving their base by 120 s, 12.8 kills a minute) is not what a bot beside a human
+    does. A bot beside a human is at LOD 0, which the page and the port simulate for every bot; Berlin recorded at
+    LOD 0 keeps the Soviets in their base and kills 22.8 a minute (features/unreal-reimagining/handovers/retail-bot-survey.md).
+    """
     sc = {
         "name": f"survey-{map_name}-{'coop' if mode == 'GPM_COOP' else 'cq'}",
-        "description": f"Bot push survey: {map_name} {mode}, retail default AI (LOD on), {bots} bots, server recorder preloaded.",
+        "description": f"Bot push survey: {map_name} {mode}, retail AI at {'default LOD (every bot at LOD 2: no human)' if lod_on else 'LOD 0 (lodEnable 0)'}, {bots} bots, server recorder preloaded.",
         "preload": "~/bf1942-lab/server/recorder.so",
         "levels": [{"map": map_name, "mode": mode, "mod": mod}],
         "serverSettings": {"serverMaxPlayers": 32, "serverNumberOfRounds": 1, "serverGameTime": minutes,
                            "serverGameStartDelay": 30, "serverGameRoundStartDelay": 10,
                            "serverTicketRatio": 300},   # a co-op round of 32 bots can end inside 8 minutes (Kursk: 7); 3x tickets keeps it running for 10
-        "autoexec": [f"aiSettings.setMaxNBots {bots}"],
+        "autoexec": [f"aiSettings.setMaxNBots {bots}"] + ([] if lod_on else ["aiSettings.lodEnable 0"]),
         "human": "No client: the server records itself. `lab.py stop` after the round's 12th minute.",
     }
     p = HERE / "scenarios" / f"survey-{map_name}.json"
@@ -369,6 +377,7 @@ def main(argv: list[str]) -> None:
     p.add_argument("--bots", type=int, default=32)
     p.add_argument("--minutes", type=int, default=25)
     p.add_argument("--mode", default="GPM_COOP")
+    p.add_argument("--lod-on", action="store_true", help="retail's default AI LOD (every bot at LOD 2 with no human); the default here is LOD 0")
     p = sub.add_parser("analyse")
     p.add_argument("target", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -377,7 +386,7 @@ def main(argv: list[str]) -> None:
     p.add_argument("dir", type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "scenario":
-        print(scenario(a.map, a.mod, a.bots, a.minutes, a.mode))
+        print(scenario(a.map, a.mod, a.bots, a.minutes, a.mode, a.lod_on))
     elif a.cmd == "analyse":
         res = analyse(find_recording(a.target), a.map)
         res["run"] = a.target.name

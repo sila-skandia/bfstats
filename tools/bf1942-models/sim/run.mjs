@@ -175,6 +175,10 @@ async function runMatch(a) {
   // Said in summary.json and on stdout, not in the trace, so a seed's trace stays byte for byte the same.
   const bots = Object.values(summary.metrics?.perBot ?? summary.perBot ?? {});
   summary.botsWithoutKit = bots.filter(b => !b.kit).length;
+  // A bot holds no weapon data when the models tree has no weapon glbs (`--models` points at a sparse tree): its
+  // grenade is no thrown weapon, its aim has no deviation and its magazines are unlimited, so a round plays
+  // nothing like the page's. Said beside NO KIT, in summary.json and on stdout only.
+  summary.botsWithoutWeaponData = match.bots.filter(b => !Object.keys(b.weaponData ?? {}).length).length;
   // The hold-fire (viewer bot-plans.js `holdFireFor`): whether it was on, the
   // bot-ticks a round was held for a teammate in the line, and the steps aside.
   summary.holdFire = { on: match.holdFire,
@@ -198,6 +202,7 @@ async function runMatch(a) {
     `route failures ${m.routeFailures.total}, redeploys ${m.redeploys}, strategy changes ${m.strategyChanges}`
       + `${m.botErrors ? `, BOT ERRORS ${m.botErrors} (see the bot_error events)` : ''}`,
     `doctrine Axis ${summary.doctrine.sides[1]} / Allies ${summary.doctrine.sides[2]}`,
+    ...(summary.botsWithoutWeaponData ? [`NO WEAPON DATA: ${summary.botsWithoutWeaponData} of ${bots.length} bots hold no weapon data: the --models tree has no weapon glbs, so grenades are not thrown, aim has no deviation and ammunition never runs out (point --models at a full tree)`] : []),
     ...(summary.botsWithoutKit ? [`NO KIT: ${summary.botsWithoutKit} of ${bots.length} bots were dealt no kit and hold the stand-in weapon (no row for ${summary.level} in _shared/loadouts.json)`] : []),
     `out: ${outDir}`,
   ];
