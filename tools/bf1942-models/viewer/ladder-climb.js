@@ -131,9 +131,19 @@ export const LADDER_DESCENT_SPEED = DIRECTIONAL_SPEED[1] * LADDER_STATE_SPEED;
 /** How near the ladder a soldier must be to be touching it. The engine's
  *  touch is a collision contact with the ladder's own collision mesh
  *  (`handleCollision` 0x0827d437-0x0827d46a), which this page's resolve does
- *  not record; 1.0 m from the ladder's face and edges stands in for it.
- *  The page's number, not the engine's. */
-export const LADDER_REACH = 1.0;
+ *  not record; a distance from the ladder's face and edges stands in for it.
+ *  Measured, not the old 1.0 m guess: a retail server (Midway's ship ladders)
+ *  keeps the touch up to 0.42-0.44 m off the face (a man stood there takes the
+ *  ladder on his next forward press). At 1.0 m the Unreal client's prediction
+ *  grabbed up to nine ticks before the server and was lifted onto the deck 2-4 m
+ *  ahead of it. */
+export const LADDER_REACH = 0.43;
+
+/** How far off the ladder's edges he may be and still touch it: the contact is
+ *  with the ladder's own box, not a radius round it. Measured with `LADDER_REACH`:
+ *  a retail soldier 0.26 m past the edge, 0.37 m off the face, walked on without
+ *  the grab and took it only once he had slid in. */
+export const LADDER_REACH_ACROSS = 0.15;
 
 /** How far above the ladder's visible top the touch reaches. The collision
  *  meshes run past their rungs: `ladder_10m_m1` 1.13 m, `ladder_5m_m1` 1.33,
@@ -420,7 +430,7 @@ function touch(ladder, body) {
   }
   const across = Math.max(0, ladder.xMin - local.x, local.x - ladder.xMax);
   const d = Math.hypot(across, local.z);
-  return { d: d <= LADDER_REACH ? d : Infinity, z: local.z };
+  return { d: across <= LADDER_REACH_ACROSS && Math.abs(local.z) <= LADDER_REACH ? d : Infinity, z: local.z };
 }
 
 /**

@@ -99,7 +99,7 @@ out.record = {
 //    facing its +z, below its origin. Snapped to the face, 0.48 m off it,
 //    turned to face +z, and across the rungs where the clamp puts him.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   out.snap = {
     active: s.climb.active, name: s.climb.ladderName,
@@ -111,17 +111,17 @@ out.record = {
 //    up (his origin, 4 m, still under the ladder's 10). One tick of climbing
 //    rides the grab's tick, as it does in the engine.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   const ground = { y: s.y, t: s.climb.t, active: s.climb.active };
-  const p = standAt(2.8, 3, FACE_YAW);
+  const p = standAt(2.4, 3, FACE_YAW);
   p.step(TICK, { forward: 1 });
   out.grabHeight = { ground, platform: { y: p.y, t: p.climb.t, active: p.climb.active } };
 }
 
 // 3. The climb rate up: two consecutive seconds, the first with the ramp.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   const y0 = s.y;
   stepSeconds(s, 1, { forward: 1 });
@@ -132,14 +132,14 @@ out.record = {
 
 // 4. The rate down, and the walk key's third, each over a full-ramp second.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   stepSeconds(s, 3, { forward: 1 });
   stepSeconds(s, 0.5, { forward: -1 });
   const y0 = s.y;
   stepSeconds(s, 1, { forward: -1 });
   const down = y0 - s.y;
-  const w = spawnAt(2.8, 0);
+  const w = spawnAt(2.4, 0);
   w.step(TICK, { forward: 1, walk: true });
   stepSeconds(w, 1, { forward: 1, walk: true });
   const w0 = w.y;
@@ -149,7 +149,7 @@ out.record = {
 
 // 5. The look picks the way: W looking down descends, S looking up climbs.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   stepSeconds(s, 1.5, { forward: 1 });
   const y0 = s.y;
@@ -164,7 +164,7 @@ out.record = {
 
 // 6. The hang: no input, and once the ramp has run down, no motion.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   stepSeconds(s, 1, { forward: 1 });
   stepSeconds(s, 0.5, {});
@@ -177,7 +177,7 @@ out.record = {
 //    box's top, and `stopClimbing` lifts him 2.0 m and a metre along +z,
 //    through the ladder, over the deck. Then he settles on the deck.
 {
-  const s = spawnAt(2.8, 0, FACE_YAW, ladderWorld({ deck: true }));
+  const s = spawnAt(2.4, 0, FACE_YAW, ladderWorld({ deck: true }));
   s.step(TICK, { forward: 1 });
   const frames = stepUntilLetGo(s, { forward: 1 });
   const exit = s.climb.lastExit;
@@ -191,7 +191,7 @@ out.record = {
 // 8. The bottom: climbing down, he lets go where his origin passes 1.6 m over
 //    the box's bottom (his feet 0.6 m over it) and drops to the ground.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   stepSeconds(s, 2, { forward: 1 });
   const frames = stepUntilLetGo(s, { forward: -1 });
@@ -202,7 +202,7 @@ out.record = {
 
 // 9. The jump press lets go and nothing more: no leap on top of the climb.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   stepSeconds(s, 1, { forward: 1 });
   const yAt = s.y;
@@ -216,7 +216,7 @@ out.record = {
 // 10. The dead body falls out of the climb: `stopClimbing` from the damage
 //     path, and no grab while dead.
 {
-  const s = spawnAt(2.8, 0);
+  const s = spawnAt(2.4, 0);
   s.step(TICK, { forward: 1 });
   stepSeconds(s, 1, { forward: 1 });
   const yAt = s.y;
@@ -247,7 +247,7 @@ out.record = {
 //     (facing its -z), above its origin. Dropped 2.0 m onto the -z face and
 //     turned to face the ladder; looking down, W takes him down it.
 {
-  const s = standAt(1.3, TOP_Y, OUT_YAW, ladderWorld({ deck: true }));
+  const s = standAt(1.6, TOP_Y, OUT_YAW, ladderWorld({ deck: true }));
   s.pitch = -0.5;
   const before = s.y;
   s.step(TICK, { forward: 1 });
@@ -270,7 +270,7 @@ out.record = {
 // 15. The facing test: at the foot of the ladder but facing along it, W does
 //     not take it.
 {
-  const s = spawnAt(2.8, 0, 0);
+  const s = spawnAt(2.4, 0, 0);
   let took = false;
   for (let i = 0; i < 10; i++) { s.step(TICK, { forward: 1 }); took ||= s.climb.active; }
   out.sideways = { took };
@@ -279,7 +279,7 @@ out.record = {
 // 16. Level with or above the ladder's origin on its -z side, facing it: the
 //     below arm wants the ladder's origin over his, so neither arm takes him.
 {
-  const s = standAt(2.8, 12, FACE_YAW);
+  const s = standAt(2.4, 12, FACE_YAW);
   let took = false;
   for (let i = 0; i < 5; i++) { s.step(TICK, { forward: 1 }); took ||= s.climb.active; }
   out.aboveOrigin = { took };
@@ -299,10 +299,10 @@ out.record = {
 //     ladder; a man climbing down lets go 0.5 m under it.
 {
   const wet = ladderWorld({ water: 5 });
-  const s = standAt(2.8, 3.4, FACE_YAW, wet);
+  const s = standAt(2.4, 3.4, FACE_YAW, wet);
   s.step(TICK, { forward: 1 });
   const refused = !s.climb.active;
-  const d = standAt(2.8, 8, FACE_YAW, wet);
+  const d = standAt(2.4, 8, FACE_YAW, wet);
   d.step(TICK, { forward: 1 });
   const took = d.climb.active;
   const frames = stepUntilLetGo(d, { forward: -1 });
@@ -314,7 +314,7 @@ out.record = {
 //     his swim.
 {
   const wet = ladderWorld({ water: 5 });
-  const s = spawnAt(2.8, 0, FACE_YAW, wet);
+  const s = spawnAt(2.4, 0, FACE_YAW, wet);
   stepSeconds(s, 3, {});
   const before = { swimming: s.swim.swimming, y: s.y };
   s.step(TICK, { forward: 1 });
@@ -337,10 +337,10 @@ if (Ladder.followLadder) {
     return { waterLevel: null, casts: 0, surfaceHeight: () => 0, ladders: [ladder],
              moved: new Map([[7, shift(0, 30)]]) };
   };
-  const stale = spawnAt(2.8, 0, FACE_YAW, shipWorld());
+  const stale = spawnAt(2.4, 0, FACE_YAW, shipWorld());
   stale.step(TICK, { forward: 1 });
   const moved = shipWorld();
-  const s = spawnAt(2.8, 30, FACE_YAW, moved);
+  const s = spawnAt(2.4, 30, FACE_YAW, moved);
   s.step(TICK, { forward: 1 });
   const took = s.climb.active;
   stepSeconds(s, 1, { forward: 1 });
