@@ -35,7 +35,9 @@ class FirstLifeSeatTests(unittest.TestCase):
         run = self.r["ready"]
         self.assertFalse(run["pending"])
         british = [b for b in run["after"] if b["team"] == 2]
-        self.assertEqual(["gnatdriversoldierspawn", "b_spawner1"] * 2, [b["flag"] for b in british])
+        # The group each first life stands on is retail's roulette draw (AI-200), so the split is the seeded draw's, not a
+        # round robin: what matters is that the boats are a first spawn at all and that the bots drawn to them sit in them.
+        self.assertEqual({"gnatdriversoldierspawn", "b_spawner1"}, {b["flag"] for b in british})
         boats = {b["id"] for b in british if b["flag"] == "b_spawner1"}
         self.assertEqual(boats, {s["id"] for s in run["seated"]})
 
