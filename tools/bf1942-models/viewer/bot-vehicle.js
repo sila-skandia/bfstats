@@ -175,6 +175,8 @@ export const CHANGE = {
   behindCos: -0.8,
   rampSeconds: 10.0,
   unitRampSeconds: 15.0,
+  /** A requested seat's weight per second of the request's age: the float at 0x8702984, `0.06667f` (not 1 / 15). */
+  requestWeightPerSecond: 0.06667,
   urgencyScale: 4.0,
   outsideAreaFactor: 0.75,
   /** `modifyForDriver`: a manned unit's secondary seats (0.77 / 0.5 by
@@ -587,7 +589,7 @@ export function unitUrgency({ health = 1, fire = null, strengths = {}, presence 
   // bot (`calculateVehicleUrgency` 0x08583c50..0x08583d1f: `15.0 >
   // now - BotMain+0x1e8`, the requested id `+0x1e4` against the unit; then
   // the bot's vt+0x184 drops the request).
-  if (requestAge < CHANGE.unitRampSeconds) u *= Math.max(0, requestAge) / CHANGE.unitRampSeconds;
+  if (requestAge < CHANGE.unitRampSeconds) u *= Math.max(0, requestAge) * Math.fround(CHANGE.requestWeightPerSecond);
   return u;
 }
 

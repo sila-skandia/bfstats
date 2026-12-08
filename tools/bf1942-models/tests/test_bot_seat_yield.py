@@ -124,7 +124,8 @@ class BotSeatYieldTests(unittest.TestCase):
         a = self.results["requestAge"]
         self.assertEqual(10, a["same"])
         self.assertIsNone(a["other"])   # Infinity
-        self.assertAlmostEqual(10, a["scaled"], places=9)
+        # age x 0.06667f (0x8702984), not age / 15: 7.5 s of a value of 20
+        self.assertAlmostEqual(20 * 7.5 * 0.0666700005531311, a["scaled"], places=9)
         self.assertEqual(20, a["unscaled"])
 
     # --- the referee ----------------------------------------------------------------
