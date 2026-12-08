@@ -502,8 +502,11 @@ export function wantsSeat(spawn, ai = false) {
  * a bot to stand, and a `setAIEnterOnSpawn` point is the plain point it was
  * before the page could seat a bot.
  */
-export function spawnPool(flag, { enter = false, ai = false, seatFor = null } = {}) {
+export function spawnPool(flag, { enter = false, ai = false, seatFor = null, outsideArea = null } = {}) {
   return (flag?.spawns || []).filter(spawn => {
+    // `getActive` refuses a point outside the combat area (SPAWN-5), a carrier's at its live place included: a ship that has sailed off the map
+    // offers nothing, and a group with no point left is no group a bot may choose (`isEligibleSpawnpoint` -> `BFSpawnGroup::getActive`).
+    if (outsideArea && spawn.position && outsideArea(spawn.position[0], spawn.position[2])) return false;
     if (ai ? (spawn.carrierDown ?? spawn.inactive) : spawn.inactive) return false;
     // `OnlyForHuman` is no group of a bot's (`BFEnvironment::
     // isEligibleSpawnpoint` 0x085e51d0, group +0x27; SPAWN-27): FHSWEurope

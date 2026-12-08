@@ -17,7 +17,7 @@ import { combatMaterial } from './world-fields.js';
  * `russianhq1`, 1240 m outside the material pocket in the mod's own con —
  * every team-2 CoOp life began there and ended at ~16 s).
  */
-function outsideAreaOf(world) {
+export function outsideAreaOf(world) {
   const area = world.combatArea;
   if (!area?.active) return null;
   return (x, z) => !isInside(area.bounds, x, z)

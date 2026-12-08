@@ -44,6 +44,7 @@ import { newPathBudget } from './bot-route.js';
  *  for an A/B in the page (features/bot-path-budget). */
 const PATH_BUDGET_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nopathbudget');
 import { flagSide, spawnOffered } from './spawn-flags.js';
+import { outsideAreaOf } from './world-players.js';
 import { spawnReadyAt, waveSecondsLeft } from './spawn-timer.js';
 import { wantsSeat, SPAWN_STANDS } from './spawn-seat.js';
 import { EnemyStrengthTables } from './bot-strength.js';
@@ -536,7 +537,8 @@ export function createBotReferee(env) {
       const sideFlags = w.flags.filter(f => flagSide(f) === bot.team && !f.captureOnly);
       if (!sideFlags.some(seatPoint)) continue;
       const seatFor = spawn => u.spawnSeat(spawn, bot.team);
-      const offered = sideFlags.filter(f => spawnOffered(f, { ai: true, seatFor }));
+      const outsideArea = outsideAreaOf(w);
+      const offered = sideFlags.filter(f => spawnOffered(f, { ai: true, seatFor, outsideArea }));
       if (!offered.length) continue;
       const flag = chooseSpawnFlag(offered, f => referee.groupWeight(f, bot.team));
       const spawned = w.spawnPlayer(bot.playerId, { flag, advance: true, group: bot.team, ai: true, seatFor });
@@ -749,7 +751,11 @@ export function createBotReferee(env) {
     // point is nowhere for him, as before.
     const u = units();
     const seatFor = u?.spawnSeat ? spawn => u.spawnSeat(spawn, bot.team) : null;
-    const offered = f => (seatFor ? spawnOffered(f, { ai: true, seatFor }) : !f.inactive && !f.enterOnly);
+    const outsideArea = outsideAreaOf(w);
+    const inArea = f => !outsideArea || !f.spawns?.length
+      || f.spawns.some(s => !s.position || !outsideArea(s.position[0], s.position[2]));
+    const offered = f => (seatFor ? spawnOffered(f, { ai: true, seatFor, outsideArea })
+      : !f.inactive && !f.enterOnly && inArea(f));
     const teamFlags = w.flags.filter(f => flagSide(f) === bot.team && !f.captureOnly && offered(f));
     // The group is a roulette over the side's offered flags (`BotSpawner::findSuitableSpawnGroup`, bot-spawn-group.js).
     const flag = teamFlags.length
