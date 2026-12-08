@@ -379,3 +379,63 @@ Other lanes: the tractors that tow a deployable gun
 `veh.immobile` and `veh.deploy-hull-survived` in the same runs; both are the
 mobile-gun deploy (FHX-30). Whether a fall from a pad in the air costs hit
 points was not checked.
+
+## The 24th CM pack (2026-12-08)
+
+`第24回CM祭PACK`, a Japanese community pack, is FHSW 0.81 content: eight
+levels whose `Init.con` runs FHSW's chain (FHSW -> FH -> bf1942). They were
+installed into `Mods/FHSW` and baked with `mod_pipeline.py run --mod FHSW
+--levels ...`, then published with the dossiers, map images and loading art.
+
+| Level | Notes |
+|---|---|
+| Attack_on_Pearl_Harbor-1941 | The level's own `Akagi` engine turns at 0/0/0 and loads a Shokaku engine script the archive does not ship (CON-14), so the carrier is moored and silent, as in retail. Its three `99a_spawn02` pads stand at 450 m, so an unboarded `AichiVal` falls from them (SPAWN-28, SHIP-8). Both are accepted in the gate (f483d7fd2) |
+| Battle_of_Coral_sea-1942 | Its copy of FHSW's `AtagoPeteSpawner` fields `F1M2-Supply_CTP`, which had no model until d2302ebab |
+| Battle_of_Ferihegy | Five flags only the SinglePlayer layer declares (4c36c2dda) |
+| Begleitgrenadier-1944 | Binds both teams' kits in `Init/BegleitInfantry`, which its `Init.con` runs; it had no loadout until `kit.expanded_init` (row in the pipeline README's corpus). Ten kits, three of them the level's own |
+| Escape_from_Hell-1945 | Nothing level-specific |
+| Leyte_of_Kamikaze | Ships no AI data, so no bots. `A6M8c_Kamikaze`'s one bomb gun destroys the plane (`destroyVehicleWhenNoAmmo 1`). Each escort carrier's `Avenger` waits in the hangar under the deck until the elevator lever turns `GambierBayPlaneSelector`, so it cannot roll at rest, as in retail; accepted in the gate (a825ad9b7). Verified against recording `v4fphsqabv`: its hangars and fortress gun, which the level declares itself, drew nothing in the replay until the level's own placed objects were exported (below); the live replay audit now has no unaccepted major |
+| Project_Danny | Ships no AI data, so no bots |
+| Road_To_Ramelle-1944 | Seven flags only the SinglePlayer layer declares. `Allied_Home_Base` is authored under the ground (f97ffb7ed). `CivTrck`'s driver gun is a horn |
+
+**Commits.**
+- Dossiers: bb851c3f1, 8bc233c03.
+- Level bake: a341bb1ee, 30a30988d, 4c36c2dda, 6ca2db480, 15112b565.
+- Pipeline: 739f1070d.
+- Behaviour gate: 4e6061b60, f97ffb7ed, f483d7fd2.
+- Model catalogue: d2302ebab.
+- Search maps: 2e302646a.
+- Moored ships out of the boat maps: d996a3062. Thumbnails shot without the stage's button: b82d23126. Kits bound in a script `Init.con` runs: aaf6217b8. A file written again under another spelling: 339975dff. Tarawa's room parts skip without FH's glbs: 04446baaf. The audit's horn, lever and kamikaze readings: ab6472326, a825ad9b7. No damage to an object the round has not fielded: 58c1c5946. A level's own placed objects as models, and a subset re-extract that no longer overwrites `damage.json`: the commit that adds this line. Each has its row in [the pipeline README's regression corpus](../mod-extraction-pipeline/README.md).
+
+**What the pack moved in the rest of FHSW and FHSWEurope.**
+- **Flags.** Every game type's flags are now read (4c36c2dda). This re-baked Omaha_Charlie-Sector-1944, Arctic_Convoy-1942 and Midway-1942, with 63 levels in eleven trees measured.
+- **Catalogue.** It gained 201 FHSW rows (154 the pack's, 47 fielded by levels' own spawner copies elsewhere) and 16 in FHSWEurope.
+- **Spellings.** 25 files on this Mac's case-insensitive disk had kept another spelling than their rows', 23 in FHSW and 2 in FHSWEurope. They are now published under the rows' spellings.
+- **Replays of levels with their own objects.** A replay draws hulls from the models catalogue, which held none of the objects a level declares and places itself. 75 such templates on 19 levels in seven trees are now exported per level and live, among them Leyte's hangars and fortress gun and Pearl Harbor's five battleships, with 14 chain templates the stale FHSW, GCMOD and Secret Weapons catalogues lacked: 89 rows.
+- **Arctic_Convoy-1942.** Its search maps are drawn for a 4096 m world inside an 8192 m one, so they are refused as retail refuses them (2e302646a). Its moored ships are no longer painted into the boat maps. Its Ar196s no longer die at load from the Tirpitz's parked shell objects drowning under her.
+
+**This Mac's FHSW install is not the one the live tree was built from.** Its
+archives lack content for about a dozen levels the live tree has. Tulagi_Island,
+Kiew, Nuenen-1944, Cretan_Village, A_Day_of_Zitadelle, Soletschnogorsk-1941 and
+Todtenbruch-1944 name loading pictures no archive here holds. Soletschnogorsk and
+Todtenbruch's `randomGerman_Helmets1`/`3` and Cretan Village's smoke pickups
+resolve no mesh. The kit variants of The_Attack_on_Carentan-1944,
+Operation_Lilliput, Spurning_Fate-1945 and Stashuv_Area are not found. The
+CrossOver bottle holds the same archives. A run here therefore rewrites FHSW's
+tree-wide lists without them: `kits.json`, `viewmodels/skins.json`, the
+`maps.json` loading rows, and `_shared`'s vehicle tables, HUD pack and damage.
+
+The pack was published as live plus what it adds: every live entry unchanged,
+the pack's levels, kits, vehicles, sounds and rigs added. The local tree took
+the same merged lists.
+
+**Behaviour gate** (`v_behaviour_new`, `--quick`, the eight and the three re-baked levels).
+
+| Finding | What it is |
+|---|---|
+| `air.no-throttle` | Leyte's `Avenger`, stowed in the hangar by the plane selector (above). Accepted |
+| `air.roll-damaged` | Leyte's `AvengerBomber` and Danny's `Bf110-A`. This is the audit's taxi test over the level's ground, not the page |
+| `bots.stuck` | One bot each on Road_To_Ramelle and Arctic_Convoy. Bot behaviour is secondary |
+| Other minors | The horn, the elevator lever, the kamikaze, and the Ar196 drift were fixed as above |
+
+No blockers or majors remained open. The quick gate is a sample, not a scorecard tier.

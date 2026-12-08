@@ -151,6 +151,36 @@ class RecipeShape(unittest.TestCase):
         self.assertNotIn("poses_matrix", [s.name for s in M.select_steps(None, None, M.MODS["fh"])])
         del dc
 
+    def test_a_subset_extract_moves_its_templates_files_and_nothing_tree_wide(self):
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        scratch, tree = d / "scratch", d / "tree"
+        scratch.mkdir(); tree.mkdir()
+        for name, body in (("Essen_Silos.glb", b"glb"), ("Essen_Silos.report.json", b"{}"),
+                           ("damage.json", b"subset table"), ("models.json", b"[]")):
+            (scratch / name).write_bytes(body)
+        (tree / "damage.json").write_bytes(b"the tree's table")
+        self.assertEqual(M.copy_changed(scratch, tree), ["Essen_Silos.glb", "Essen_Silos.report.json"])
+        self.assertEqual((tree / "damage.json").read_bytes(), b"the tree's table")
+        self.assertFalse((tree / "models.json").exists())
+
+    def test_every_mod_exports_its_levels_own_placed_objects(self):
+        # Leyte of Kamikaze's hangars and fortress gun: declared by the level
+        # alone, placed by its spawners, drawn by nothing in a replay until the
+        # step ran for every mod (2026-12-08). Scoped to the run's levels; the
+        # re-declared vehicles only where the mod has them.
+        step = M.step_by_name("level_variants")
+        self.assertFalse(step.when)
+        for cfg in M.MODS.values():
+            self.assertIn("level_variants", [s.name for s in M.select_steps(None, None, cfg)], cfg.id)
+        fhsw = M.build_argv(step, M.Context(cfg=M.MODS["fhsw"], levels=["leyte_of_kamikaze"],
+                                            level_names=["Leyte_of_Kamikaze"]))[0]
+        self.assertEqual(fhsw[fhsw.index("--levels") + 1], "Leyte_of_Kamikaze")
+        self.assertNotIn("--all-levels", fhsw)
+        self.assertNotIn("--redeclared", fhsw)
+        xpack2 = M.build_argv(step, M.Context(cfg=M.MODS["xpack2"], levels=["raid_on_agheila"]))[0]
+        self.assertIn("--redeclared", xpack2)
+
     def test_a_plain_run_bakes_only_levels_with_no_scene_and_force_rebakes(self):
         ctx = M.Context(cfg=M.MODS["fh"], levels=["a"], level_names=["A"])
         argv = M.build_argv(M.step_by_name("levels"), ctx)[0]

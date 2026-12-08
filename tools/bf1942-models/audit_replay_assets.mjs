@@ -29,7 +29,9 @@ import { GPU_ARGS } from './gpu_args.mjs';
 //                                  manifest lists: fix the base model's gap
 //   info  `asset.optional-probe`   a cockpit or wreck the manifest says was
 //                                  never exported (no `cockpit`, no `variants`
-//                                  row of configuration `wreck`)
+//                                  row of configuration `wreck`), or a level's
+//                                  prefetch list `<level>/assets.json`, which
+//                                  viewer/asset-prefetch.js treats as optional
 //   info  `api.error`              a `/stats/*` response, not an asset
 //
 // Output (`--json`): { base, recordings: [{slug, mod, level, url, duration_s,
@@ -132,6 +134,14 @@ export function routeFinding({ path, status, trees = [path], present = false,
   }
   const probed = trees.length > 1 ? ` (probed as ${trees.join(', ')})` : '';
   const base = String(cls.template ?? '').replace(/\.(cockpit|wreck)$/, '').toLowerCase();
+  // A level's prefetch list is a convenience the page asks for and does
+  // without (viewer/asset-prefetch.js); capture_level_assets.mjs writes it for
+  // a level on request, so most levels have none. Leyte of Kamikaze's live run
+  // filed it as an extraction gap (2026-12-08).
+  if (cls.kind === 'level' && /\/assets\.json$/.test(cls.template ?? '')) {
+    return { ...f, severity: 'info', cause_key: 'asset.optional-probe',
+      evidence: `${status} ${path}; a level's prefetch list is optional (viewer/asset-prefetch.js), probed by design` };
+  }
   if (cls.kind === 'cockpit' && noCockpit.has(`${base}.cockpit.glb`)) {
     return { ...f, severity: 'info', cause_key: 'asset.optional-probe',
       evidence: `${status} ${path}; the manifest says ${base} has no cockpit` };

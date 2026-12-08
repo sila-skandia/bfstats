@@ -1551,6 +1551,12 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     tasks = []
     for name in args.templates:
+        if library.object(name) is None:
+            # A name no archive of the chain declares: said, not skipped in
+            # silence (a shell that passed five names as one word got an
+            # empty run and no line saying why, 2026-12-08).
+            print(f"  {name}: no such template in {args.mod}'s chain; skipping", file=sys.stderr)
+            continue
         available_configurations = library.available_configurations(name)
         requested_configurations = (
             available_configurations

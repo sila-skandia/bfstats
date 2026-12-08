@@ -89,7 +89,7 @@ class ModConfig:
     kit_flags: tuple[str, ...] = ()   # extra extract_kits.py flags
     level_all: bool = True       # pass --level-all to extract_all (30k reskin glbs on a big mod)
     pose_matrix: bool = False    # DC mods: also the soldier x weapon matrix export
-    level_variants: bool = False  # a level of the mod re-declares a vehicle the chain declares
+    level_variants: bool = False  # a level of the mod re-declares a vehicle the chain declares (`--redeclared`)
     note: str = ""
 
 
@@ -142,8 +142,8 @@ class Step:
     `cmds` are argv templates. Tokens: `{M}` install name, `{id}` tree id,
     `{models}`, `{maps}`, `{shared}` tree roots (relative to this folder),
     `{jobs}`, `{port}`, `{scratch}`; a token that is exactly `{levels...}`,
-    `{kit_flags...}`, `{level_all...}`, `{skip_existing...}` or `{soldiers...}`
-    expands to several arguments. `{skip_existing...}` is `--skip-existing`
+    `{kit_flags...}`, `{level_all...}`, `{redeclared...}`, `{skip_existing...}` or
+    `{soldiers...}` expands to several arguments. `{skip_existing...}` is `--skip-existing`
     unless the run is `--force-steps`: a `run` over a tree whose levels were
     baked by hand bakes only the levels that have no scene yet, and a deliberate
     re-bake (an exporter fix) says so with `--force-steps`.
@@ -218,13 +218,15 @@ STEPS: tuple[Step, ...] = (
        after=("models",), touches_models=True,
        fixes="a CTF level flew vanilla's flags (DC Final's Al Nas: the Soviet flag "
              "where DesertCombat's atlas has the Iraqi one)"),
-    _s("level_variants", "A level's re-declaration of a chain vehicle, as its own model variant",
-       cmds=(("python3", "extract_level_variants.py", "--mod", "{M}", "--all-levels",
-              "--out", "{scratch}", "--install", "{models}"),),
-       needs=("{models}/models.json",), after=("models",), when="level_variants",
+    _s("level_variants", "A level's own placed objects and its re-declared vehicles, as models of the level",
+       cmds=(("python3", "extract_level_variants.py", "--mod", "{M}", "--levels", "{levels...}",
+              "{redeclared...}", "--out", "{scratch}", "--install", "{models}"),),
+       needs=("{models}/models.json",), after=("models",),
        touches_models=True,
        fixes="a replay on the level draws the chain's vehicle: Raid on Agheila's SAS Willy "
-             "(rear gunner, M1919A4) was vanilla's jeep"),
+             "(rear gunner, M1919A4) was vanilla's jeep; a replay drew nothing for a template "
+             "the level declares alone and places (Leyte of Kamikaze's hangars and fortress gun, "
+             "75 templates on 19 levels in seven trees, 2026-12-08)"),
     _s("levels", "Level bakes: scene.glb, scene.json, terrain, sky, sounds, vehicle tables",
        cmds=(("python3", "extract_maps_all.py", "--mod", "{M}", "--levels", "{levels...}",
               "{skip_existing...}", "-j", "{jobs}", "--out", "{maps}"),),
@@ -677,6 +679,7 @@ def build_argv(step: Step, ctx: Context, game_dir: bool = True,
         "{levels...}": list(ctx.level_names or ctx.levels),
         "{kit_flags...}": list(ctx.cfg.kit_flags),
         "{level_all...}": _level_all_flags(ctx),
+        "{redeclared...}": ["--redeclared"] if ctx.cfg.level_variants else [],
         "{skip_existing...}": [] if ctx.force else ["--skip-existing"],
         "{soldiers...}": ctx.soldiers(),
     }
@@ -953,15 +956,23 @@ class ThumbGuard:
         return n
 
 
+#: What an `extract_models.py` run writes for the whole tree, not for the
+#: templates it was given: a subset run's copy never replaces the tree's.
+TREE_WIDE_OUTPUTS = frozenset({"models.json", "damage.json"})
+
+
 def copy_changed(scratch: Path, tree: Path) -> list[str]:
     """Copy files from a scratch extract into the tree where the bytes differ.
 
-    Only per-template outputs move: `models.json` and anything in a
-    subdirectory stay behind. Returns the names written.
+    Only per-template outputs move: `models.json`, `damage.json` (the whole
+    chain's table, which every run writes) and anything in a subdirectory stay
+    behind. Returns the names written. A subset run once replaced four trees'
+    `damage.json` with the table of an install the tree was not built from
+    (2026-12-08); the table is the models step's alone.
     """
     written = []
     for src in sorted(scratch.iterdir()):
-        if not src.is_file() or src.name == "models.json":
+        if not src.is_file() or src.name in TREE_WIDE_OUTPUTS:
             continue
         dst = tree / src.name
         if dst.is_file() and dst.read_bytes() == src.read_bytes():

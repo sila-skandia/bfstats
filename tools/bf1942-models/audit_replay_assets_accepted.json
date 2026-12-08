@@ -58,5 +58,107 @@
   "cause_key": "asset.extraction-gap",
   "template_or_kit": "ParatrooperSpawnObject",
   "evidence": "Declared in no .con on the FHSWEurope chain (not in the object library at all): an engine-made object the recorder replicates. Nothing for any extractor to write (checked 2026-10-19)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "DestroyAlliedFleet",
+  "evidence": "A DestroyTargetObjective (Leyte_of_Kamikaze ObjectiveMode/ObjectiveSpawnerTemplates.con): an objective's logic, no geometry, nothing to extract. The replay asks models/ for every hull life and gets nothing by design (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "DestroyFortressGun",
+  "evidence": "As DestroyAlliedFleet: an objective's logic, no geometry, nothing to extract. The replay asks models/ for every hull life and gets nothing by design (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "DestroyLeyte_hangar",
+  "evidence": "As DestroyAlliedFleet: an objective's logic, no geometry, nothing to extract. The replay asks models/ for every hull life and gets nothing by design (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "DestroyLeyte_hangar_PT1",
+  "evidence": "As DestroyAlliedFleet: an objective's logic, no geometry, nothing to extract. The replay asks models/ for every hull life and gets nothing by design (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "DestroyLeyte_hangar_PT2",
+  "evidence": "As DestroyAlliedFleet: an objective's logic, no geometry, nothing to extract. The replay asks models/ for every hull life and gets nothing by design (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "DestroyLeyte_hangar_PT3",
+  "evidence": "As DestroyAlliedFleet: an objective's logic, no geometry, nothing to extract. The replay asks models/ for every hull life and gets nothing by design (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "DestroyMusahi",
+  "evidence": "As DestroyAlliedFleet: an objective's logic, no geometry, nothing to extract. The replay asks models/ for every hull life and gets nothing by design (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "Composite",
+  "evidence": "An ANDCompositeObjective (Leyte_of_Kamikaze ObjectiveMode/ObjectiveSpawnerTemplates.con): objective logic with no geometry (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "Composite2",
+  "evidence": "As Composite: objective logic with no geometry (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "JPobj1",
+  "evidence": "A PlayerControlObject with no addTemplate and no geometry (Leyte_of_Kamikaze Objects/JPshipOBJ1/Objects.con): the objective's hit-point holder, nothing to draw (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "USobj1",
+  "evidence": "As JPobj1 (Leyte_of_Kamikaze Objects/USshipOBJ1/Objects.con): a geometry-less objective PCO (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "USobj1_killerPCO",
+  "evidence": "A PlayerControlObject of an engine (DirectorAxis_Engine) and a SupplyDepot (USobj1_killer), no geometry (Leyte_of_Kamikaze Objects/USshipOBJ1/Objects.con, checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "AlliedFleet_DummyPCO",
+  "evidence": "A geometry-less dummy PCO an ObjectSpawner places for the fleet objective (Leyte_of_Kamikaze Objects/Obj/Objects.con, checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "AxisFleet_DummyPCO",
+  "evidence": "As AlliedFleet_DummyPCO: a geometry-less dummy objective PCO (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "2ndAlliedFleetPCO",
+  "evidence": "As AlliedFleet_DummyPCO: a geometry-less dummy objective PCO (checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "SeamineIconPCO",
+  "evidence": "A minimap-icon PlayerControlObject of PenetrateExplosion_Engine alone, no geometry (FHSW objects.rfa objects/Vehicles/sea/Common/Weapons.con, checked 2026-12-08)."
+ },
+ {
+  "check": "replay.asset",
+  "cause_key": "asset.extraction-gap",
+  "template_or_kit": "SeamineIconPCOAlliedMother",
+  "evidence": "As SeamineIconPCO: an engine and its icon spawner, no geometry (checked 2026-12-08)."
  }
 ]

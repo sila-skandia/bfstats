@@ -23,6 +23,21 @@ import mod_pipeline as M  # noqa: E402
 GAME = Path.home() / ".wine/drive_c/EA Games/Battlefield 1942"
 HAVE_FH = (GAME / "Mods" / "FH").is_dir()
 FH_TREE = ROOT / "viewer" / "maps" / "mods" / "fh" / "maps.json"
+FH_MODELS = ROOT / "viewer" / "models" / "mods" / "fh"
+
+
+def tree_on_disk(models: Path) -> bool:
+    """Whether a tree's model glbs are here, not just its lists. A thin
+    checkout (`hydrate_tree.py` not run; the pipeline README, "A thin
+    checkout") holds a tree's manifests and a few of its files: this Mac's FH
+    tree had 10 of the 799 glbs its `models.json` names, so every probe read
+    n/a and the live test failed on the machine, not on the tree."""
+    import json  # noqa: PLC0415
+    try:
+        rows = [e["glb"] for e in json.loads((models / "models.json").read_text()) if e.get("glb")]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return bool(rows) and sum((models / g).is_file() for g in rows) >= 0.9 * len(rows)
 
 
 class CorpusTable(unittest.TestCase):
@@ -152,7 +167,8 @@ class FromTheArchives(unittest.TestCase):
         self.assertLess(found[0].time_to_get_control, 9999)
 
 
-@unittest.skipUnless(FH_TREE.is_file(), "needs the extracted FH tree")
+@unittest.skipUnless(FH_TREE.is_file() and tree_on_disk(FH_MODELS),
+                     "needs the extracted FH tree on disk (a thin checkout: hydrate_tree.py --mod fh)")
 class LiveProbesOnFh(unittest.TestCase):
     def test_every_probe_passes_or_is_not_applicable_on_fh(self):
         ctx = M.Context(cfg=M.MODS["fh"])

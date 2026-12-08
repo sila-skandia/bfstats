@@ -60,6 +60,10 @@ results.routed = {
     present: false, ...manifests }),
   cockpitByDesign: routeFinding({ path: 'models/mods/fhsweurope/Flak30.cockpit.glb', status: 404,
     present: false, ...manifests }),
+  prefetchList: routeFinding({ path: 'maps/mods/fhsw/leyte_of_kamikaze/assets.json', status: 404,
+    present: false, ...manifests }),
+  levelFile: routeFinding({ path: 'maps/mods/fhsw/leyte_of_kamikaze/load.webp', status: 404,
+    present: false, ...manifests }),
   api: routeFinding({ path: 'stats/recordings/8uv24yb8hp/views', status: 401, ...manifests }),
   page: routeFinding({ path: 'favicon.ico', status: 404, ...manifests }),
 };

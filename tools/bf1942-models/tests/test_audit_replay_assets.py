@@ -128,6 +128,13 @@ class RoutingTests(unittest.TestCase):
         r = self.route("wreckOfUnlisted")
         self.assertEqual((r["severity"], r["cause_key"]), ("minor", "asset.follows-base-gap"))
 
+    def test_a_levels_prefetch_list_is_a_probe_and_its_other_files_are_not(self) -> None:
+        # Leyte of Kamikaze's live run (2026-12-08): the page asks every level
+        # for `assets.json` and does without it (viewer/asset-prefetch.js).
+        r = self.route("prefetchList")
+        self.assertEqual((r["severity"], r["cause_key"]), ("info", "asset.optional-probe"))
+        self.assertEqual(self.route("levelFile")["cause_key"], "asset.extraction-gap")
+
     def test_api_rows_are_info_and_page_rows_are_dropped(self) -> None:
         self.assertEqual(self.route("api")["cause_key"], "api.error")
         self.assertIsNone(self.route("page"))
