@@ -299,6 +299,22 @@ class LevelObjectSpawnerTests(unittest.TestCase):
         self.assertIn("p38-r", level_object_spawned(level))
         self.assertNotIn("p38-r", spawned_templates(level))
 
+    @unittest.skipUnless((FHSW_LEVELS / "Battle_of_Coral_sea-1942.rfa").is_file(),
+                         "no 24th CM pack")
+    def test_a_level_copy_of_a_mod_spawner_fields_its_own_plane(self) -> None:
+        # The pack's Coral Sea re-declares FHSW's `AtagoPeteSpawner` (global
+        # copy: `F1M2`) to field `F1M2-Supply_CTP`. The level's copy wins in
+        # the game (LOAD-2); the catalogue's union must carry it, or the float
+        # plane has no model and no wreck.
+        from extract_models import fielded_templates, level_object_spawned  # noqa: PLC0415
+        level = [("Battle_of_Coral_sea-1942", FHSW_LEVELS / "Battle_of_Coral_sea-1942.rfa")]
+        self.assertIn("f1m2-supply_ctp", level_object_spawned(level))
+        library = ObjectLibrary()
+        library.objects["f1m2-supply_ctp"] = mock.Mock(kind="PlayerControlObject")
+        self.assertIn("f1m2-supply_ctp", fielded_templates(level, [], library, None, set()))
+        self.assertNotIn("f1m2-supply_ctp",
+                         fielded_templates(level, [], ObjectLibrary(), None, set()))
+
 
 @unittest.skipUnless(INSTALLED, "no BF1942 install")
 @unittest.skipIf(MAPS is None, "no published maps tree with a vehicle-sounds.json")

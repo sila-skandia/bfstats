@@ -829,6 +829,36 @@ def level_kit_weapon_templates(objects: ArchivePool, library: con_mod.ObjectLibr
     return found
 
 
+def fielded_templates(levels: list[tuple[str, Path]], chain: list[Path],
+                      library: con_mod.ObjectLibrary, objects: ArchivePool,
+                      own_levels: set[str] | frozenset[str]) -> set[str]:
+    """Everything the game puts in the world on its own word, lower case: the
+    `spawned` set `catalogue` admits whatever folder declares it.
+
+    A mode's spawners (`spawned_templates`), the spawners a level declares in
+    its own `objects/` (`level_object_spawned`), a hull's own spawners
+    (`carried_templates`), what a weapon fires (`weapon_fielded_templates`) and
+    what a kit carries (`kit_weapon_templates`). `extract_all.select_templates`
+    and `--list` both ask this, so the catalogue and the audit that reads it
+    cannot disagree.
+
+    The level's own spawners matter because a level template wins over the
+    mod's (LOAD-2), and the library keeps the mod's: the 24th CM pack's Coral
+    Sea re-declares FHSW's `AtagoPeteSpawner` to field `F1M2-Supply_CTP`,
+    where the global copy fields `F1M2`. Read from the library alone the
+    `_CTP` float plane was fielded by nothing, had no model and no wreck, and
+    every one shot down asked two trees for a wreck glb that 404'd. As in
+    `carried_templates`, only a `PlayerControlObject` counts from there: DC's
+    Medina Ridge fields its `flagkillsimple` trigger prop the same way.
+    """
+    level_spawned = {name for name in level_object_spawned(levels)
+                     if (template := library.object(name)) is not None
+                     and template.kind.lower() == "playercontrolobject"}
+    return (spawned_templates(levels, chain) | level_spawned
+            | carried_templates(library) | weapon_fielded_templates(library)
+            | kit_weapon_templates(library, objects, own_levels))
+
+
 def catalogue(objects: ArchivePool, library: con_mod.ObjectLibrary, *,
               spawned: set[str] | frozenset[str] = frozenset(),
               own_levels: set[str] | frozenset[str] | None = None,
@@ -1505,11 +1535,8 @@ def main() -> int:
     if args.list:
         own_levels = {stem.lower() for stem, _ in discover_levels(chain[:1])}
         for name, category, source in catalogue(objects, library,
-                                                spawned=(spawned_templates(levels, chain)
-                                                         | carried_templates(library)
-                                                         | weapon_fielded_templates(library)
-                                                         | kit_weapon_templates(
-                                                             library, objects, own_levels)),
+                                                spawned=fielded_templates(
+                                                    levels, chain, library, objects, own_levels),
                                                 own_levels=own_levels):
             print(f"{category:12s} {name:28s} {source}")
         return 0
