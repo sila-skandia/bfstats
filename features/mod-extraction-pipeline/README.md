@@ -291,6 +291,15 @@ Two commands make such a tree whole before a run:
    whole extraction again. Then `run --levels <new>` re-runs what the new levels
    move, with `--delta` where the extractor has it.
 
+`store_glbs.py <tree>` hashes every per-tree glb the tree's manifests name,
+not only the rows a run added. Over a tree whose per-tree glbs are not the
+bytes the volume's store holds (this Mac's bf1918, DC Final, FinnWars, GCMOD
+and vanilla trees on 2026-12-08), it re-pointed every row at a new local blob:
+5,500 blobs, 280 MB, and manifests that would have swapped the live models for
+this checkout's older copies. Run it over a tree you have hydrated, or publish
+the live manifest plus your own rows' shas; the stray manifests were restored to
+the live shas and the blobs deleted.
+
 A level addition that installs new archives also moves steps whose inputs the
 state cannot see: `collision`, `vehicle_ai` and `weapon_sounds` read every
 installed level, `bot_names` every level's `Skirmish.con`, `effects` every
