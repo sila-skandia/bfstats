@@ -17,7 +17,7 @@ import { TIME_DEFAULT } from './hud.js';
  * `bfmap`, `bust`, `cameraHeading`, `deployHoverBtn`, `deployHoverVar`,
  * `deployKit`, `deployRejoin`, `deployTeamId`, `drawFullMap`,
  * `feedTicketVars`, `fullmapBox`, `fullmapCanvas`, `hudPack`, `hudPaths`, `respawnHud`,
- * `KIT_ROW_KEYS`, `KIT_ACTIVE_ROW_KEYS`, `kitLoadout`, `kitRowLabelFor`,
+ * `bots`, `roomClient`, `world`, `KIT_ROW_KEYS`, `KIT_ACTIVE_ROW_KEYS`, `kitLoadout`, `kitRowLabelFor`,
  * `kitActiveLabelFor`, `loadouts`, `loadoutsLoad`,
  * `scoreFromSpawn`, `setScoreboard`, `sprite`, `teamNation`,
  * `updateKitAriaLabels`, `worldReady`.
@@ -318,12 +318,36 @@ export function createDeployScreen(page) {
     return el.texture;
   }
 
-  /** The string a text leaf shows. The counts are the game's live player
-   *  tallies, which are all zero for a man alone on the server; the commit
+  /** `Kit/NrOf<class>`: the other living soldiers on the viewed team whose kit is
+   *  that row's kit (`SpawnInterface::update` tallies them by kit slot). Bots
+   *  and a room's remote players count; the local player never does. */
+  const NROF_ROLE = { Scout: 'scout', Assault: 'assault', AT: 'antitank', Medic: 'medic', Engineer: 'engineer' };
+  function kitCount(cls) {
+    const role = NROF_ROLE[cls];
+    const team = page.deployTeamId;
+    const kit = role ? String(page.kitLoadout(team, role).kit || '').toLowerCase() : '';
+    if (!kit) return 0;
+    let n = 0;
+    for (const bot of page.bots || []) {
+      if (bot.team === team && String(bot.kit || '').toLowerCase() === kit
+          && !page.world?.armorOf(bot.playerId)?.destroyed) n++;
+    }
+    const client = page.roomClient;
+    if (client?.remoteSlots) {
+      for (const slot of client.remoteSlots()) {
+        const p = client.remotePlayer?.(slot);
+        if (p && p.alive && client.teamOf(slot) === team && String(p.kit || '').toLowerCase() === kit) n++;
+      }
+    }
+    return n;
+  }
+
+  /** The string a text leaf shows. The counts are the other living soldiers
+   *  on the viewed team in each kit (`kitCount`); the commit
    *  button reads LOADING while the scene still streams. */
   function deployText(el, vars) {
     if (el.key === 'RESPAWN_SUICIDE' && !page.worldReady) return 'LOADING';
-    if (el.var && /^Kit\/NrOf/.test(el.var)) return '0';
+    if (el.var && /^Kit\/NrOf/.test(el.var)) return String(kitCount(el.var.slice(8)));
     // The five kit-row labels: the level's kit for the row, its own
     // `setKitName` resolved through the mod chain's lexicon — not the leaf's
     // own text, which is the menu's string for the class, and a mod re-points

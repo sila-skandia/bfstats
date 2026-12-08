@@ -3487,10 +3487,12 @@ const playReady = () => {
 };
 const deployScreen = createDeployScreen(bag(
   from(() => hudFeed, `hudPack respawnHud sprite`),
+  from(() => referee, `bots`),
+  from(() => level, `world`),
   { get worldReady() { return playReady(); } },
   // The authority-mode reinforcement countdown (`net-room.js` `spawnCountdown`);
   // `room` is created below, so this reads it lazily at paint time.
-  from(() => room, `spawnCountdown serverPreGame statusPlate warningPlate`),
+  from(() => room, `roomClient spawnCountdown serverPreGame statusPlate warningPlate`),
   from(() => mapSurfaces, `bfmap cameraHeading drawFullMap fullmapBox fullmapCanvas teamNation`),
   from(() => scoreboard, `scoreFromSpawn setScoreboard`),
   from(() => soldierKit, `KIT_ROW_KEYS KIT_ACTIVE_ROW_KEYS kitLoadout kitRowLabelFor kitActiveLabelFor loadouts loadoutsLoad`),
