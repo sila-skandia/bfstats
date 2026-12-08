@@ -2552,30 +2552,94 @@ def _build_flag_cloth(builder, assembler, meshes, library, geometry_name: str | 
     return anchor, cloths
 
 
+def _layers(info: LevelInfo) -> list:
+    """The level's gameplay layers, each once, the default first."""
+    seen: set[int] = set()
+    out = []
+    for layer in [info.gameplay, *info.modes.values()]:
+        if id(layer) not in seen:
+            seen.add(id(layer))
+            out.append(layer)
+    return out
+
+
+def flag_template_scripts(info: LevelInfo) -> list[str]:
+    """Every layer's `ControlPointTemplates` scripts, the default layer's
+    first, each once: what the bake's object library reads its flags from.
+
+    A layer's flags live in its own directory, and another game type may
+    declare a flag the default never does: FHSW's Battle_of_Ferihegy and
+    Road_To_Ramelle-1944 declare their SinglePlayer bases only in
+    `SinglePlayer/ControlPointTemplates.con`, and vanilla Wake its Ctf
+    `Allies_Base` only in `Ctf/`. With the default's file alone those
+    placements resolved to nothing and stood no pole in their mode: 63
+    exported levels in eleven trees had one (2026-12-08). The first `create`
+    of a name owns it, as in a load, so the default's flags keep theirs.
+    """
+    out: dict[str, str] = {}
+    for layer in _layers(info):
+        for path in layer.control_point_template_files:
+            out.setdefault(path.lower(), path)
+    return list(out.values())
+
+
+def drop_shadowed_control_points(info: LevelInfo, earlier: dict[str, str]) -> list[str]:
+    """Take out of every layer the control point templates whose name a
+    script the load ran before the game type's already created as something
+    else, and return their names.
+
+    `earlier` maps each template name the level's `Init.con` reach and the
+    mod's `objects/` declare (lower case) to its kind: the library before any
+    game type's script. A later `create` of a taken name makes nothing and
+    configures nothing (ledger LOAD-1), so `Object.create <name>` in the
+    layer's `ControlPoints.con` makes the earlier object, and no flag. Three
+    exported levels do it (2026-12-08): BF1918 Liberation_of_Roeselare's
+    Conquest `Harbour` is the level's own harbour sound
+    (`Sounds/Harbour.con`), FHSWEurope adak_race's Conquest `USbase` is
+    vanilla's CTF flag base, and BF1918 Desert_Winds' Tdm and SinglePlayer
+    `mine` the Minensuchboot's sea-mine projectile. The placement stands as
+    that object in its layers instead (`union_mode_statics`).
+    """
+    dropped: set[str] = set()
+    for layer in _layers(info):
+        for name in list(layer.control_point_templates):
+            kind = earlier.get(name)
+            if kind is not None and kind.lower() != "controlpoint":
+                del layer.control_point_templates[name]
+                dropped.add(name)
+    return sorted(dropped)
+
+
 def detach_flag_cloth(library, info: LevelInfo) -> int:
-    """Strip the `AnimatedFlag` child off every control point template.
+    """Strip the `AnimatedFlag` child off every control point template any
+    layer places.
 
     The cloth is a skinned mesh and `_build_flag_cloth` builds it separately;
     left in place the assembler would also emit it as a rigid child at its
     authoring pose, which is the flat sheet straddling the pole. The pole
     itself — the template's own `geometry` — is untouched, so a control point
-    whose cloth cannot be built still gets its pole.
+    whose cloth cannot be built still gets its pole. Every layer, not only the
+    default: a flag only another game type places is baked too
+    (`union_control_points`), and BF1918 Monte_Piana's two Tdm flags and
+    Mauerfall's two Ctf flags kept their sheet when only the default's were
+    stripped.
 
     Returns how many templates were stripped.
     """
     stripped = 0
-    for inst in info.gameplay.control_points:
-        tpl = info.gameplay.template_for(inst)
-        if tpl is None or not tpl.flag_child:
-            continue
-        obj = library.objects.get(inst.template.lower())
-        if obj is None or not obj.children:
-            continue
-        wanted = tpl.flag_child.lower()
-        keep = [c for c in obj.children if c.template.lower() != wanted]
-        if len(keep) != len(obj.children):
-            obj.children = keep
-            stripped += 1
+    for layer in _layers(info):
+        for inst in layer.control_points:
+            tpl = layer.template_for(inst)
+            if tpl is None or not tpl.flag_child:
+                continue
+            obj = library.objects.get(inst.template.lower())
+            if obj is None or not obj.children:
+                continue
+            wanted = tpl.flag_child.lower()
+            keep = [c for c in obj.children if c.template.lower() != wanted]
+            if len(keep) != len(obj.children):
+                obj.children = keep
+                stripped += 1
     return stripped
 
 
@@ -3132,6 +3196,27 @@ def union_mode_statics(info: LevelInfo, library=None) -> list[tuple]:
                 order.append((inst, {layer}))
             else:
                 order[at][1].add(layer)
+    if library is not None:
+        # A `ControlPoints.con` placement whose template the layer does not
+        # make a point of, but the load knows as scenery, is that scenery:
+        # `Object.create` makes whatever owns the name
+        # (`drop_shadowed_control_points`, Desert_Winds' sea mine).
+        for layer_name, layer in info.modes.items():
+            for inst in layer.control_points:
+                if layer.template_for(inst) is not None:
+                    continue
+                template = library.object(inst.template)
+                if template is None or is_gameplay_kind(template.kind):
+                    continue
+                key = _static_key(inst)
+                if key in shared:
+                    continue
+                at = index.get(key)
+                if at is None:
+                    index[key] = len(order)
+                    order.append((inst, {layer_name}))
+                else:
+                    order[at][1].add(layer_name)
     out: list[tuple] = []
     for inst, found in order:
         modes = [name for name in layers if name in found]

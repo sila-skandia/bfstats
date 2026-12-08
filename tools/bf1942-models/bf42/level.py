@@ -1359,6 +1359,10 @@ class GameplayObjects:
     mode: str = ""
     control_points: list[StaticInstance] = field(default_factory=list)
     control_point_templates: dict[str, ControlPointTemplate] = field(default_factory=dict)
+    # The archive paths `control_point_templates` was read from, in run
+    # order: where the bake's object library finds this layer's flags
+    # (`extract_map.flag_template_scripts`).
+    control_point_template_files: list[str] = field(default_factory=list)
     soldier_spawns: list[StaticInstance] = field(default_factory=list)
     soldier_spawn_templates: dict[str, SoldierSpawnTemplate] = field(default_factory=dict)
     # From `<mode>/spawnPointManagerSettings.con`: group -> side (1 or 2).
@@ -1474,24 +1478,32 @@ def load_gameplay_objects(files: LevelFiles, mode: str | None = None,
     if not mode and not sources:
         return out
 
+    read_from: dict[str, list[str]] = {}
+
     def text(base: str) -> str:
         runs = (sources or {}).get(base.lower())
+        hits = read_from.setdefault(base.lower(), [])
         if runs is not None:
             parts = []
             for rel in runs:
                 hit = files.find(rel if rel.lower().endswith(".con")
                                  else f"{rel}.con")
                 if hit:
+                    hits.append(hit)
                     parts.append(files.read(hit).decode("latin-1", "replace"))
             return "\n".join(parts)
         if not mode:
             return ""
         hit = files.find(f"{mode}/{base}.con")
-        return files.read(hit).decode("latin-1", "replace") if hit else ""
+        if not hit:
+            return ""
+        hits.append(hit)
+        return files.read(hit).decode("latin-1", "replace")
 
     out.control_points = parse_static_objects(text("ControlPoints"), strict)
     out.control_point_templates = parse_control_point_templates(
         text("ControlPointTemplates"))
+    out.control_point_template_files = read_from["controlpointtemplates"]
     out.soldier_spawns = parse_static_objects(text("SoldierSpawns"), strict)
     out.soldier_spawn_templates = parse_soldier_spawn_templates(
         text("SoldierSpawnTemplates"))

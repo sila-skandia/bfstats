@@ -535,6 +535,143 @@ class FlagClothTests(unittest.TestCase):
         self.assertEqual([c.template for c in library.objects["the_airfield"].children],
                          ["SomeOtherPart"])
 
+    def test_a_flag_only_another_layer_places_is_detached(self) -> None:
+        """BF1918 Monte_Piana's two Tdm flags: the default layer places
+        neither, the bake stands both (`union_control_points`), and each kept
+        its flat sheet while only the default's were stripped."""
+        library, info = self._setup()
+        tdm = info.gameplay
+        info.gameplay = GameplayObjects(mode="Conquest")
+        info.modes = {"Conquest": info.gameplay, "Tdm": tdm}
+        self.assertEqual(extract_map.detach_flag_cloth(library, info), 1)
+        self.assertEqual(library.objects["the_airfield"].children, [])
+
+
+class _Files:
+    """The `LevelFiles` methods `load_gameplay_objects` uses."""
+
+    def __init__(self, blobs: dict[str, str]) -> None:
+        self._blobs = {k.lower(): (k, v) for k, v in blobs.items()}
+
+    def find(self, rel: str):
+        hit = self._blobs.get(rel.lower())
+        return hit[0] if hit else None
+
+    def read(self, key: str) -> bytes:
+        return self._blobs[key.lower()][1].encode("latin-1")
+
+
+class FlagTemplateScriptTests(unittest.TestCase):
+    """Which `ControlPointTemplates` scripts the bake's object library reads:
+    every layer's, the default's first, each once
+    (`extract_map.flag_template_scripts`)."""
+
+    def test_a_layer_records_the_file_it_read(self) -> None:
+        from bf42.level import load_gameplay_objects
+        files = _Files({"Ctf/ControlPointTemplates.con": WAKE_TEMPLATES,
+                        "Conquest/ControlPointTemplates.con": WAKE_TEMPLATES})
+        self.assertEqual(load_gameplay_objects(files, "Ctf").control_point_template_files,
+                         ["Ctf/ControlPointTemplates.con"])
+        # A game type whose script runs another directory's file (Road to
+        # Rome's CoOp runs `Conquest/ControlPoints`).
+        composed = load_gameplay_objects(
+            files, "SinglePlayer",
+            sources={"controlpointtemplates": ["Conquest/ControlPointTemplates"]})
+        self.assertEqual(composed.control_point_template_files,
+                         ["Conquest/ControlPointTemplates.con"])
+        self.assertEqual(load_gameplay_objects(files, "Tdm").control_point_template_files, [])
+
+    def test_every_layer_s_the_default_s_first_each_once(self) -> None:
+        info = LevelInfo(name="T", terrain=TerrainInfo())
+        info.gameplay = GameplayObjects(
+            mode="Conquest", control_point_template_files=["Conquest/ControlPointTemplates.con"])
+        info.modes = {
+            "Ctf": GameplayObjects(mode="Ctf", control_point_template_files=[
+                "Ctf/ControlPointTemplates.con"]),
+            "Conquest": info.gameplay,
+            "CoOp": GameplayObjects(mode="CoOp", control_point_template_files=[
+                "conquest/controlpointtemplates.con"]),
+        }
+        self.assertEqual(extract_map.flag_template_scripts(info),
+                         ["Conquest/ControlPointTemplates.con", "Ctf/ControlPointTemplates.con"])
+
+
+class ShadowedControlPointTests(unittest.TestCase):
+    """A flag whose name a script the load ran earlier already took makes
+    nothing (ledger LOAD-1): `Object.create` then makes the earlier object.
+    BF1918 Desert_Winds' Tdm `mine` is the Minensuchboot's sea mine."""
+
+    def _info(self):
+        info = LevelInfo(name="T", terrain=TerrainInfo())
+        templates = WAKE_TEMPLATES.replace("The_Airfield", "Mine")
+        info.gameplay = GameplayObjects(mode="Conquest")
+        tdm = GameplayObjects(
+            mode="Tdm",
+            control_points=[StaticInstance("mine", (5.0, 1.0, 5.0), (0.0, 0.0, 0.0))],
+            control_point_templates=parse_control_point_templates(templates))
+        info.modes = {"Conquest": info.gameplay, "Tdm": tdm}
+        return info, tdm
+
+    def test_the_flag_is_dropped_from_its_layer(self) -> None:
+        info, tdm = self._info()
+        self.assertEqual(extract_map.drop_shadowed_control_points(info, {"mine": "Projectile"}),
+                         ["mine"])
+        self.assertEqual(tdm.created_control_points(), [])
+        self.assertEqual(extract_map._control_point_report(info, None, tdm), [])
+
+    def test_a_name_an_earlier_script_declared_as_a_flag_stays(self) -> None:
+        info, tdm = self._info()
+        self.assertEqual(extract_map.drop_shadowed_control_points(info, {"mine": "ControlPoint"}),
+                         [])
+        self.assertEqual(len(tdm.created_control_points()), 1)
+
+    def test_the_placement_stands_as_the_earlier_object_in_its_layer(self) -> None:
+        info, _ = self._info()
+        extract_map.drop_shadowed_control_points(info, {"mine": "Projectile"})
+        library = con_mod.ObjectLibrary()
+        library.add_con("Objects/Vehicles/Sea/Minensuchboot/Weapons.con",
+                        "ObjectTemplate.create Projectile Mine\n"
+                        "ObjectTemplate.geometry mine_m1\n")
+        statics = extract_map.union_mode_statics(info, library)
+        self.assertEqual([(inst.template, modes) for inst, modes in statics], [("mine", ["Tdm"])])
+
+    def test_round_machinery_is_not_scenery(self) -> None:
+        """FHSWEurope adak_race's Conquest `USbase` is vanilla's CTF flag
+        base: gameplay, which a mode's statics leave out."""
+        info, _ = self._info()
+        extract_map.drop_shadowed_control_points(info, {"mine": "FlagBase"})
+        library = con_mod.ObjectLibrary()
+        library.add_con("Objects/Items/Flag/Objects.con",
+                        "ObjectTemplate.create FlagBase Mine\n")
+        self.assertEqual(extract_map.union_mode_statics(info, library), [])
+
+
+class WakeCtfBaseArchiveTests(unittest.TestCase):
+    """Vanilla Wake's Ctf `Allies_Base`, against the shipped archives: only
+    `Ctf/ControlPointTemplates.con` declares it, so the default's file alone
+    left it out of the library and its pole out of the bake."""
+
+    def test_the_library_holds_the_ctf_base(self) -> None:
+        from extract_models import DEFAULT_GAME_DIR
+        if not (DEFAULT_GAME_DIR / "Mods" / "bf1942").is_dir():
+            raise unittest.SkipTest("the game is not installed")
+        files, info, _, _ = extract_map.load_level(DEFAULT_GAME_DIR, "bf1942", "Wake",
+                                                    terrain=False)
+        scripts = extract_map.flag_template_scripts(info)
+        self.assertEqual(scripts[0].lower(), "bf1942/levels/wake/conquest/controlpointtemplates.con")
+        self.assertIn("bf1942/levels/wake/ctf/controlpointtemplates.con",
+                      [path.lower() for path in scripts])
+        library = con_mod.ObjectLibrary()
+        library.add_con("Objects/Items/Flag/Objects.con", ANIMATED_FLAG)
+        for path in scripts:
+            library.add_con(path, files.read(path).decode("latin-1", "replace"))
+        self.assertIn("allies_base", library.objects)
+        extract_map.detach_flag_cloth(library, info)
+        for inst, _tpl, _modes in extract_map.union_control_points(info):
+            obj = library.objects.get(inst.template.lower())
+            self.assertIsNotNone(obj, inst.template)
+            self.assertNotIn("animatedflag", [c.template.lower() for c in obj.children])
+
 
 class FlagRigTests(unittest.TestCase):
     """Which cloth mesh a flag flies, and the bind the skinned export needs."""

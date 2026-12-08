@@ -319,13 +319,18 @@ class LevelContext:
                 info, files = self.info, self.files
                 # The level's own templates first: they win (`em.LevelFirst`).
                 library = build_library(self.ordered_objects)
-                # A level's flags live in `<mode>/ControlPointTemplates.con`,
-                # which `build_library` never reads.
+                # What the load declared before any game type's script runs:
+                # a flag of a name already taken is not a flag (LOAD-1).
+                earlier = {name: obj.kind for name, obj in library.objects.items()}
+                # A level's flags live in each layer's own
+                # `ControlPointTemplates.con`, which `build_library` never
+                # reads: every layer's, the default's first
+                # (`em.flag_template_scripts`).
                 if info.gameplay.mode:
-                    cpt = files.find(f"{info.gameplay.mode}/ControlPointTemplates.con")
-                    if cpt:
+                    for cpt in em.flag_template_scripts(info):
                         library.add_con(cpt, files.read(cpt).decode("latin-1", "replace"))
-                        em.detach_flag_cloth(library, info)
+                    em.detach_flag_cloth(library, info)
+                    em.drop_shadowed_control_points(info, earlier)
                     # The vehicles and depots a layer's game type declares
                     # beside its machinery, with the spawners they carry
                     # (Begleitgrenadier's factories), every layer's, the
@@ -431,7 +436,17 @@ def _combat_area(info) -> dict | None:
     }
 
 
+def _settle_control_points(ctx: LevelContext) -> None:
+    """Build the library when the context has one: it takes out of every
+    layer the flags a name collision unmakes
+    (`em.drop_shadowed_control_points`), which the point and spawn reports
+    must not list."""
+    if ctx.include_objects:
+        ctx.library
+
+
 def layer_control_points(ctx: LevelContext):
+    _settle_control_points(ctx)
     info, placed = ctx.info, ctx.placed_flags
     return ({"controlPoints": em._control_point_report(info, placed)},
             {name: {"controlPoints": em._control_point_report(info, placed, layer)}
@@ -439,6 +454,7 @@ def layer_control_points(ctx: LevelContext):
 
 
 def layer_spawns(ctx: LevelContext):
+    _settle_control_points(ctx)
     info = ctx.info
     by_mode = ctx.vehicle_soldier_spawns_by_mode
     if ctx.include_objects:
