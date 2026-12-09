@@ -127,9 +127,10 @@ class CaptureOnlyFlagTests(unittest.TestCase):
         self.assertTrue(r["spawned"])
         # Dead on the Axis side: the screen opens on the Axis, at his flag.
         self.assertEqual({"team": 1, "rejoin": False, "flag": "0"}, r["dead"])
-        # His flag taken while he is down: the same side, with every flag
-        # offered as to any side that owns none.
-        self.assertEqual({"team": 1, "flags": [0, 1]}, r["lost"])
+        # His flag taken while he is down: the same side, and nothing
+        # offered. The other side's flags are not his to spawn on, and
+        # standing on one made him the other side (B78).
+        self.assertEqual({"team": 1, "flags": []}, r["lost"])
         # Alive at a flag the enemy took: the redeploy is not a change of side.
         self.assertEqual({"team": 1, "rejoin": True}, r["alive"])
         self.assertEqual(2, r["nextLevel"])

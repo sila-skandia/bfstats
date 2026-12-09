@@ -196,6 +196,13 @@ export function spawnPlayer(world, playerId, {
     : flags[0]);
   if (!pick && !flags.length) return null;
   const target = pick ?? flags[0];
+  // A side never spawns on the other side's flag: retail's server refuses a
+  // group of another side (`GameServer::spawnPlayer` 0x0814cb3e). Asked for
+  // one (a human's commit the enemy took back while he waited for the wave,
+  // a dead bot's last flag, a stuck bot's redeploy), the spawn is refused and
+  // the side stays his. The flag's side was his below, and an Allied player
+  // stood up a German on Eagle's Nest (features/bugs.md B78).
+  if (side && flagSide(target) && flagSide(target) !== player.team) return null;
   if (advance) player.spawnIndex++;
   const spawn = point && target.spawns?.includes(point) ? point : pickSpawn(target, player.spawnIndex, {
     avoid: botAvoid(world, player),
@@ -235,9 +242,9 @@ export function spawnPlayer(world, playerId, {
     const hull = world.hullAround(s.x, s.y + 0.5, s.z);
     if (hull) s.body.ignoreHullWithin(hull);
   }
-  // A side's flag decides the side (the deploy screen's other-side spawn
-  // switches it); a neutral flag never does, or a side standing on Omaha's
-  // beach would become team 0, which no side-keyed table carries.
+  // A player with no side yet takes the flag's (one with a side is stood only
+  // on his own, above); a neutral flag never gives one, or a side standing on
+  // Omaha's beach would become team 0, which no side-keyed table carries.
   if (flagSide(target)) player.team = flagSide(target);
   player.flag = target;
   player.spawn = spawn;

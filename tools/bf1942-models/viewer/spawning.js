@@ -148,6 +148,10 @@ export function createSpawning(page) {
     // the moment of the spawn, which is the one that matters, and `pickSpawn`
     // leaves out the dead carriers' points of a flag that still has others.
     if (!served && page.shipFlagInactive(flag)) return false;
+    // Nor one his side may not spawn on (`sideMaySpawn`): a lost flag stays
+    // selected, as retail's selection does, and only the server's refusal
+    // keeps him off it (B78).
+    if (!served && !sideMaySpawn(flag)) return false;
     // The side the point's group is asked for (`BFSpawnGroup::getActive`
     // hands `BFfindEntryPoint` the group's team, which is the player's:
     // `spawnPlayer` refuses a group of another side at 0x0814cb3e).
@@ -293,8 +297,9 @@ export function createSpawning(page) {
    *  of falls back to the page's own reading.
    *
    *  Otherwise the page's own: the flags of the tab's side, and a side with
-   *  no flag of its own on this level (a one-sided extract) gets them all
-   *  rather than an empty map. */
+   *  no flag of its own on this level (a one-sided extract) gets the neutral
+   *  ones rather than an empty map, never the other side's, which it may not
+   *  spawn on (`sideMaySpawn`). */
   function deployFlagIndices() {
     const own = [];
     const all = [];
@@ -307,7 +312,22 @@ export function createSpawning(page) {
       } else if (flagSide(flag) === spawning.deployTeamId) own.push(index);
     });
     if (table) return own;
-    return own.length ? own : all;
+    return own.length ? own : all.filter(index => !flagSide(page.flags[index]));
+  }
+
+  /** Whether the tab's side may spawn on `flag` off a server's table: a flag
+   *  of its own side, or a neutral one while the side holds no flag at all (a
+   *  one-sided extract, the world's own fallback, `world-players.js`
+   *  `spawnPlayer`). Never the other side's: retail's server refuses a group
+   *  of another side (`GameServer::spawnPlayer` 0x0814cb3e), and a neutral
+   *  point's group is no side's. The page stood a dead player on the flag he
+   *  had committed after the enemy took it back, and the flag's side became
+   *  his (Eagle's Nest, features/bugs.md B78). */
+  function sideMaySpawn(flag, team = spawning.deployTeamId) {
+    if (!offered(flag)) return false;
+    const side = flagSide(flag);
+    if (side) return side === team;
+    return !page.flags.some(other => offered(other) && flagSide(other) === team);
   }
 
   /** The group a click on `flag`'s first drawn ring would pick: the page's
@@ -596,11 +616,19 @@ export function createSpawning(page) {
     // A number key past the spawn flags lands on a capture-only point, which
     // is not a spawn to select.
     if (!offered(page.flags[index])) return false;
-    // The tab follows the flag: a number key or a harness call naming the
-    // other side's flag switches the column with it.
+    // Before the first spawn the tab follows the flag: a number key or a
+    // harness call naming the other side's flag switches the column with it.
     // A neutral point whose groups are one side's (`flagSide`) is that side's.
+    // Once he has a side a flag does not change it; the tab does
+    // (`chooseTeam`). A number key on a flag the enemy had taken put a
+    // joined player on the enemy's side (B78).
     const team = flagSide(page.flags[index]);
-    if (team && team !== spawning.deployTeamId) setDeployTeam(team, false);
+    if (team && team !== spawning.deployTeamId) {
+      if (spawning.deployJoined) return false;
+      setDeployTeam(team, false);
+    }
+    // Nor is a neutral point a spawn of his while his side holds a flag.
+    if (!servedTable() && !sideMaySpawn(page.flags[index])) return false;
     const spots = deploySpots(page.flags[index]);
     const spot = group == null ? spots[0] : spots.find(s => s.group === group || s.group == null);
     if (!spot) return false;
@@ -837,6 +865,17 @@ export function createSpawning(page) {
       return false;
     }
     if (!standingServerSpawn) syncChoiceSelect();
+    // A committed flag the enemy has taken since, or that has gone neutral, is
+    // refused, as retail's server refuses the group (0x0814cb3e): the screen
+    // comes back up for another pick and the side stays his. The wave held
+    // the commit while he was dead, and the flag changing hands meanwhile
+    // stood him on it as the enemy (B78).
+    if (!standingServerSpawn && !page.serverOwnsSpawn?.() && !sideMaySpawn(page.flags[choiceIndex()])) {
+      spawning.deployCommitted = null;
+      page.logToConsole?.('deploy: that spawn point is no longer available; select another');
+      if (!page.deployActive()) openDeploy();
+      return false;
+    }
     // Server-authority mode: the server owns BOTH halves of a spawn, where
     // and when. The page asks and the screen stays up until the server's own
     // row says this player is alive (`net-room.js`, the snapshot handler),
