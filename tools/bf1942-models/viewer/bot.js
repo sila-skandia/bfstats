@@ -32,7 +32,7 @@ import * as planning from './bot-plans.js';
 import * as mounting from './bot-mount.js';
 import * as piloting from './bot-pilot.js';
 import { chooseSpawnFlag } from './bot-spawn-group.js';
-import { negativeHolds } from './bot-radio.js';
+import { negativeHolds, NEGATIVE_HOLD_SECONDS, PILOT_NEGATIVE_MAX_SECONDS, pilotBrakePower, pilotStillRolling } from './bot-radio.js';
 import { boatResetControls } from './bot-vehicle-air.js';
 
 export { PI } from './bot-aim.js';
@@ -336,6 +336,9 @@ export class BotController {
     // `pollRequestedSoldierPose`, the last step of `planExecution`.
     this._pollPose(now);
     this._holdForNegative(now);
+    // OWNER ADDITION (B77): a grounded pilot answers a seat request or a
+    // shouted "Bail out!" this tick (bot-mount.js `pilotAnswersHuman`).
+    mounting.pilotAnswersHuman(this, now);
 
     // --- Deviation: dynamic channels + the AI term (`setBotSkill`) ---
     this.deviation.update(dt, {
@@ -442,8 +445,13 @@ export class BotController {
    *  - driving a ground hull or a boat: no steer, and the throttle brakes
    *    against the motion while the hull is over 1 m/s along its heading
    *    (`boatResetControls`, the boat's `resetControls`), then rests at zero;
-   *  - a seat that does not drive (a gunner, a fixed gun) keeps its gun and
-   *    an aircraft pilot flies on: both unchanged.
+   *  - a pilot on the ground (OWNER ADDITION, B77): no stick, no rudder, and
+   *    the power brakes on reverse thrust that backs off as the plane slows
+   *    (bot-radio.js `pilotBrakePower`); while it still rolls or its engine
+   *    still pulls the hold is renewed, up to `PILOT_NEGATIVE_MAX_SECONDS`
+   *    after the shout; in the air it flies on;
+   *  - a seat that does not drive (a gunner, a fixed gun) keeps its gun,
+   *    unchanged.
    * Its Use key is held back at the plan's actions (bot-mount.js
    * `execEnterVehicle`, `execExitVehicle`, `execSwitchSeat`).
    */
@@ -456,7 +464,20 @@ export class BotController {
       this.jumpRequest = false;
       return;
     }
-    if (m.kind === 'air' || !m.drives) return;
+    if (!m.drives) return;
+    if (m.kind === 'air') {
+      if (this._airborne) return;
+      const av = m.drive?.state?.velocity;
+      const af = this._vehicleForward();
+      const along = av && af ? av.x * af[0] + av.z * af[1] : 0;
+      const revs = m.drive?.rotorEngine?.revs ?? 0;
+      const brake = pilotBrakePower(along, revs);
+      this._airInput = { ...(this._airInput ?? {}), power: brake, throttle: brake, rudder: 0, roll: 0, pitch: 0 };
+      if (pilotStillRolling(along, revs) && now - (this.holdFrom ?? -Infinity) < PILOT_NEGATIVE_MAX_SECONDS) {
+        this.holdUntil = Math.max(this.holdUntil, now + NEGATIVE_HOLD_SECONDS);
+      }
+      return;
+    }
     const v = m.drive?.state?.velocity;
     const f = this._vehicleForward();
     const r = boatResetControls(v && f ? v.x * f[0] + v.z * f[1] : 0);

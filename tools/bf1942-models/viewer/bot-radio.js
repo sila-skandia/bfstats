@@ -348,6 +348,37 @@ export function medicRadioFactors(s) {
 /** How long a shouted "Negative" holds a bot (OWNER ADDITION, not the engine's). */
 export const NEGATIVE_HOLD_SECONDS = 1.5;
 
+/** OWNER ADDITION (B77): a pilot on the ground brakes for as long as its plane rolls, renewing the hold, but no longer
+ *  than this after the shout (bot.js `_holdForNegative`). A plane has no wheel brake and its revs follow the lever only
+ *  slowly, so a 1.5 s hold changed nothing a player could see. */
+export const PILOT_NEGATIVE_MAX_SECONDS = 10;
+
+/** Below this speed along the nose (m/s) and these signed revs a held plane is at rest (`pilotStillRolling`). */
+export const PILOT_STOPPED_SPEED = 1;
+export const PILOT_IDLE_REVS = 0.05;
+/** `pilotBrakePower`: the revs astern it aims for are `sqrt(PILOT_BRAKE_SHAPE * speed)`, at most `PILOT_BRAKE_REVS_MAX`,
+ *  and the power steers the revs there at `PILOT_REVS_GAIN`. */
+export const PILOT_BRAKE_SHAPE = 0.02;
+export const PILOT_BRAKE_REVS_MAX = 0.6;
+export const PILOT_REVS_GAIN = 10;
+
+/** The power that brakes a held plane on the ground, from its speed along the nose and its throttle engine's signed revs
+ *  (`rotorEngine.revs`: ahead +, astern -). Thrust grows with the square of the revs, so revs astern in the root of the
+ *  speed brake in proportion to it and back off as the plane slows; under `PILOT_STOPPED_SPEED` it aims for idle. Full
+ *  reverse until the stop overshot into a long roll astern, because the revs lag the lever by seconds; idle alone left
+ *  the plane coasting for over ten (B77). */
+export function pilotBrakePower(speedAlong, revs) {
+  const speed = Math.abs(speedAlong);
+  const target = speed < PILOT_STOPPED_SPEED ? 0
+    : -Math.sign(speedAlong) * Math.min(PILOT_BRAKE_REVS_MAX, Math.sqrt(PILOT_BRAKE_SHAPE * speed));
+  return Math.max(-1, Math.min(1, (target - revs) * PILOT_REVS_GAIN));
+}
+
+/** Whether a held plane still moves along its nose or its engine still pulls. */
+export function pilotStillRolling(speedAlong, revs) {
+  return Math.abs(speedAlong) > PILOT_STOPPED_SPEED || Math.abs(revs) > PILOT_IDLE_REVS;
+}
+
 /** Whether the bot is held by a shouted "Negative" at `now` (`now < holdUntil`). */
 export function negativeHolds(bot, now) {
   return now < (bot?.holdUntil ?? -Infinity);

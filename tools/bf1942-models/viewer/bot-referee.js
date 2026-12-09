@@ -385,7 +385,7 @@ export function createBotReferee(env) {
     // AIRadio store (bot-radio.js `negativeTargets`; bot.js `_holdForNegative`).
     if (id === RM.LocalNegative && !broadcast) {
       const until = referee.clock + NEGATIVE_HOLD_SECONDS;
-      for (const e of negativeTargets(bots, { team, speakerId, at })) e.bot.holdUntil = until;
+      for (const e of negativeTargets(bots, { team, speakerId, at })) { e.bot.holdUntil = until; e.bot.holdFrom = referee.clock; }
     }
   };
 

@@ -12,7 +12,8 @@ The hold is applied after the plan has run, so the plan's state goes on:
 * driving a ground hull or a boat: no steer, the throttle brakes against the
   motion while the hull is over 1 m/s along its heading (`boatResetControls`),
   then rests at zero;
-* a seat that does not drive, and an aircraft pilot: unchanged;
+* a pilot on the ground: as a driver (B77, `test_bot_pilot_answers.py`); a pilot in the air and a seat
+  that does not drive: unchanged;
 * no Use key to enter a hull, leave one or swap seats while held.
 
 Driven headless by `bot_negative_harness.mjs` against the viewer's modules.
@@ -112,7 +113,7 @@ class BotNegativeTests(unittest.TestCase):
             self.assertEqual({"forward": 0, "strafe": 0, "jump": False}, b[case], case)
         self.assertEqual({"forward": 1, "strafe": -1, "jump": True}, b["heldVehicleNotHeld"])
 
-    def test_a_gunner_a_fixed_gun_and_a_pilot_are_unchanged(self) -> None:
+    def test_a_gunner_a_fixed_gun_and_a_flying_pilot_are_unchanged(self) -> None:
         b = self.results["body"]
         for case in ("gunner", "shipGun", "air", "airGunner"):
             self.assertEqual({"forward": 1, "strafe": -1, "jump": True}, b[case], case)

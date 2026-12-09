@@ -17,7 +17,7 @@ import { PLAN_ACTION, approachGoal } from './bot-plans.js';
 import { candidateRunwayClear } from './bot-pilot.js';
 import { craftBailReason, levelZones, LANDING_CRAFT_RE } from './doctrine-landing.js';
 import { CHARACTER_HEIGHT } from './soldier-pose.js';
-import { changeRadioStrength, teleportRadioStrength, radioOf, negativeHolds } from './bot-radio.js';
+import { changeRadioStrength, teleportRadioStrength, radioOf, negativeHolds, RM } from './bot-radio.js';
 
 /** How long a human's request for a bot's seat lasts: `calculateVehicleUrgency`
  *  0x08583c61 (`15.0`, 0x86b01b0), past which the bot drops it (vt+0x184). */
@@ -844,6 +844,31 @@ export function execExitVehicle(bot) {
   if (negativeHolds(bot, bot._now ?? 0)) return false;
   bot.exitRequest = true;
   return false;
+}
+
+/**
+ * OWNER ADDITION, not the engine's (B77): a pilot whose plane is still on the
+ * ground answers a human at once. On the take-off roll retail's MoveTo scores
+ * in the hundreds, far above the Change a seat request (AI-172) or a shouted
+ * "Bail out!" (AI-171) raises, so the pilot rolled on with the player at its
+ * door. While the plane is grounded and low enough to step out of (the air
+ * bail rule in `urgencyChange`), over a cell a soldier may stand on
+ * (`bailAllowedAt`), a standing request for its seat or a heard "Bail out!"
+ * presses its Use key this tick. A shouted "Negative" still holds it back.
+ * Returns whether it asked to get out.
+ */
+export function pilotAnswersHuman(bot, now) {
+  const m = bot.vehicle;
+  if (!m || m.kind !== 'air' || !m.drives || bot._airborne) return false;
+  if (negativeHolds(bot, now)) return false;
+  const asked = seatRequestAge(bot, m.id, now) < SEAT_REQUEST_SECONDS || radioOf(bot)(RM.BailOut) > 0;
+  if (!asked) return false;
+  const gy = bot.world?.collider?.surfaceHeight?.(bot.position[0], bot.position[2]);
+  if (!(Number.isFinite(gy) && bot.position[1] - gy < 6)) return false;
+  const mine = hullCandidates(bot.vehicleCandidates ?? [], m.vehicleId).find(c => c.id === m.id) ?? null;
+  if (!bailAllowedAt(bot.navGrid, bot.position, mine)) return false;
+  bot.exitRequest = true;
+  return true;
 }
 
 /** `SwitchSeat` (`BAPICChangeVehicle` + the select key): the page reseats. */

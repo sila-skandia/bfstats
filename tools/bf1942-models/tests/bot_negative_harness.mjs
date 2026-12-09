@@ -93,7 +93,7 @@ const out = { constants: { id: RM.LocalNegative, seconds: NEGATIVE_HOLD_SECONDS,
     noState: run({ kind: 'ground', drives: true, drive: {} }, 5),
     gunner: run({ kind: 'ground', drives: false, drive: drive(0, 6) }, 5),
     shipGun: run({ kind: 'ship', drives: false }, 5),
-    air: run({ kind: 'air', drives: true, drive: drive(0, 50) }, 5),
+    air: run({ kind: 'air', drives: true, drive: drive(0, 50) }, 5, { _airborne: true }),
     airGunner: run({ kind: 'air', drives: false }, 5),
     heldVehicleNotHeld: run({ kind: 'ground', drives: true, drive: drive(0, 6) }, 7),
   };
