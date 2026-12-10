@@ -604,6 +604,7 @@ public class ArcadeService(
             return [];
         }
 
+        var buildTimer = Stopwatch.StartNew();
         var serverName = server.Name;
         var pool = new List<TriviaQuestionInternal>();
 
@@ -615,7 +616,13 @@ public class ArcadeService(
         await AddServerAchievementTriviaQuestionsAsync(pool, serverGuid, serverName, cancellationToken);
         await AddServerActivityPatternTriviaQuestionsAsync(pool, serverGuid, serverName, cancellationToken);
 
-        return pool.DistinctBy(q => q.Id).ToList();
+        var distinct = pool.DistinctBy(q => q.Id).ToList();
+        logger.LogInformation(
+            "Arcade trivia server pool for {ServerGuid} built in {ElapsedMs}ms ({QuestionCount} questions)",
+            serverGuid,
+            buildTimer.ElapsedMilliseconds,
+            distinct.Count);
+        return distinct;
     }
 
     private async Task AddServerMapStatTriviaQuestionsAsync(
@@ -2151,6 +2158,77 @@ public class ArcadeService(
         return latest == null ? null : (latest.Year, latest.Week);
     }
 
+    /// <summary>
+    /// Career totals for a server roster. Prefers <c>ServerPlayerRankings</c> — one grouped
+    /// read of the covering (ServerGuid, PlayerName, TotalScore) index, ~10ms in production —
+    /// over summing <c>PlayerServerStats</c> week-by-week for the same 150 names, which was
+    /// 2.6s on the 11.1s trivia quiz because TotalScore/Kills/Deaths/PlayTime are not in
+    /// that table's covering index and each week is a random row fetch.
+    /// </summary>
+    private async Task<List<PlayerStatRow>> LoadServerCareerRowsAsync(
+        string serverGuid,
+        CancellationToken cancellationToken)
+    {
+        var fromRankings = await dbContext.ServerPlayerRankings
+            .AsNoTracking()
+            .Where(r => r.ServerGuid == serverGuid)
+            .GroupBy(r => r.PlayerName)
+            .Select(g => new
+            {
+                PlayerName = g.Key,
+                TotalScore = g.Sum(x => x.TotalScore),
+                TotalKills = g.Sum(x => x.TotalKills),
+                TotalDeaths = g.Sum(x => x.TotalDeaths),
+                TotalPlayTimeMinutes = g.Sum(x => x.TotalPlayTimeMinutes)
+            })
+            .OrderByDescending(x => x.TotalScore)
+            .Take(150)
+            .ToListAsync(cancellationToken);
+        if (fromRankings.Count > 0)
+        {
+            return fromRankings
+                .Select(p => new PlayerStatRow(
+                    p.PlayerName,
+                    p.TotalScore,
+                    p.TotalKills,
+                    p.TotalDeaths,
+                    p.TotalPlayTimeMinutes))
+                .ToList();
+        }
+
+        var seedNames = await TryLoadServerRosterSeedNamesAsync(serverGuid, cancellationToken);
+        var statsQuery = dbContext.PlayerServerStats
+            .AsNoTracking()
+            .Where(p => p.ServerGuid == serverGuid);
+        if (seedNames.Count > 0)
+        {
+            statsQuery = statsQuery.Where(p => seedNames.Contains(p.PlayerName));
+        }
+
+        var fromWeeks = await statsQuery
+            .GroupBy(p => p.PlayerName)
+            .Select(g => new
+            {
+                PlayerName = g.Key,
+                TotalScore = g.Sum(x => x.TotalScore),
+                TotalKills = g.Sum(x => x.TotalKills),
+                TotalDeaths = g.Sum(x => x.TotalDeaths),
+                TotalPlayTimeMinutes = g.Sum(x => x.TotalPlayTimeMinutes)
+            })
+            .OrderByDescending(x => x.TotalScore)
+            .Take(150)
+            .ToListAsync(cancellationToken);
+
+        return fromWeeks
+            .Select(p => new PlayerStatRow(
+                p.PlayerName,
+                p.TotalScore,
+                p.TotalKills,
+                p.TotalDeaths,
+                p.TotalPlayTimeMinutes))
+            .ToList();
+    }
+
     private async Task<List<string>> TryLoadServerRosterSeedNamesAsync(
         string serverGuid,
         CancellationToken cancellationToken)
@@ -2694,39 +2772,27 @@ public class ArcadeService(
         var serverName = server?.Name ?? "Selected Server";
         var serverCountry = server?.Country ?? "US";
 
-        var seedNames = await TryLoadServerRosterSeedNamesAsync(serverGuid, cancellationToken);
-        var statsQuery = dbContext.PlayerServerStats
-            .AsNoTracking()
-            .Where(p => p.ServerGuid == serverGuid);
-        if (seedNames.Count > 0)
-        {
-            statsQuery = statsQuery.Where(p => seedNames.Contains(p.PlayerName));
-        }
-
-        var serverPlayers = await statsQuery
-            .GroupBy(p => p.PlayerName)
-            .Select(g => new
-            {
-                PlayerName = g.Key,
-                TotalScore = g.Sum(x => x.TotalScore),
-                TotalKills = g.Sum(x => x.TotalKills),
-                TotalDeaths = g.Sum(x => x.TotalDeaths),
-                TotalPlayTimeMinutes = g.Sum(x => x.TotalPlayTimeMinutes)
-            })
-            .OrderByDescending(x => x.TotalScore)
-            .Take(150)
-            .ToListAsync(cancellationToken);
+        var serverPlayers = await LoadServerCareerRowsAsync(serverGuid, cancellationToken);
 
         if (serverPlayers.Count == 0)
         {
             return CreateRoster([], EmptyMapSnapshots);
         }
 
-        var playerNames = serverPlayers.Select(p => p.PlayerName).ToList();
-        var mapsByPlayer = await LoadMapSnapshotsAsync(playerNames, serverGuid, cancellationToken);
+        // Combinatorial trivia (and shared-map Higher/Lower) only uses the top 40 by
+        // kills. Loading PlayerMapStats / signature badges for the full 150-name
+        // roster was 6.4s of the 11.1s production GET /stats/arcade/trivia/quiz on
+        // a busy FHSW server — 150 IN-list seeks plus a per-row table fetch on the
+        // network volume, then 110 of those soldiers were thrown away.
+        var detailNames = serverPlayers
+            .OrderByDescending(p => p.TotalKills)
+            .Take(TriviaTopPlayerCount)
+            .Select(p => p.PlayerName)
+            .ToList();
+        var mapsByPlayer = await LoadMapSnapshotsAsync(detailNames, serverGuid, cancellationToken);
         var topMapByPlayer = FavoriteMapByPlayer(mapsByPlayer);
 
-        var topBadgeByPlayer = await LoadSignatureBadgesAsync(playerNames, serverGuid, cancellationToken);
+        var topBadgeByPlayer = await LoadSignatureBadgesAsync(detailNames, serverGuid, cancellationToken);
 
         var result = new List<ArcadeCandidate>();
         foreach (var p in serverPlayers)

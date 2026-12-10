@@ -93,6 +93,52 @@ small pool can, and the global pool holds ~695 questions. The roster TTL went 30
 the same reason. The only cost of a stale pool is stat drift, and these are monthly and career
 aggregates.
 
+## Server-scoped quiz — 11.1s (2026-12-10 19:13:16Z)
+
+The UI requires a server before any minigame loads, so every real `GET /stats/arcade/trivia/quiz`
+is `?serverGuid=`. The 29.2s work above took the *global* build off the request path; a Chrome
+visitor of `FHSW 0.81+FHSWeu0.84` (picker rank 22, 30 regulars, 9,735 player-map facts) still
+paid **11,147ms / HTTP 200** on a cold server key. Global warmup had run at 18:58Z in 4.4s.
+Hourly aggregates had finished at 18:48Z. TraceId `388bbcc8b03cd3ea1debd588577c272d`.
+
+| segment | cost | cause |
+|---|---|---|
+| `ServerPlayerRankings` seed names | 9ms | covering index, fine |
+| `PlayerServerStats` SUM for those 150 names | **2,655ms** | week-by-week row fetch; TotalScore/Kills/Deaths/PlayTime are not in `IX_PlayerServerStats_PlayerName_ServerGuid_TotalRounds` |
+| `PlayerMapStats` GROUP BY PlayerName, MapName | **5,452ms** | same 150 IN-list; combinatorial trivia then kept the top 40 by kills |
+| signature-badge `MIN(AchievementName)` | 924ms | 150 names |
+| `round_placement_1` COUNT | 948ms | 150 names |
+| compose + the other server questions | ~0.2s | fine |
+
+### 6. Career totals from `ServerPlayerRankings`
+
+`LoadServerCareerRowsAsync` now groups the rankings table (the 9ms query, with the SUM columns
+it already stores) and only falls back to `PlayerServerStats` when a server has no ranking
+rows — the in-memory tests.
+
+### 7. Map snapshots and badges for the top 40 by kills
+
+`PlayerMapFactsFromRoster` already discarded everyone outside `TriviaTopPlayerCount`. The
+expensive reads now use that same 40-name list. Higher/Lower career matchups still see the
+full 150; shared-map matchups and Mystery badges follow the soldiers trivia actually asks
+about. A unit test seeds 45 high-score / 1-kill "bench warmers" with a bogus map that must
+not appear in the quiz.
+
+### 8. Warm the arcade picker's first eight servers
+
+`ArcadeTriviaWarmupBackgroundService` still rebuilds the global pool every 30 minutes. After
+that it walks `GetArcadeServersAsync` (playtime order, same ranking as the Popular pills) and
+calls `RefreshAsync` for the first eight keys that `HasUsablePool` says are empty. It does
+**not** rebuild a retained server pool on the 30-minute tick — that would be eight cold loads
+against the volume every half hour. Rank 22 is outside the eight; it relies on (6) and (7)
+plus serve-stale after the first visitor. Hop logs:
+
+- `Arcade trivia server pool for {ServerGuid} built in {ElapsedMs}ms ({QuestionCount} questions)`
+- `Arcade trivia server pool {ServerGuid} warmed in {ElapsedMs}ms`
+
+A still >=10s page whose new log shows the build itself >=10s is a new bug. A slow page with
+no new log is the old image.
+
 ## UI — `MmArcadeLoader.vue`
 
 All three arcade games first replaced their spinner with a shimmer skeleton that traced the
