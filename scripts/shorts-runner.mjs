@@ -428,21 +428,34 @@ async function roundTwinMoments(r) {
 /** --fresh: film every pick of the recordings, as if none were live. */
 const FRESH = args.includes('--fresh');
 
+/** Recordings that never get a Short or a Shorts cover, whatever engine
+ *  films them, with why. */
+const NOT_FOR_SHORTS = new Map([
+  // The owner, 2026-12-10: "it was a test round from a player".
+  ['v4fphsqabv', "a player's test round on Leyte"],
+]);
+
 /** The recordings to look at: those named, else the newest (or, re-filming,
- *  those the live Shorts came from). */
+ *  those the live Shorts came from), never one NOT_FOR_SHORTS names. */
 async function recordingsToDo() {
   // --recording narrows a re-film to those recordings (one resumed after a
   // failure); --skip-recording leaves some out.
   const only = new Set(many('recording'));
-  const skip = new Set(many('skip-recording'));
+  const skip = new Set([...many('skip-recording'), ...NOT_FOR_SHORTS.keys()]);
+  const kept = slugs => slugs.filter(s => {
+    if (!skip.has(s)) return true;
+    log(`${s}: no Shorts (${NOT_FOR_SHORTS.get(s) ?? '--skip-recording'})`);
+    return false;
+  });
   if (LIVE) {
-    const slugs = [...LIVE.keys()].filter(s => (!only.size || only.has(s)) && !skip.has(s));
+    const slugs = kept([...LIVE.keys()].filter(s => !only.size || only.has(s)));
     return Promise.all(slugs.map(s => json(`${API}/stats/recordings/${s}`)));
   }
   const named = many('recording');
-  if (named.length) return Promise.all(named.map(s => json(`${API}/stats/recordings/${s}`)));
+  if (named.length) return Promise.all(kept(named).map(s => json(`${API}/stats/recordings/${s}`)));
   const page = await json(`${API}/stats/recordings?page=1&pageSize=${NEWEST}`);
-  return page.items;
+  const slugs = new Set(kept(page.items.map(r => r.slug)));
+  return page.items.filter(r => slugs.has(r.slug));
 }
 
 /** Kills of recording `slug` filmed before and turned down by hand: a folder
