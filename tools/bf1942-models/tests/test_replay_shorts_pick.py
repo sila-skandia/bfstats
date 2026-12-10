@@ -63,9 +63,17 @@ class ShortsPickTests(unittest.TestCase):
         # lives is a long shot, not a tank buster; a pilot is ground to air.
         self.assertEqual(k["sniperOnTankCrew"], "long-shot")
         self.assertEqual(k["sniperOnPlane"], "ground-to-air")
-        # Not worth a Short: armour on a jeep or a mortar, a rifle kill under
+        # Armour on a jeep, a lorry or a halftrack is a tank kill now (the
+        # owner, 2026-12-10); a ship's kills and a ship's deaths are naval,
+        # but a sniper's shot at a boat's crewman stays a long shot and a
+        # ship's kill of a man on foot is naval only from LONG_SHOT metres.
+        self.assertEqual(k["tankToJeep"], "tank-to-tank")
+        for name in ("tankOnBoat", "boatOnBoat", "boatOnTank", "boatOnFootFar"):
+            self.assertEqual(k[name], "naval", name)
+        self.assertIsNone(k["boatOnFootNear"])
+        # Not worth a Short: armour on a mortar, a rifle kill under
         # 100 m, a thrown grenade, a tank on a man on foot.
-        for name in ("tankToJeep", "tankToMortar", "shortShot", "longGrenade", "tankOnFoot", "footOnJeep", "closeOnBoat", "rocketOnTankCrew"):
+        for name in ("tankToMortar", "shortShot", "longGrenade", "tankOnFoot", "footOnJeep", "closeOnBoat", "rocketOnTankCrew"):
             self.assertIsNone(k[name], name)
 
     def test_the_key_is_the_apis(self) -> None:
@@ -79,6 +87,8 @@ class ShortsPickTests(unittest.TestCase):
             "IS-2 shell downs Ki-67 Hiryu at 431 m",
             "Bazooka downs Bf109 at 120 m",
             "412 m K98Sniper shot on Bocage",
+            "Destroyer kills LCT at 500 m",
+            "Destroyer kills Rut at 150 m",
             "Piat kills Tiger at 43 m",
             # A kill line and its round naming no weapon: no "null" in a title.
             "206 m shot on Omaha Beach",
@@ -128,6 +138,11 @@ class ShortsPickTests(unittest.TestCase):
         self.assertEqual(r["own"], {"key": "s:10.00:-2", "times": [10, 30, 50], "victim": -2})
         self.assertIsNone(r["spawn"])
         self.assertEqual(r["picked"], ["tank-to-tank"])
+        # A round's crashes are a reel from two (the owner, 2026-12-10); a
+        # mixed reel and spawn deaths still want three.
+        self.assertEqual(r["two"]["crash"], 2)
+        self.assertIsNone(r["two"]["mixed"])
+        self.assertIsNone(r["two"]["spawn"])
 
     def test_a_streak_is_one_lifes_credited_kills(self) -> None:
         # A player's idea (2026-11-04): a streak compilation. A streak ends at
@@ -144,17 +159,24 @@ class ShortsPickTests(unittest.TestCase):
     def test_a_streak_on_foot_is_its_best_stretches(self) -> None:
         # The owner on ration's 16 on Baytown (2026-11-04): the five longest
         # kills were "awkward, and confusing" and the counter skipped. Kills
-        # under 10 s apart are a stretch, one take each; the best fit the
-        # budget, in time order, and the kill that ended the streak joins the
-        # last kill within 8 s of it, the take running to his death.
+        # under 30 s apart are a stretch, one take each (10 s until 2026-12-10,
+        # when the owner asked for more of a streak's kills, fast-forwarding
+        # between them); the best fit the 45 s budget, in time order, and the
+        # kill that ended the streak joins the last kill within 8 s of it, the
+        # take running to his death. Every gap of ration's 16 is under 30 s
+        # (the longest, 985.1 to 1002.3 s and 1096.0 to 1117.3 s, are 17 s and
+        # 21 s), so all 16 are one stretch (about 44.6 s of video), where
+        # three stretches showed 10 of them before.
         s = self.r["stretches"]
-        self.assertEqual([x["kills"] for x in s["ended"]], [[7, 8, 9, 10, 11], [12, 13, 14, 15], [16]])
-        self.assertEqual([x["ending"] for x in s["ended"]], [False, False, True])
+        self.assertEqual([x["kills"] for x in s["ended"]], [list(range(1, 17))])
+        self.assertEqual([x["ending"] for x in s["ended"]], [True])
         self.assertEqual(s["ended"][-1]["t1"], 1121.4)
-        # Still going at the round's end: no ending, the same two stretches.
-        self.assertEqual([x["kills"] for x in s["alive"]], [[7, 8, 9, 10, 11], [12, 13, 14, 15]])
-        # A stretch the recording does not hold him whole over gives way.
-        self.assertEqual([x["kills"] for x in s["holed"]], [[3, 4, 5, 6], [12, 13, 14, 15], [16]])
+        # Still going at the round's end: no ending, the same kills.
+        self.assertEqual([x["kills"] for x in s["alive"]], [list(range(1, 17))])
+        # A stretch the recording does not hold him whole over gives way: only
+        # the ending's short take is left.
+        self.assertEqual([x["kills"] for x in s["holed"]], [[]])
+        self.assertEqual([x["ending"] for x in s["holed"]], [True])
 
     def test_one_shot_that_kills_two_is_one_part_of_a_player_reel(self) -> None:
         # A shell into a crewed hull writes two kill lines at one moment; as

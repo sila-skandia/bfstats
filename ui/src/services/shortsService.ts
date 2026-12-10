@@ -81,6 +81,7 @@ const KINDS: Record<string, string> = {
   'ground-to-air': 'Ground to air',
   'tank-to-tank': 'Tank to tank',
   'tank-buster': 'Tank buster',
+  naval: 'Naval',
   'long-shot': 'Long shot',
   'own-goal': 'Own goal',
   'spawn-death': 'Spawn and die',

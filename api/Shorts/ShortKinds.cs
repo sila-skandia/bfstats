@@ -12,6 +12,8 @@ public static class ShortKinds
     public const string TankToTank = "tank-to-tank";
     /// <summary>A man on foot who kills a tank.</summary>
     public const string TankBuster = "tank-buster";
+    /// <summary>A ship kills or is killed by anything but a man on foot (the owner, 2026-12-10).</summary>
+    public const string Naval = "naval";
     public const string LongShot = "long-shot";
     /// <summary>A man killed by nobody but himself: a crash, a fall, his own charge.</summary>
     public const string OwnGoal = "own-goal";
@@ -40,7 +42,7 @@ public static class ShortKinds
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        AirToAir, TankToAir, GroundToAir, TankToTank, TankBuster, LongShot, OwnGoal, SpawnDeath, Streak, Asmr, Roll, Recap, Creator, Other,
+        AirToAir, TankToAir, GroundToAir, TankToTank, TankBuster, Naval, LongShot, OwnGoal, SpawnDeath, Streak, Asmr, Roll, Recap, Creator, Other,
     };
 
     /// <summary>Whether a Short of this kind is 16:9 rather than 9:16: a roll or a recap, one

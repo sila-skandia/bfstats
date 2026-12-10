@@ -40,6 +40,7 @@ const models = new Map([
   ['76mmspaa29k', { category: 'land', hitpoints: 150 }],
   ['20mmtype2multi_wide', { category: 'land', hitpoints: 120 }],
   ['ho-ri2', { category: 'land', hitpoints: 200 }],
+  ['destroyer', { category: 'sea', hitpoints: 400 }],
 ]);
 const hull = tmpl => ({ tmpl, kind: P.hullKind(tmpl, models) });
 const foot = { foot: true };
@@ -76,6 +77,11 @@ console.log(JSON.stringify({
     closeOnBoat: P.kindOfKill(foot, hull('LCT'), 60, 'K98Sniper'),
     sniperOnTankCrew: P.kindOfKill(foot, hull('Tiger'), 240, 'No4Sniper', { hullDied: false }),
     sniperOnPlane: P.kindOfKill(foot, hull('Bf109'), 240, 'K98Sniper'),
+    tankOnBoat: P.kindOfKill(hull('Tiger'), hull('LCT'), 300, 'Tiger'),
+    boatOnBoat: P.kindOfKill(hull('Destroyer'), hull('LCT'), 500, 'Destroyer'),
+    boatOnTank: P.kindOfKill(hull('Destroyer'), hull('Tiger'), 500, 'Destroyer'),
+    boatOnFootFar: P.kindOfKill(hull('Destroyer'), foot, 150, 'Destroyer'),
+    boatOnFootNear: P.kindOfKill(hull('Destroyer'), foot, 40, 'Destroyer'),
     rocketOnTankCrew: P.kindOfKill(foot, hull('Tiger'), 43, 'Piat', { hullDied: false }),
   },
   key: P.shortKey('xhf8sfkt7k', 1664.892, 6),
@@ -86,6 +92,8 @@ console.log(JSON.stringify({
     P.titleOf({ kind: 'tank-to-air', killerVehicle: 'IS2', victimVehicle: 'Ki-67', distance: 431 }, s => (s === 'IS2' ? 'IS-2' : s === 'Ki-67' ? 'Ki-67 Hiryu' : s)),
     P.titleOf({ kind: 'ground-to-air', killerVehicle: null, victimVehicle: 'Bf109', weapon: 'Bazooka', distance: 120 }),
     P.titleOf({ kind: 'long-shot', weapon: 'K98Sniper', distance: 412, level: 'bocage-1944' }, s => `${s} `),
+    P.titleOf({ kind: 'naval', killerVehicle: 'Destroyer', victimVehicle: 'LCT', distance: 500 }),
+    P.titleOf({ kind: 'naval', killerVehicle: 'Destroyer', victimVehicle: null, victimName: 'Rut', distance: 150 }),
     P.titleOf({ kind: 'tank-buster', weapon: 'Piat', victimVehicle: 'Tiger', distance: 43 }),
     P.titleOf({ kind: 'long-shot', weapon: null, distance: 206, level: 'omaha_beach' }),
     P.titleOf({ kind: 'own-goal', cause: 'crash', air: true, victimVehicle: 'Spitfire', level: 'battle_of_britain' }),
@@ -107,7 +115,10 @@ console.log(JSON.stringify({
     const c = (kind, t, score) => ({ key: `k${t}`, kind, t, score, lived: 1.5, level: 'savoy' });
     const cands = [c('own-goal', 50, 90), c('own-goal', 10, 95), c('spawn-death', 5, 80), c('spawn-death', 20, 85), c('own-goal', 30, 70), c('tank-to-tank', 40, 99)];
     const own = P.reelOf(cands, 'own-goal', { slug: 's' });
-    return { own: own && { key: own.key, times: own.parts.map(p => p.t), victim: own.victim }, spawn: P.reelOf(cands, 'spawn-death', { slug: 's' }), picked: P.pickShorts(cands).map(x => x.kind) };
+    const crashes = [c('own-goal', 5, 80), c('own-goal', 9, 70)].map(x => ({ ...x, cause: 'crash' }));
+    const mixed = [c('own-goal', 5, 80), { ...c('own-goal', 9, 70), cause: 'fall' }].map(x => ({ cause: 'crash', ...x }));
+    const two = { crash: P.reelOf(crashes, 'own-goal', { slug: 's', causes: ['crash'] })?.parts.length ?? null, mixed: P.reelOf(mixed, 'own-goal', { slug: 's' }), spawn: P.reelOf(crashes.map(x => ({ ...x, kind: 'spawn-death' })), 'spawn-death', { slug: 's' }) };
+    return { two, own: own && { key: own.key, times: own.parts.map(p => p.t), victim: own.victim }, spawn: P.reelOf(cands, 'spawn-death', { slug: 's' }), picked: P.pickShorts(cands).map(x => x.kind) };
   })(),
   streaks: (() => {
     // 1 kills 2, 3 and 4, dies to 5; kills 6 after respawning; 7 kills 8 and
@@ -128,8 +139,9 @@ console.log(JSON.stringify({
     return {
       ended: P.pickStretches(kills, { endedBy: 16, endT: 1121.4 }).map(shown),
       alive: P.pickStretches(kills).map(shown),
-      // Not held whole over kills 7-11: the next best instead.
-      holed: P.pickStretches(kills, { endedBy: 16, endT: 1121.4, whole: t0 => !(t0 > 1050 && t0 < 1060) }).map(shown),
+      // Not held whole at the stretch's start (2026-12-10: with a 30 s gap the
+      // 16 kills are one stretch): only the ending's short take is left.
+      holed: P.pickStretches(kills, { endedBy: 16, endT: 1121.4, whole: t0 => !(t0 > 980 && t0 < 990) }).map(shown),
     };
   })(),
   playerReel: (() => {

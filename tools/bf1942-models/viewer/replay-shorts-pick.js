@@ -52,8 +52,8 @@ const JUMP = 15;
 
 /** The kinds filmed one kill a Short. Own goals and spawn deaths are reels
  *  (`reelOf`): one alone was too quick or too forced (the owner, 2026-11-03). */
-export const KINDS = Object.freeze(['tank-to-air', 'air-to-air', 'ground-to-air', 'tank-to-tank', 'tank-buster', 'long-shot']);
-const BASE = { 'tank-to-air': 120, 'air-to-air': 100, 'ground-to-air': 90, 'tank-to-tank': 70, 'tank-buster': 72, 'long-shot': 50, 'own-goal': 80, 'spawn-death': 80 };
+export const KINDS = Object.freeze(['tank-to-air', 'air-to-air', 'ground-to-air', 'tank-to-tank', 'tank-buster', 'naval', 'long-shot']);
+const BASE = { 'tank-to-air': 120, 'air-to-air': 100, 'ground-to-air': 90, 'tank-to-tank': 95, naval: 100, 'tank-buster': 72, 'long-shot': 50, 'own-goal': 80, 'spawn-death': 80 };
 /** The kinds every kill of which is a Short, past a recording's `max` (the
  *  owner, 2026-11-10, The Clëäner's IS-2 shell into a Ki-67 on Manchuria:
  *  "incredible, this should be something we look for"). */
@@ -71,7 +71,7 @@ const AA_HULL = /aa|flak|spaa|wirbel|ostwind|zsu|bofors|oerlikon|m16|m15|quad|mu
  *  follow ("not coherent"), so they are a round's reel, never a Short each:
  *  REEL.min of them at least, the REEL.max best, in time order. */
 const SPAWN_DEATH = 5;
-export const REEL = Object.freeze({ min: 3, max: 5 });
+export const REEL = Object.freeze({ min: 3, max: 5, minCrash: 2 });
 
 // --- own goals (the owner, 2026-11-03: "a soldier kills themself by accident,
 // e.g. a grenade, falling off something", with a WASTED ending) ---------------
@@ -197,7 +197,18 @@ export function kindOfKill(killer, victim, distance, weapon, { hullDied = true }
   // mount, whose job it is (AA_HULL).
   if (victim.kind === 'air' && killer.kind === 'armour' && !AA_HULL.test(`${killer.tmpl ?? ''} ${weapon ?? ''}`)) return 'tank-to-air';
   if (victim.kind === 'air') return killer.kind === 'air' ? 'air-to-air' : 'ground-to-air';
+  // Naval fights (the owner, 2026-12-10: "the best Shorts involve vehicles or
+  // naval battles"): anything but a man on foot that kills a man in a ship,
+  // and a ship that kills a hull or a man on foot LONG_SHOT metres off. A
+  // sniper's shot at a boat's crewman stays a long shot, below.
+  if (victim.kind === 'sea' && !killer.foot) return 'naval';
+  if (killer.kind === 'sea' && (!victim.foot || distance >= LONG_SHOT)) return 'naval';
   if (killer.kind === 'armour' && victim.kind === 'armour') return 'tank-to-tank';
+  // Armour on any other hull but a gun on the ground (a jeep, a lorry, a
+  // halftrack under ARMOUR_HP): the owner, 2026-12-10, "the best Shorts
+  // involve vehicles ... tank shots over a long distance". A mortar or a gun
+  // (EMPLACEMENT) and a man on foot stay no Short.
+  if (killer.kind === 'armour' && victim.tmpl && victim.kind === 'land' && !EMPLACEMENT.test(victim.tmpl)) return 'tank-to-tank';
   // A man on foot who kills a tank (a PIAT, a bazooka, a charge): the owner,
   // 2026-11-09, on Arnhem's 351 kills making no single Short at all.
   // A tank that lives through the kill was not busted: the shot took the man
@@ -264,6 +275,7 @@ export function titleOf(c, shown = s => s) {
     case 'tank-to-air': return `${kv} shell downs ${vv} at ${m}`;
     case 'ground-to-air': return `${kv ?? (c.weapon ? display(c.weapon) : c.killerName)} downs ${vv} at ${m}`;
     case 'tank-to-tank': return `${kv} kills ${vv} at ${m}`;
+    case 'naval': return vv ? `${kv ?? c.killerName} kills ${vv} at ${m}` : `${kv ?? c.killerName} kills ${c.victimName} at ${m}`;
     case 'tank-buster': return `${c.weapon ? display(c.weapon) : c.killerName} kills ${vv} at ${m}`;
     case 'long-shot': return c.weapon ? `${m} ${display(c.weapon)} shot on ${levelWords(c.level)}` : `${m} shot on ${levelWords(c.level)}`;
     default: return `${c.killerName} kills ${c.victimName}`;
@@ -304,7 +316,8 @@ export function shortCandidates(rec, { models, slug = '', kills = rec.kills } = 
     const multi = kills.filter(o => o !== k && o.killer === k.killer && Math.abs(o.t - k.t) <= MULTI_GAP).length;
     // A shot from the ground at a plane is extra epic, the longer the more
     // (the owner, 2026-11-10): its metres weigh twice a tank kill's.
-    const perMetre = kind === 'long-shot' ? 6 : kind === 'tank-to-air' || kind === 'ground-to-air' ? 5 : 10;
+    // 2026-12-10: so is a tank's long shot, and a ship's.
+    const perMetre = kind === 'long-shot' || kind === 'tank-to-tank' || kind === 'naval' ? 6 : kind === 'tank-to-air' || kind === 'ground-to-air' ? 5 : 10;
     const score = BASE[kind] + f.distance / perMetre + (multi ? MULTI_BONUS : 0);
     out.push({
       key: shortKey(slug, k.t, k.victim), t: k.t, victim: k.victim, killer: k.killer,
@@ -445,7 +458,9 @@ const REEL_VICTIM = { 'spawn-death': -1, 'own-goal': -2 };
  */
 export function reelOf(candidates, kind, { slug = '', level = '', causes = null } = {}) {
   const all = candidates.filter(c => c.kind === kind && (!causes || causes.includes(c.cause)));
-  if (all.length < REEL.min) return null;
+  // A round's crashes need only REEL.minCrash (the owner, 2026-12-10: "people
+  // crashing and killing themselves" are the fail Shorts he likes).
+  if (all.length < (causes?.length === 1 && causes[0] === 'crash' ? REEL.minCrash : REEL.min)) return null;
   const parts = [...all].sort((a, b) => b.score - a.score).slice(0, REEL.max).sort((a, b) => a.t - b.t);
   const total = parts.reduce((s, p) => s + (p.lived ?? 0), 0);
   return {
@@ -560,10 +575,14 @@ export const STREAK = Object.freeze({ min: 10, perRound: 2, parts: 4 });
  * is the last stretch, joined to his kills within `endJoin` s of it; it runs
  * from `endLead` before his death when none are. `slow` and `speed` are the
  * take's pace (STRETCH_PACE in the runner), for the estimate.
+ * 2026-12-10, the owner: a streak "condenses a lot of footage and skips many
+ * kills"; show more of them, fast-forwarding between and slowing at each:
+ * gap 10 -> 30 s, budget 22 -> 45 s of video, at most 5 stretches (was 3),
+ * fast-forward 2.5x -> 5x. Longer is fine, recording time must not blow out.
  */
 export const STRETCH = Object.freeze({
-  gap: 10, lead: 1.5, tail: 1.2, budget: 22, max: 3, close: 30, pair: 2, endJoin: 8, endLead: 3.5,
-  slowGame: 0.5, slowVideo: 1.1, speed: 2.5,
+  gap: 30, lead: 1.5, tail: 1.2, budget: 45, max: 5, close: 30, pair: 2, endJoin: 8, endLead: 3.5,
+  slowGame: 0.5, slowVideo: 1.1, speed: 5,
 });
 
 /** A man's side as the game's nation, from his soldier's template (his own,

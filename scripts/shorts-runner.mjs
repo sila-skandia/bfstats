@@ -995,9 +995,12 @@ const BURST_PACE = Object.freeze({ cap: 30, maxSpeed: 4, slow: 0.75, before: 0.2
  * as the next fades in (`rollFrames`); captions sit at `caption` px.
  * Lighter since 2026-11-09 (the owner: "we're slowing down too much in the
  * slow mo"): `slow` 0.45 to 0.75, `endSlow` 0.35 to 0.5, `hold` 2.6 to 2.
+ * 2026-12-10 (the owner: streaks skip many kills): `maxSpeed` 2.5 to 5, so a
+ * wait of up to 30 s between kills (STRETCH.gap) fast-forwards; the slow motion
+ * at each kill is unchanged.
  */
 const STRETCH_PACE = Object.freeze({
-  maxSpeed: 2.5, perKill: 1.0, minRest: 2.5, slow: 0.75, before: 0.15, after: 0.35, ease: 0.2,
+  maxSpeed: 5, perKill: 1.0, minRest: 2.5, slow: 0.75, before: 0.15, after: 0.35, ease: 0.2,
   endSlow: 0.5, settle: 1.0, grey: 0.5, hold: 2.0, title: 60, tagBefore: 3.0, tagAfter: 0.8, feedFrames: 75,
   caption: 1420,
 });
