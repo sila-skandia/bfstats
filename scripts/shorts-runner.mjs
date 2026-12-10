@@ -1399,6 +1399,48 @@ const DIRECTOR = Object.freeze({
   // cockpit): `f10` [back, up] in the plane's bounding radii plus metres,
   // once the round's camera is within `f10From` metres of the plane.
   f10: [2.5, 6, 0.8, 2], f10From: 60,
+  // From the last pose before the round left to the round cam's, eased over
+  // `handoff` seconds: it cut, 170 degrees and 60 m in one frame.
+  handoff: 0.45,
+  // A man in a hull, wide (the owner, 2026-12-10, the Sherman's shell into an
+  // Aichi Val: "starts from this super tight shot on the tank guns ... it
+  // should be wider to start with"; the round cam's shoulder stood 4 m from
+  // its muzzle): behind and above the hull along his aim, [back, up, side]
+  // each `k` of its bounding radius plus metres.
+  hullWide: [2.6, 3, 1.0, 1.5, 0.4, 0.6],
+  debugHull: args.includes('--debug-director'),
+  hullWideMaxR: 8,
+  hullFollow: 0.03,
+  // A turn of more than this many degrees onto the round or the plane is a
+  // cut; under it, eased.
+  turnCut: 40,
+  // The most of a wide or framed pose's picture tree crowns in front of him
+  // may cover.
+  crowns: 0.08,
+  // Off a hull the round destroys, while the round cam holds on it.
+  blast: { clear: 14, up: 3 },
+  // The wide pose's tries, [scale, side, yaw]: behind him on his right, on
+  // his left, swung 50 then 90 degrees round either way, then three quarters
+  // of the way out. The 206.44 Sherman on Midway had a shed behind it and a
+  // hangar beside it.
+  hullTries: [[1, 1], [1, -1], [1, 0, 50], [1, 0, -50], [1, 0, 90], [1, 0, -90],
+    [0.75, 1], [0.75, -1], [0.75, 0, 50], [0.75, 0, -50]],
+  // A kill under SHOT_INSET.from metres of a man on the ground is framed, not
+  // chased (the owner, 2026-12-10, taube's five vehicle kills: "too many
+  // snaps and way too tight on the action"; "instead of chasing some kills to
+  // the target, we zoom off the player a little to show the kill in frame,
+  // and then resume chasing them"; "give the scenes more room to breathe").
+  // From behind him (`man[0]`, else hullWide) the camera draws back and up
+  // to `man[1]` (a hull's times `hullOut`) over the `lead` seconds before he
+  // fires, looking `bias` of the way from the man he kills to him, so both
+  // are in the picture (their angle under `fit` of the lens, else farther);
+  // it holds through the flight and `stay` seconds of the hit, then comes
+  // back in to `rest` of the way out over `back` seconds. A pose that does
+  // not see the man he kills is no frame: the round is chased as before.
+  // A pose with more than `clutter` of its picture within flightNear metres
+  // (a palm's crown) is drawn in toward the base, to `minK` of the way out.
+  framed: { lead: 0.9, stay: 0.5, back: 1.1, rest: 0.25, bias: 0.4, fit: 0.7, man: [[2.4, 0.45, 0.6], [6.5, 2.6, 0.7]], hullOut: [1.5, 1.7, 1],
+    clutter: 0.06, minK: 0.4 },
   shoulder: [2.0, 0.45, 0.6], side: [0.3, 0.2, 2.2], eyes: [0.15, 0.05, 0],
   // A one-take burst needs the chase as placed for this share of it: one the
   // director had to keep closing in on is cramped (inside a church: the camera
@@ -1425,7 +1467,7 @@ const DIRECTOR = Object.freeze({
  */
 const REVEAL = Object.freeze({
   frame: 0.9, tall: 0.12, manSize: 1.8, hullSize: 4, seen: 20, minDist: 25,
-  eye: 1.3, hullEye: 1.8, hullScale: 3,
+  eye: 1.3, hullEye: 1.8, hullScale: 3, hullRadius: 0.5,
   beat: 0.35, flyBase: 1, flyPerM: 300, flyMin: 1.3, flyMax: 2.4,
   arcPerM: 0.06, arcMin: 3, arcMax: 20, clear: 2.5, turn: 0.35, hold: 2, probeFrom: 0.3, probes: 28, cutBack: 1, endWall: 0.3, endWallNear: 3,
   ends: [[4.5, 1.4, 0.2], [4.5, -1.4, 0.2], [3, 2.6, 1.8], [-2.2, 0.8, 0.6]],
@@ -1488,6 +1530,21 @@ const DEPTH_SRC = `window.__depth = (() => {
       }
       return n ? k / n : 0;
     },
+    /** The picture as a data URL, near white, 40 m and on black. */
+    image() {
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const g = cv.getContext('2d');
+      const im = g.createImageData(W, H);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const d = dist[(H - 1 - y) * W + x];
+        const v = Math.max(0, Math.min(255, Math.round(255 * (1 - d / 40))));
+        const o = (y * W + x) * 4;
+        im.data[o] = im.data[o + 1] = im.data[o + 2] = v; im.data[o + 3] = 255;
+      }
+      g.putImageData(im, 0, 0);
+      return cv.toDataURL('image/png');
+    },
     at(p, cam) {
       const v = p.clone().project(cam);
       if (!(v.z < 1) || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return Infinity;
@@ -1542,15 +1599,24 @@ const DIRECTOR_SRC = `window.__director = (() => {
         }
         const move = st.f10Last ? P.clone().sub(st.f10Last) : V();
         st.f10Last = P.clone();
-        if (move.lengthSq() > 1e-4) st.f10Dir = (st.f10Dir ?? move.clone().normalize()).lerp(move.normalize(), 0.2).normalize();
+        // Its heading is held from the hit: a falling plane's swings had the
+        // camera circling it, 15 degrees a frame (the AichiVal on Midway).
+        if (move.lengthSq() > 1e-4 && !(ro.state === 'impact' && st.f10Dir)) st.f10Dir = (st.f10Dir ?? move.clone().normalize()).lerp(move.normalize(), 0.2).normalize();
         const dir = st.f10Dir ?? P.clone().sub(c.position).setY(0).normalize();
         const rad = hold.reach || 4;
         const [kb, mb, ku, mu] = st.cfg.f10;
         const at = P.clone().addScaledVector(dir, -(kb * rad + mb)).add(V(0, ku * rad + mu, 0));
         const look = P.clone().addScaledVector(dir, rad);
+        const q = new (c.quaternion.constructor)().setFromRotationMatrix(new (c.matrixWorld.constructor)().lookAt(at, look, V(0, 1, 0)));
+        // Onto the plane eased when it is a small turn; a big one is a cut
+        // (turnCut): the Sherman's AichiVal on Midway swung 170 degrees in a
+        // quarter second, the owner's "whip around".
+        if (!st.f10W && c.quaternion.angleTo(q) > st.cfg.turnCut * Math.PI / 180) {
+          st.f10W = 1;
+          (st.flog ??= []).push('f10 cut');
+        }
         st.f10W = Math.min(1, (st.f10W ?? 0) + 1 / (st.cfg.ease * 30));
         const e = st.f10W * st.f10W * (3 - 2 * st.f10W);
-        const q = new (c.quaternion.constructor)().setFromRotationMatrix(new (c.matrixWorld.constructor)().lookAt(at, look, V(0, 1, 0)));
         c.position.lerp(at, e);
         c.quaternion.slerp(q, e);
         c.updateMatrixWorld();
@@ -1607,7 +1673,11 @@ const DIRECTOR_SRC = `window.__director = (() => {
           // to one side, the first pose the depth picture says sees him.
           const fwd = vic.clone().sub(E).setY(0).normalize();
           const right = V(-fwd.z, 0, fwd.x);
-          const k = hull ? R.hullScale : 1;
+          // A hull's ends scale with it: three times over for a Sherman, but
+          // hullRadius of its radius for a ship (a Fletcher's 61 m put the
+          // end on its deck, Omaha, 2026-12-10).
+          const hr = hull ? (ro?.shooterHull?.(r.time, V())?.radius ?? 0) : 0;
+          const k = hull ? Math.max(R.hullScale, hr * R.hullRadius) : 1;
           const D = window.__depth;
           const saved = [c.position.clone(), c.quaternion.clone()];
           const offsets = R.ends.map(([a, s, u]) => [a * k, s * k, u * k]);
@@ -1619,7 +1689,7 @@ const DIRECTOR_SRC = `window.__director = (() => {
             c.lookAt(E);
             c.updateMatrixWorld();
             D.take(c);
-            if (D.at(E, c) >= p.distanceTo(E) - 0.8 && D.near(1.2) < 0.25 && D.near(R.endWallNear) < R.endWall) { pick = o; break; }
+            if (D.at(E, c) >= p.distanceTo(E) - Math.max(0.8, hr) && D.near(1.2) < 0.25 && D.near(R.endWallNear) < R.endWall) { pick = o; break; }
           }
           c.position.copy(saved[0]);
           c.quaternion.copy(saved[1]);
@@ -1698,22 +1768,241 @@ const DIRECTOR_SRC = `window.__director = (() => {
         c.updateMatrixWorld();
         c.matrixWorldInverse.copy(c.matrixWorld).invert();
       };
+      // A kill near enough to hold both men in one picture (DIRECTOR.framed):
+      // true while it places the camera; false once the take is a chase.
+      const framed = c => {
+        const st = state;
+        const F = st.cfg.framed;
+        const ro = r.creator.rounds;
+        if (!ro?.target) return false;
+        const t = r.time;
+        const keep = () => {
+          if (!st.fr?.last) return false;
+          c.position.copy(st.fr.last[0]);
+          c.quaternion.copy(st.fr.last[1]);
+          c.updateMatrixWorld();
+          c.matrixWorldInverse.copy(c.matrixWorld).invert();
+          return true;
+        };
+        const sw = B.whereIs(r.rec, st.pid, t, r.kills ?? r.rec.kills);
+        const vw = B.whereIs(r.rec, flight.victim, Math.min(t, (flight.t ?? t) - 0.1), r.kills ?? r.rec.kills);
+        if (!sw?.pos || !vw?.pos) return keep();
+        const hullAt = V();
+        const hull = sw.state === 'vehicle' ? ro.shooterHull?.(t, hullAt) : null;
+        const drawn = r.camera.targetAt?.(t)?.point;
+        const eye = hull ? hullAt.clone().add(V(0, 0.8, 0))
+          : drawn ? V(drawn.x, drawn.y + 0.4, drawn.z) : V(sw.pos[0], sw.pos[1] + st.cfg.eye, sw.pos[2]);
+        const vicHull = vw.state === 'vehicle';
+        const vic = V(vw.pos[0], vw.pos[1] + (vicHull ? 1.2 : 1.0), vw.pos[2]);
+        const at = V();
+        const dir = V();
+        const poseOf = (fr, e, out, look) => {
+          const [b0, u0, s0] = fr.base;
+          // fr.k draws the wide pose in toward the base: a palm's crown at
+          // the wide pose's height (taube's Sherman on Midway).
+          const k = fr.k ?? 1;
+          const [b1, u1, s1] = fr.wide.map((x, i) => fr.base[i] + (x - fr.base[i]) * k);
+          out.copy(eye).addScaledVector(fr.d, -(b0 + (b1 - b0) * e)).add(V(0, u0 + (u1 - u0) * e, 0))
+            .addScaledVector(fr.right, (s0 + (s1 - s0) * e) * fr.side);
+          const dv = vic.clone().sub(out).normalize();
+          const dk = eye.clone().sub(out).normalize();
+          look.copy(dv.lerp(dk, F.bias * e).normalize());
+        };
+        if (!st.fr) {
+          const d = vic.clone().sub(eye).setY(0);
+          if (d.lengthSq() < 1) { st.unframed = true; return false; }
+          d.normalize();
+          const R = hull?.radius ?? 0;
+          const H = st.cfg.hullWide;
+          const base = R ? [H[0] * R + H[1], H[2] * R + H[3], H[4] * R + H[5]] : F.man[0].slice();
+          const wide = R ? base.map((x, i) => x * F.hullOut[i]) : F.man[1].slice();
+          const fr = { d, right: V(-d.z, 0, d.x), side: 1, base, wide, e: 0 };
+          // Both men inside fit of the lens, else farther back and higher.
+          const lens = THREE_DEG * (c.fov || 60) * F.fit;
+          for (let i = 0; i < 4; i++) {
+            poseOf(fr, 1, at, dir);
+            const a = Math.acos(Math.max(-1, Math.min(1, vic.clone().sub(at).normalize().dot(eye.clone().sub(at).normalize()))));
+            if (a <= lens) break;
+            fr.wide = [fr.wide[0] * 1.25, fr.wide[1] * 1.25, fr.wide[2]];
+          }
+          // The wide pose must see the man he kills and not be all wall: on
+          // his right, else his left, else no frame.
+          const D = window.__depth;
+          const saved = [c.position.clone(), c.quaternion.clone()];
+          const sees = () => {
+            poseOf(fr, 1, at, dir);
+            c.position.copy(at);
+            c.lookAt(at.clone().add(dir));
+            c.updateMatrixWorld();
+            D.take(c);
+            return D.at(vic, c) >= at.distanceTo(vic) - (vicHull ? 4 : 1.5) && D.near(st.cfg.wallFar) <= st.cfg.wall
+              && crownShare(c, at.distanceTo(vic) - (vicHull ? 4 : 1.5)) < st.cfg.crowns;
+          };
+          let ok = sees();
+          if (!ok) { fr.side = -1; ok = sees(); }
+          c.position.copy(saved[0]);
+          c.quaternion.copy(saved[1]);
+          c.updateMatrixWorld();
+          (st.flog ??= []).push(ok ? 'framed ' + fr.wide.map(x => x.toFixed(1)).join(',') : 'no frame');
+          if (!ok) { st.unframed = true; return false; }
+          st.fr = fr;
+        }
+        const fr = st.fr;
+        // How far out: in before he fires, out for the shot and the hit, back
+        // in behind him after it.
+        const fireAt = ro.target.fireAt ?? ro.target.f?.t ?? flight.t;
+        const smooth = x => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+        if (ro.state === 'armed') fr.e = smooth((t - (fireAt - F.lead)) / F.lead);
+        else if (ro.state === 'flying') fr.e = 1;
+        else if (ro.state === 'impact') {
+          fr.imp = (fr.imp ?? -1) + 1;
+          fr.e = 1 - (1 - F.rest) * smooth((fr.imp - F.stay * 30) / (F.back * 30));
+        }
+        // Every sixth frame: something at the lens (within flightNear metres,
+        // more than F.clutter of the picture) draws the pose in, a step at a
+        // time down to F.minK; a clear picture lets it out again.
+        fr.tick = (fr.tick ?? -1) + 1;
+        if (fr.tick % 6 === 0) {
+          poseOf(fr, fr.e, at, dir);
+          c.position.copy(at);
+          c.lookAt(at.clone().add(dir));
+          c.updateMatrixWorld();
+          const D = window.__depth;
+          D.take(c);
+          const cluttered = D.near(st.cfg.flightNear) > F.clutter || crownShare(c, st.cfg.wallFar) > F.clutter;
+          fr.kt = Math.max(F.minK, Math.min(1, (fr.kt ?? 1) + (cluttered ? -0.2 : 0.05)));
+          if (cluttered) (st.flog ??= []).push('in ' + fr.kt.toFixed(2) + ' at ' + t.toFixed(1));
+        }
+        fr.k = (fr.k ?? 1) + ((fr.kt ?? 1) - (fr.k ?? 1)) * 0.12;
+        poseOf(fr, fr.e, at, dir);
+        c.position.copy(at);
+        c.lookAt(at.clone().add(dir));
+        c.updateMatrixWorld();
+        c.matrixWorldInverse.copy(c.matrixWorld).invert();
+        fr.last = [c.position.clone(), c.quaternion.clone()];
+        st.frames[1]++;
+        return true;
+      };
+      const THREE_DEG = Math.PI / 180;
+      // Tree crowns, as spheres: their leaves write no depth (retail draws
+      // them without Z, and the cards are built in the shader), so the depth
+      // picture never saw the palm fronds across the Sherman's wide pose on
+      // Midway. One sphere a tree, round the top of its sprite and branch
+      // meshes' box, where the leaves are (a sphere round the whole palm took
+      // in the ground about it).
+      let crowns = null;
+      const crownsOf = () => {
+        if (crowns) return crowns;
+        const groups = new Map();
+        r.ctx.scene.traverse(o => {
+          if (!o.isMesh || !o.geometry) return;
+          const m = Array.isArray(o.material) ? o.material[0] : o.material;
+          if (!/^(sprite|branch)_[0-9]+$/.test(m?.name ?? '')) return;
+          if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+          const bx = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+          const g = groups.get(o.parent ?? o);
+          if (g) g.union(bx); else groups.set(o.parent ?? o, bx);
+        });
+        crowns = [...groups.values()].map(bx => {
+          const half = Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z) / 2;
+          const h = bx.max.y - bx.min.y;
+          const sp = { center: V((bx.min.x + bx.max.x) / 2, bx.max.y - Math.min(h / 2, half * 0.6), (bx.min.z + bx.max.z) / 2), radius: half * 0.9 };
+          return sp;
+        });
+        if (state?.cfg?.debugHull) {
+          const rs = crowns.map(x => x.radius).sort((x, y) => x - y);
+          window.__crownStats = ('crowns ' + rs.length + ' r50 ' + (rs[rs.length >> 1] ?? 0).toFixed(1) + ' r90 ' + (rs[Math.floor(rs.length * 0.9)] ?? 0).toFixed(1) + ' max ' + (rs.at(-1) ?? 0).toFixed(1)
+            + ' parents ' + [...new Set([...groups.keys()].slice(0, 3).map(g => g.name || g.type))].join('|'));
+        }
+        return crowns;
+      };
+      /** About how much of camera c's picture the crowns nearer than
+       *  \`before\` metres cover. */
+      const crownShare = (c, before) => {
+        const tv = Math.tan(c.fov * THREE_DEG / 2), th = tv * c.aspect;
+        const v = V();
+        let share = 0;
+        for (const sp of crownsOf()) {
+          const d = c.position.distanceTo(sp.center);
+          if (d - sp.radius > before) continue;
+          if (d <= sp.radius) return 1;
+          v.copy(sp.center).project(c);
+          if (v.z >= 1) continue;
+          const k = Math.tan(Math.asin(sp.radius / d));
+          const rx = k / th, ry = k / tv;
+          const x0 = Math.max(-1, v.x - rx), x1 = Math.min(1, v.x + rx), y0 = Math.max(-1, v.y - ry), y1 = Math.min(1, v.y + ry);
+          if (x1 > x0 && y1 > y0) share += (x1 - x0) * (y1 - y0) / 4 * Math.PI / 4;
+        }
+        return share;
+      };
       r.camera.setLensHook(c => {
         place(c);
+        // The last pose before the round leaves, for the hand-off.
+        if (state && r.creator.rounds?.state === 'armed') { state.armedPose = [c.position.clone(), c.quaternion.clone()]; state.handW = 1; }
+        blastClear(c);
         reveal(c);
         if (state) aboveGround(c);
       });
+      // A hull the round destroys goes up in a cloud of dust and smoke that
+      // Unreal draws far bigger than the page: the hold began 7.7 m from
+      // the Willys the Sherman killed on Midway (148.87 s), at its height,
+      // and the dust whited the picture out for half a second. While the
+      // round cam holds on such a hull, the lens keeps blast.clear metres off
+      // it and blast.up over it, out along its own line of sight (the look
+      // stays where it was).
+      const blastClear = c => {
+        const st = state;
+        const B0 = st?.cfg?.blast;
+        if (!B0 || !flight || flight.air || r.creator.rounds?.state !== 'impact') return;
+        if (st.blastHull === undefined) {
+          const vw = B.whereIs(r.rec, flight.victim, (flight.t ?? r.time) - 0.1, r.kills ?? r.rec.kills);
+          st.blastHull = vw?.state === 'vehicle' && vw.pos ? V(vw.pos[0], vw.pos[1], vw.pos[2]) : null;
+        }
+        const h = st.blastHull;
+        if (!h) return;
+        const d = c.position.distanceTo(h);
+        const low = c.position.y < h.y + B0.up && d < B0.clear * 1.5;
+        if (d >= B0.clear && !low) return;
+        const fwd = V(0, 0, -1).applyQuaternion(c.quaternion);
+        const look = c.position.clone().addScaledVector(fwd, Math.max(d, 1));
+        const out = c.position.clone().sub(h);
+        if (out.lengthSq() < 1e-6) out.copy(fwd).negate();
+        out.setLength(Math.max(d, B0.clear));
+        const p = h.clone().add(out);
+        p.y = Math.max(p.y, h.y + B0.up);
+        c.position.copy(p);
+        c.lookAt(look);
+        c.updateMatrixWorld();
+        c.matrixWorldInverse.copy(c.matrixWorld).invert();
+        if (!st.blastLogged) { st.blastLogged = true; (st.flog ??= []).push('blast clear ' + d.toFixed(1) + ' m'); }
+      };
       const place = c => {
         const st = state;
         // The hook the page had (the creator's lens) runs first.
         st?.chain?.(c);
         if (!st) return;
+        if (flight?.framed && !st.unframed && framed(c)) return;
         // The round in flight: as placed behind it, unless the level fills
         // the picture (a church's walls); then from behind the man it kills,
         // looking back up its path, held to the hit.
         if ((flight && flight()) || st.lastResort) {
           const D = window.__depth;
           st.ftick = (st.ftick ?? -1) + 1;
+          // Onto the round from where the camera stood, eased (DIRECTOR.handoff).
+          // A big turn from the armed pose (a side-on opening, behind the
+          // round) is a cut, not a whip (turnCut).
+          if (st.armedPose && st.handW === 1 && c.quaternion.angleTo(st.armedPose[1]) > st.cfg.turnCut * Math.PI / 180) {
+            st.handW = 0;
+            (st.flog ??= []).push('hand-off cut');
+          }
+          if (st.armedPose && st.handW > 0 && !st.lastResort) {
+            const e = st.handW * st.handW * (3 - 2 * st.handW);
+            c.position.lerp(st.armedPose[0], e);
+            c.quaternion.slerp(st.armedPose[1], e);
+            c.updateMatrixWorld();
+            c.matrixWorldInverse.copy(c.matrixWorld).invert();
+            st.handW = Math.max(0, st.handW - 1 / (st.cfg.handoff * 30));
+          }
           if (flight?.air && !st.lastResort && st.f10Chase(c)) return;
           // A bomb from a plane is the round cam's own (replay-roundcam.js
           // DROP): just after release the plane fills the lens, and the
@@ -1865,6 +2154,99 @@ const DIRECTOR_SRC = `window.__director = (() => {
         };
         const lookOf = k => (k === 2 || k === 3 ? gun : target);
         const sees = (p, k) => probe(p, lookOf(k));
+        // A man in a hull: wide behind and above it along his aim (hullWide),
+        // while that sees him, his aim eased so each burst does not swing it.
+        if (w.state === 'vehicle' && !st.atMount) {
+          const hc = V();
+          const hl = r.creator.rounds?.shooterHull?.(t, hc);
+          if (hl?.radius) {
+            const H = st.cfg.hullWide;
+            // A ship's gunner opens on his gun, not the ship: the radius is
+            // capped (hullWideMaxR), and past it the pose frames him (a
+            // Fletcher's 76 m put the camera 200 m back).
+            const R = Math.min(hl.radius, st.cfg.hullWideMaxR);
+            const subj = hl.radius > st.cfg.hullWideMaxR ? eye : hc;
+            // His aim, followed slowly (hullFollow a frame): a Flak 38
+            // tracking a Corsair on Midway swung the swung-round pose about
+            // the gun 7 degrees a frame.
+            st.hflat = st.hflat ? st.hflat.lerp(flat, st.cfg.hullFollow).normalize() : flat.clone();
+            st.haim = st.haim ? st.haim.lerp(aim, st.cfg.hullFollow).normalize() : aim.clone();
+            const hr = V(-st.hflat.z, 0, st.hflat.x);
+            // Its full width on his right, else on his left, else closer in
+            // (hullTries): a hangar beside the Sherman filled the first.
+            // A try's yaw swings the pose round him from behind (a shed
+            // behind the Sherman, a hangar beside it): three quarters on, then
+            // side on, looking nearer him the further round it is.
+            const yawed = yaw => {
+              const y = (yaw ?? 0) * Math.PI / 180, cy = Math.cos(y), sy = Math.sin(y);
+              return V(st.hflat.x * cy - st.hflat.z * sy, 0, st.hflat.x * sy + st.hflat.z * cy);
+            };
+            const poseH = ([k, sd, yaw]) => {
+              const f = yaw ? yawed(yaw) : st.hflat;
+              return eye.clone().addScaledVector(f, -(H[0] * R + H[1]) * k).add(V(0, (H[2] * R + H[3]) * k, 0))
+                .addScaledVector(yaw ? V(-f.z, 0, f.x) : hr, (H[4] * R + H[5]) * sd);
+            };
+            // Along his aim held near level: a Sherman's gun up at a plane
+            // tilted the picture off the tank.
+            const lvl = V(st.haim.x, Math.max(-0.15, Math.min(0.15, st.haim.y)), st.haim.z).normalize();
+            // Swung round, the portrait frame holds only him: it looks at the
+            // hull, a little ahead of its centre.
+            const lookH = tr => tr?.[2] ? subj.clone().addScaledVector(lvl, R * 0.3).add(V(0, 1, 0)) : eye.clone().addScaledVector(lvl, st.cfg.reach);
+            const hlook = eye.clone().addScaledVector(st.haim, st.cfg.reach);
+            // Clear when it sees the hull (within its radius of its centre)
+            // and the picture is not wall: a hangar beside it may be in the
+            // picture (the shoulder's probe wants the sky over him open).
+            const D = window.__depth;
+            const hullSees = (p, look) => {
+              const saved = [c.position.clone(), c.quaternion.clone()];
+              c.position.copy(p);
+              c.lookAt(look);
+              c.updateMatrixWorld();
+              D.take(c);
+              // The hull in the picture (its lower two thirds, inside the edges)
+              // and nothing in front of it.
+              const pr = subj.clone().project(c);
+              const ok = pr.z < 1 && Math.abs(pr.x) < 0.8 && pr.y > -0.85 && pr.y < 0.35
+                && D.at(subj, c) >= p.distanceTo(subj) - 1.5 * R && D.near(st.cfg.flightNear) < 0.1 && D.near(st.cfg.wallFar) <= st.cfg.wall
+                // Little of the picture over him nearer than he is: a palm's
+                // fronds across the swung pose.
+                && D.nearTop(p.distanceTo(subj) - 1.5 * R) < 0.1 && crownShare(c, p.distanceTo(subj) - 1.5 * R) < st.cfg.crowns;
+              if (st.cfg.debugHull && ok && !window.__hullShot) window.__hullShot = D.image();
+              if (st.cfg.debugHull && !ok && (st.hdbg = (st.hdbg ?? 0) + 1) <= 10) (st.flog ??= []).push('why ' + pr.x.toFixed(2) + ',' + pr.y.toFixed(2) + ' ' + D.at(hc, c).toFixed(1) + '/' + p.distanceTo(hc).toFixed(1) + ' eye ' + D.at(eye, c).toFixed(1) + '/' + p.distanceTo(eye).toFixed(1) + '-' + R.toFixed(1) + ' n' + D.near(st.cfg.flightNear).toFixed(2) + ' w' + D.near(st.cfg.wallFar).toFixed(2) + ' t' + D.nearTop(p.distanceTo(hc) - 1.5 * R).toFixed(2) + ' c' + crownShare(c, p.distanceTo(hc) - 1.5 * R).toFixed(2));
+              c.position.copy(saved[0]);
+              c.quaternion.copy(saved[1]);
+              c.updateMatrixWorld();
+              return ok;
+            };
+            st.htick = (st.htick ?? -1) + 1;
+            if (st.htick % 6 === 0) {
+              const was = st.hullTry;
+              // The pose stays while it still sees him: swapping sides is a
+              // whip (the Willys' Sherman went from one side to the other).
+              st.hullTry = (was && hullSees(poseH(was), lookH(was))) ? was : st.cfg.hullTries.find(tr => hullSees(poseH(tr), lookH(tr))) ?? null;
+              if (was !== st.hullTry) (st.flog ??= []).push('hull ' + (st.hullTry ? st.hullTry.join('/') : 'blocked') + ' at ' + t.toFixed(1));
+              // A change of pose eases over the director's own ease.
+              if (was && st.hullTry && was !== st.hullTry) st.hullFrom = [c.position.clone(), c.quaternion.clone(), 1];
+            }
+            const hat = st.hullTry ? poseH(st.hullTry) : null;
+            const hlookAt = st.hullTry ? lookH(st.hullTry) : hlook;
+            if (hat) {
+              c.position.copy(hat);
+              c.lookAt(hlookAt);
+              const hf = st.hullFrom;
+              if (hf && hf[2] > 0) {
+                const e = hf[2] * hf[2] * (3 - 2 * hf[2]);
+                c.position.lerp(hf[0], e);
+                c.quaternion.slerp(hf[1], e);
+                hf[2] = Math.max(0, hf[2] - 1 / (st.cfg.ease * 2 * 30));
+              }
+              c.updateMatrixWorld();
+              c.matrixWorldInverse.copy(c.matrixWorld).invert();
+              st.frames[1]++;
+              return;
+            }
+          }
+        }
         st.tick = (st.tick ?? -1) + 1;
         const want = st.tick % 6 !== 0 ? st.want ?? 0
           : (st.want = st.atMount ? [1, 2, 3].find(k => sees(poseAt(k), k)) ?? 4
@@ -4109,7 +4491,12 @@ async function shootKill(page, cand, write, overlay = null, { lead = null } = {}
   // (bb2ec8rr35, Midway, 2026-11-09). A compilation's other parts do not
   // reveal.
   const groundLong = !cand.flying && !cand.victimFlying && Number(cand.distance) >= SHOT_INSET.from;
-  const long = cand.kind === 'long-shot' || Boolean(overlay && groundLong);
+  // A single kill's long shot goes back to him too (the owner, 2026-12-10, of
+  // the 125 m Type 5 shot on Midway: "the way it shoots the player, moves back
+  // to the shooter and continues to chase"), whatever the kind: a tank's.
+  const long = cand.kind === 'long-shot' || groundLong;
+  // Nearer, both men are held in one picture (DIRECTOR.framed).
+  const framed = !cand.flying && !cand.victimFlying && Number(cand.distance) < SHOT_INSET.from;
   await armCreator(page, { lower: !overlay });
   await page.evaluate(({ pace, flight, hold, lone }) => {
     const ro = window.replay.creator.rounds;
@@ -4129,7 +4516,7 @@ async function shootKill(page, cand, write, overlay = null, { lead = null } = {}
   // rules too (the owner, 2026-11-04: a church's walls hid n.o.i.c.e's kills;
   // "tighter, almost at their POV"). Installed once the take is armed, over
   // the creator's own lens hook, and only while the round cam waits armed.
-  const director = async on => page.evaluate(async ({ on, src, depth, pid, victim, t, air, fromAir, victimHull, long, cfg }) => {
+  const director = async on => page.evaluate(async ({ on, src, depth, pid, victim, t, air, fromAir, victimHull, long, framed, cfg }) => {
     const r = window.replay;
     if (!on) { const fl = window.__director?.flightLog?.() ?? null; window.__director?.remove(); return fl; }
     window.__rbSync ??= await import(new URL('replay-battles.js', location.href).href);
@@ -4145,9 +4532,10 @@ async function shootKill(page, cand, write, overlay = null, { lead = null } = {}
     flight.fromAir = fromAir;
     flight.victimHull = victimHull;
     flight.long = long;
+    flight.framed = framed;
     window.__director.install(pid, [], cfg, { chain: r.camera.lensHook, when: () => r.creator.rounds?.state === 'armed', flight });
   }, { on, src: DIRECTOR_SRC, depth: DEPTH_SRC, pid: cand.killer, victim: cand.victim, t: cand.t, air: Boolean(cand.victimFlying), fromAir: Boolean(cand.flying),
-    victimHull: Boolean(cand.victimVehicle), long,
+    victimHull: Boolean(cand.victimVehicle), long, framed,
     cfg: { ...DIRECTOR, shoulderOnly: true, reveal: overlay ? (long ? REVEAL_PART : null) : REVEAL } });
   const setup = await page.evaluate(({ t, victim, W, H, kv, vv, weapon }) => {
     const c = window.replay.creator;
@@ -4299,7 +4687,12 @@ async function shootKill(page, cand, write, overlay = null, { lead = null } = {}
     if (!res.rec && n > 0) break;
   }
   const flightLog = await director(false);
-  if (args.includes("--debug-director")) log(`    flight ${cand.t.toFixed(1)}: ${JSON.stringify(flightLog)}`);
+  if (args.includes("--debug-director")) {
+    log(`    flight ${cand.t.toFixed(1)}: ${JSON.stringify(flightLog)}`);
+    const shot = await page.evaluate(() => window.__hullShot ?? null);
+    log(`    ${await page.evaluate(() => window.__crownStats ?? 'no crowns')}`);
+    if (shot) fs.writeFileSync(path.join(OUT, `hull-depth-${cand.t.toFixed(1)}.png`), Buffer.from(shot.split(',')[1], 'base64'));
+  }
   if (TRACE) fs.writeFileSync(path.join(OUT, `trace-${cand.t.toFixed(2)}-${cand.victim}.json`), JSON.stringify(traceLog.splice(0)));
   if (n < FPS) return { ok: false, why: `only ${n} frames` };
   const to = await page.evaluate(() => window.__audioT?.() ?? null);

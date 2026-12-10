@@ -237,6 +237,31 @@ about.
   needs him 80 m from where the gap began, not 80 m of strafing; the
   reveal's end pose is fixed once judged clear (it followed a strafing
   sniper into his bunker's wall). Re-filmed as `yt7n9d5ejd`.
+- **Give the scenes room to breathe; no whip where both are in frame**
+  (2026-12-10, after the first Unreal Shorts: "we're panning too hard on
+  certain deaths, like the whip around, the pan in"; taube's 5 vehicle kills
+  on Midway, `pmrv5ss5jw` 291.17, "too many snaps and is way too tight on the
+  action"; the Sherman downing an AichiVal, 206.44, "starts from this super
+  tight shot on the tank guns ... it should be wider to start with"). Loved:
+  the B17 downing a B17 at 37 m and the 125 m Type 5 shot (shoots, moves
+  back to the shooter, carries on). So:
+  - A ground kill under `SHOT_INSET.from` (80 m) is a framed two-shot, not a
+    round chase: the camera eases back and up off his shoulder before he
+    fires until both men are inside `framed.fit` of the lens, holds through
+    the hit, then eases back in behind him (`framed` in `DIRECTOR`). Clutter
+    at the lens draws the pose in (`clutter`, `minK`).
+  - A man in a hull opens wide (`hullWide`, scaled by the hull's radius):
+    behind him, then swung 50 and 90 degrees round (`hullTries`), the first
+    pose that has the hull's centre inside the picture and nothing nearer in
+    front of it. Swung round, the portrait frame looks at the hull itself.
+  - The armed pose hands over to the round chase over `handoff` seconds,
+    never a cut. A single kill of 80 m or more is `long` and reveals.
+  - Tree leaves write no depth (retail draws them without Z; the cards are
+    built in the shader), so the depth picture misses a palm's fronds across
+    the lens: `crownShare` counts each tree's crown (the top of its sprite
+    and branch box) as a sphere, under `crowns` of the picture.
+  - A reveal's end for a hull scales with its radius (`hullRadius`): a
+    Fletcher's 61 m put the fixed 3x end on its deck.
 - **A long shot at a man in a hull counts** (2026-11-09: "we're missing
   some of the longest shots", a 428 m K98 kill of a PT boat's crewman on
   Midway; "a gun shot should not exclude anything"). `kindOfKill` needed
