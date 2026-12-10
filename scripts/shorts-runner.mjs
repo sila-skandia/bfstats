@@ -1418,7 +1418,7 @@ const DIRECTOR = Object.freeze({
   // may cover.
   crowns: 0.08,
   // Off a hull the round destroys, while the round cam holds on it.
-  blast: { clear: 14, up: 3, ease: 0.3 },
+  blast: { clear: 24, up: 5, ease: 0 },
   // The wide pose's tries, [scale, side, yaw]: behind him on his right, on
   // his left, swung 50 then 90 degrees round either way, then three quarters
   // of the way out. The 206.44 Sherman on Midway had a shed behind it and a
@@ -1970,8 +1970,9 @@ const DIRECTOR_SRC = `window.__director = (() => {
         out.setLength(Math.max(d, B0.clear));
         const p = h.clone().add(out);
         p.y = Math.max(p.y, h.y + B0.up);
-        // Out over blast.ease seconds: a jump in one frame was a snap.
-        st.blastW = Math.min(1, (st.blastW ?? 0) + 1 / (B0.ease * 30));
+        // Out over blast.ease seconds (none: the round cam's own cut onto the
+        // hit lands there).
+        st.blastW = B0.ease > 0 ? Math.min(1, (st.blastW ?? 0) + 1 / (B0.ease * 30)) : 1;
         c.position.lerp(p, st.blastW * st.blastW * (3 - 2 * st.blastW));
         c.lookAt(look);
         c.updateMatrixWorld();
