@@ -64,6 +64,10 @@ const REFILM = args.includes('--refilm-live');
 const UPLOAD = FILMED || REFILM || args.includes('--upload');
 /** Sound (--sound): the page's audio rendered offline in step with the frames. */
 const SOUND = args.includes('--sound');
+/** --voices=<t>,... with --sound: as the replay passes each time, the loudest
+ *  voices in the page's mix, each with its level and the files feeding it
+ *  (a sound the page plays that a port of it does not). */
+const VOICES = (args.find(a => a.startsWith('--voices='))?.slice(9) ?? '').split(',').filter(Boolean).map(Number);
 /** --replace, with --upload-filmed: a live Short of the same kill (the
  *  nightly's, never one a person made in the creator) is deleted just before
  *  its replacement goes up. The upload alone never replaces one. */
@@ -489,6 +493,118 @@ function playUrl(r) {
   return `${PLAY}/map.html?${q.toString().replace(/%2F/g, '/')}&shots`;
 }
 
+/** The --voices taps, in the page: an analyser on every panner and on every
+ *  unpanned buffer source, the graph's edges and each buffer's file, and a
+ *  table of the loudest when the replay passes a time asked for. A voice's
+ *  level is its tap's RMS times the gains on its way to the destination. */
+function voiceTaps({ at }) {
+  const files = new WeakMap();
+  const realArrayBuffer = Response.prototype.arrayBuffer;
+  Response.prototype.arrayBuffer = async function () {
+    const ab = await realArrayBuffer.call(this);
+    files.set(ab, this.url.split('/').pop());
+    return ab;
+  };
+  const realDecode = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = function (ab, ...rest) {
+    const name = files.get(ab);
+    return realDecode.call(this, ab, ...rest).then(buf => { if (name) buf.__file = name; return buf; });
+  };
+  const realConnect = AudioNode.prototype.connect;
+  const realDisconnect = AudioNode.prototype.disconnect;
+  AudioNode.prototype.connect = function (dest, ...rest) {
+    (this.__out ??= new Set()).add(dest);
+    if (dest instanceof AudioNode) (dest.__in ??= new Set()).add(this);
+    return realConnect.call(this, dest, ...rest);
+  };
+  AudioNode.prototype.disconnect = function (dest, ...rest) {
+    const gone = dest === undefined || typeof dest === 'number' ? [...(this.__out ?? [])] : [dest];
+    for (const d of gone) { this.__out?.delete(d); d?.__in?.delete(this); }
+    return realDisconnect.call(this, dest, ...rest);
+  };
+  const taps = new Set();
+  const tap = node => {
+    if (node.__tap) return;
+    node.__tap = node.context.createAnalyser();
+    node.__tap.fftSize = 2048;
+    realConnect.call(node, node.__tap);
+    taps.add(node);
+  };
+  const realPanner = BaseAudioContext.prototype.createPanner;
+  BaseAudioContext.prototype.createPanner = function () { const p = realPanner.call(this); tap(p); return p; };
+  const realStart = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...a) {
+    tap(this);
+    this.__playing = true;
+    this.__t0 = window.replay?.time;
+    // Where an explosion came from: the page's call that started it.
+    if (/^expl/.test(this.buffer?.__file ?? '')) this.__stack = new Error().stack.split('\n').slice(2, 20).map(x => x.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\//, '')).join(' < ');
+    this.addEventListener('ended', () => { this.__playing = false; taps.delete(this); });
+    return realStart.call(this, ...a);
+  };
+  const rms = node => {
+    const d = new Float32Array(node.__tap.fftSize);
+    node.__tap.getFloatTimeDomainData(d);
+    let s = 0;
+    for (const v of d) s += v * v;
+    return Math.sqrt(s / d.length);
+  };
+  const db = v => Math.round(20 * Math.log10(v + 1e-9) * 10) / 10;
+  const table = () => {
+    const memo = new Map();
+    const gainOut = (node, path = new Set()) => {
+      if (node instanceof AudioDestinationNode) return 1;
+      if (memo.has(node)) return memo.get(node);
+      if (path.has(node)) return 0;
+      path.add(node);
+      let best = 0;
+      for (const d of node.__out ?? []) {
+        if (!(d instanceof AudioNode)) continue;
+        best = Math.max(best, (d instanceof GainNode ? d.gain.value : 1) * gainOut(d, path));
+      }
+      path.delete(node);
+      memo.set(node, best);
+      return best;
+    };
+    const panned = node => [...(node.__out ?? [])].some(d => d instanceof PannerNode || (d instanceof AudioNode && panned(d)));
+    const sources = (node, seen = new Set()) => {
+      if (seen.has(node)) return [];
+      seen.add(node);
+      if (node instanceof AudioBufferSourceNode) return node.__playing ? [`${node.buffer?.__file ?? '?'}${node.loop ? ' (loop)' : ''} x${node.playbackRate.value.toFixed(2)} @${node.__t0?.toFixed(3)}`] : [];
+      if (node instanceof AudioScheduledSourceNode) return [node.constructor.name];
+      return [...(node.__in ?? [])].flatMap(n => sources(n, seen));
+    };
+    const stacks = (node, seen = new Set()) => {
+      if (seen.has(node)) return [];
+      seen.add(node);
+      if (node.__stack) return node.__playing ? [node.__stack] : [];
+      return [...(node.__in ?? [])].flatMap(n => stacks(n, seen));
+    };
+    const rows = [];
+    for (const node of taps) {
+      if (node instanceof AudioBufferSourceNode && (!node.__playing || panned(node))) continue;
+      const level = rms(node) * gainOut(node);
+      if (level < 1e-4) continue;
+      const p = node instanceof PannerNode ? node : null;
+      rows.push({ db: db(level), kind: p ? 'panner' : 'flat', at: p ? [p.positionX.value, p.positionY.value, p.positionZ.value].map(v => Math.round(v)) : undefined,
+        from: p ? [...new Set(sources(p))] : sources(node), stack: [...new Set(stacks(node))][0] });
+    }
+    return rows.sort((a, b) => b.db - a.db).slice(0, 25);
+  };
+  const armed = at.map(() => true);
+  window.__afterStep = () => {
+    const t = window.replay?.time;
+    if (!Number.isFinite(t)) return;
+    at.forEach((x, i) => {
+      if (armed[i] && t >= x) {
+        armed[i] = false;
+        const l = window.__audio?.listener;
+        console.log(`[voices] t=${t.toFixed(3)} ear=${l ? [l.positionX.value, l.positionY.value, l.positionZ.value].map(v => Math.round(v)) : '?'} ${JSON.stringify(table())}`);
+      } else if (!armed[i] && t < x - 0.5) armed[i] = true;
+    });
+  };
+}
+
 async function openPage(browser, url) {
   const page = await browser.newPage({ viewport: { width: 1080, height: 1280 } });
   // Every step in the page is bounded (STEP_TIMEOUT).
@@ -546,6 +662,7 @@ async function openPage(browser, url) {
       else realResume.call(a);
       await reached;
       a.__t = next;
+      window.__afterStep?.();
     };
     // The rendered audio of `ranges` ([[t0, t1], ...] per Short, joined), each
     // as a 16-bit stereo WAV, base64. Renders the rest of the span first: an
@@ -604,6 +721,10 @@ async function openPage(browser, url) {
       });
     };
   }, { rate: AUDIO_RATE, span: AUDIO_SPAN });
+  if (SOUND && VOICES.length) {
+    page.on('console', m => { if (m.text().startsWith('[voices]')) log(m.text()); });
+    await page.addInitScript(voiceTaps, { at: VOICES });
+  }
   await page.addInitScript(() => {
     const realNow = performance.now.bind(performance);
     let virtual = null;
