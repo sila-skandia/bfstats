@@ -1044,10 +1044,11 @@ const AIM = Object.freeze({
  * seat) starts it afresh. It steadies the picture as placed, over his
  * shoulder around each kill too. A steadied pose more than `probeFrom`
  * degrees off the chase's is probed: one that loses him or has a wall at the
- * lens (AIM's `wallNear`, `wall`), or a palm's trunk (its box, `trunkPad`
- * fatter) between the lens and him, gives way to the chase's.
+ * lens (AIM's `wallNear`, `wall`), where the chase's is clear, hurries to it (`hurryGain` of the
+ * gap, at most `hurryTurn` degrees); the lens inside a palm's trunk (its box,
+ * `trunkPad` fatter) cuts to it.
  */
-const STEADY = Object.freeze({ gain: 0.2, maxTurn: 4, fastFrom: 1.2, slowGain: 0.5, slowTurn: 10, jump: 8, cutTurn: 40, cutHold: 0.2, probeFrom: 3, trunkPad: 0.3 });
+const STEADY = Object.freeze({ gain: 0.2, maxTurn: 4, fastFrom: 1.2, slowGain: 0.5, slowTurn: 10, jump: 8, cutTurn: 40, cutHold: 0.2, probeFrom: 3, trunkPad: 0.3, hurryGain: 0.5, hurryTurn: 12 });
 
 /** The streak take's overlay, drawn in the page over each frame
  *  (`window.__streakDraw`): his name and side, enemy tags over the men he
@@ -3290,19 +3291,6 @@ async function filmStretch(page, reel, s, { first = false, before = 0, rollFrom 
       });
       return out;
     })();
-    // Whether the segment a to b passes through box bx (the slab test).
-    const crosses = (a, b, bx) => {
-      let t0 = 0, t1 = 1;
-      for (const k of ['x', 'y', 'z']) {
-        const d = b[k] - a[k];
-        if (Math.abs(d) < 1e-9) { if (a[k] < bx.min[k] || a[k] > bx.max[k]) return false; continue; }
-        let u = (bx.min[k] - a[k]) / d, v = (bx.max[k] - a[k]) / d;
-        if (u > v) [u, v] = [v, u];
-        t0 = Math.max(t0, u); t1 = Math.min(t1, v);
-        if (t0 > t1) return false;
-      }
-      return true;
-    };
     const steadyCam = c => {
       const S = window.__stretchSt;
       const drawn = r.camera.targetAt?.(r.time)?.point;
@@ -3321,13 +3309,18 @@ async function filmStretch(page, reel, s, { first = false, before = 0, rollFrom 
       const fast = r.speed > steady.fastFrom;
       const gain = fast ? steady.gain : steady.slowGain;
       const cap = (fast ? steady.maxTurn : steady.slowTurn) * Math.PI / 180;
-      if (a > 1e-5) Sd.q.slerp(c.quaternion, Math.min(1, Math.min(a * gain, cap) / a));
+      const was = Sd.q.clone();
       const raw = [c.position.clone(), c.quaternion.clone()];
-      c.quaternion.copy(Sd.q);
-      c.position.copy(P).add(local.applyQuaternion(Sd.q));
-      const floor = r.ctx.groundHeight?.(c.position.x, c.position.z);
-      if (Number.isFinite(floor) && c.position.y < floor + 0.6) c.position.y = floor + 0.6;
-      c.updateMatrixWorld();
+      const place = (g, cp) => {
+        Sd.q = was.clone();
+        if (a > 1e-5) Sd.q.slerp(raw[1], Math.min(1, Math.min(a * g, cp) / a));
+        c.quaternion.copy(Sd.q);
+        c.position.copy(P).add(local.clone().applyQuaternion(Sd.q));
+        const floor = r.ctx.groundHeight?.(c.position.x, c.position.z);
+        if (Number.isFinite(floor) && c.position.y < floor + 0.6) c.position.y = floor + 0.6;
+        c.updateMatrixWorld();
+      };
+      place(gain, cap);
       // The steadied pose stands where nobody probed it: swung round him it
       // put the lens in a palm's trunk and behind a sand hump on Midway. A
       // pose that loses him, or with a wall at the lens, gives way to the
@@ -3335,12 +3328,27 @@ async function filmStretch(page, reel, s, { first = false, before = 0, rollFrom 
       if (Sd.q.angleTo(raw[1]) > steady.probeFrom * Math.PI / 180) {
         D.take(c);
         const eye = P.clone().add(V(0, 0.5, 0));
-        const trunk = trunksOf().some(bx => crosses(c.position, eye, bx));
-        if (trunk || D.at(eye, c) < c.position.distanceTo(eye) - 0.8 || D.near(aim.wallNear) > aim.wall) {
+        if (trunksOf().some(bx => bx.containsPoint(c.position))) {
           c.position.copy(raw[0]);
           c.quaternion.copy(raw[1]);
           Sd.q = raw[1].clone();
           c.updateMatrixWorld();
+        } else {
+          const blocked = () => D.at(eye, c) < c.position.distanceTo(eye) - 0.8 || D.near(aim.wallNear) > aim.wall;
+          if (blocked()) {
+            // Only when the chase's own pose is clear: on a dune both are
+            // often walled, and hurrying then only whips.
+            const st = [c.position.clone(), c.quaternion.clone()];
+            c.position.copy(raw[0]);
+            c.quaternion.copy(raw[1]);
+            c.updateMatrixWorld();
+            D.take(c);
+            const rawClear = !blocked();
+            c.position.copy(st[0]);
+            c.quaternion.copy(st[1]);
+            c.updateMatrixWorld();
+            if (rawClear) place(steady.hurryGain, steady.hurryTurn * Math.PI / 180);
+          }
         }
       }
       c.matrixWorldInverse.copy(c.matrixWorld).invert();
