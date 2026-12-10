@@ -134,10 +134,11 @@ const qaReset = page => page.evaluate(() => window.__qa?.reset()).catch(() => {}
  * a PNG transparent where the 3D view was, and it carries in a `bf42plan`
  * text chunk what that view was: the replay time, the camera (glTF metres,
  * forward and up), its lens and the source rectangle taken of it, the filter
- * the view was drawn with (the grade) and the round the round cam chases. A
- * frame with no view in it (a card) carries `{ card: true }`. The frames are
- * kept as `plan/f0000.png` beside `meta.json` and `plan.json`; nothing is
- * encoded or uploaded. Sound is the filmer's own.
+ * the view was drawn with (the grade), the round the round cam chases and the
+ * kill shot it held back to fire itself (`held`: recorded time, pid, the time
+ * it left). A frame with no view in it (a card) carries `{ card: true }`.
+ * The frames are kept as `plan/f0000.png` beside `meta.json` and `plan.json`;
+ * nothing is encoded or uploaded. Sound is the filmer's own.
  */
 const PLAN = args.includes('--plan');
 const PLAN_SRC = `(() => {
@@ -185,10 +186,14 @@ const PLAN_SRC = `(() => {
         if (m.visible !== false) round = { p: arr(p), d: arr(rc.dir), s: 1, k: KINDS[kind] };
       }
     }
+    // The kill shot the round cam held back and fired itself at its landing's time (replay-roundcam.js planLanding): the recorded
+    // shot (its time and pid) and the replay time it left at. The filmer fires it then too, or its report sounds from 150 m downrange.
+    const tg = rc?.target;
+    const held = tg?.f && tg.fired && Number.isFinite(tg.fireAt) ? [tg.f.t, tg.f.pid ?? -1, tg.fireAt] : null;
     return {
       t: r.time, p: [e[12], e[13], e[14]], f: [-e[8], -e[9], -e[10]], u: [e[4], e[5], e[6]],
       fov: cam.fov, zoom: cam.zoom ?? 1, view: cam.view?.enabled ? cam.view : null, gl: [GL()?.width ?? 0, GL()?.height ?? 0],
-      state: rc?.state ?? null, round,
+      state: rc?.state ?? null, round, held,
     };
   }
   const draw = CanvasRenderingContext2D.prototype.drawImage;
