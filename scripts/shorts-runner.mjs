@@ -1030,6 +1030,22 @@ const AIM = Object.freeze({
   hullBack: 10, hullUp: 3.5, hullSide: 3, hullSlack: 6,
 });
 
+/**
+ * The chase in a streak's stretch, steadied (2026-12-11, taube's 12-kill
+ * streak on Midway: with the clock at up to 5x between kills, a flick of his
+ * mouse whipped the chase 55 to 93 degrees in a frame, the owner's "panning
+ * too hard"). The chase keeps its pose about him; its turn follows the
+ * chase's by `gain` of the gap a frame, at most `maxTurn` degrees, while the
+ * clock runs over `fastFrom`; slower (around a kill) by `slowGain`, at most
+ * `slowTurn`, so the man he kills is in the picture as he dies. A gap of
+ * more than `cutTurn` degrees held `cutHold` seconds (the next man he kills,
+ * the other way) is a cut, not a swing; a flick of his mouse is gone before
+ * that. A jump of more than `jump` metres past his motion (a respawn, a new
+ * seat) starts it afresh. It steadies the picture as placed, over his
+ * shoulder around each kill too.
+ */
+const STEADY = Object.freeze({ gain: 0.2, maxTurn: 4, fastFrom: 1.2, slowGain: 0.5, slowTurn: 10, jump: 8, cutTurn: 40, cutHold: 0.2 });
+
 /** The streak take's overlay, drawn in the page over each frame
  *  (`window.__streakDraw`): his name and side, enemy tags over the men he
  *  kills and the man who kills him, a gold marker over him, the kill feed in
@@ -3221,7 +3237,7 @@ async function filmStretch(page, reel, s, { first = false, before = 0, rollFrom 
       await window.__audioStep?.(1 / FPS);
     }, { W, H, FPS });
   }
-  await page.evaluate(async ({ src, depth, cfg, st, aim }) => {
+  await page.evaluate(async ({ src, depth, cfg, st, aim, steady }) => {
     const r = window.replay;
     window.__rbSync ??= await import(new URL('replay-battles.js', location.href).href);
     if (!window.__director) (0, eval)(src);
@@ -3255,7 +3271,36 @@ async function filmStretch(page, reel, s, { first = false, before = 0, rollFrom 
       c.updateMatrixWorld();
       return ok;
     };
-    r.camera.setLensHook(c => {
+    // The picture steadied (STEADY): its pose about him kept, its turn
+    // eased; a gap over cutTurn held cutHold seconds is a cut.
+    const Sd = { q: null, at: null, vel: null, wide: 0 };
+    const steadyCam = c => {
+      const S = window.__stretchSt;
+      const drawn = r.camera.targetAt?.(r.time)?.point;
+      const rs = r.creator.rounds?.state;
+      if (!S || S.dead !== null || !drawn || (rs && rs !== 'idle')) { Sd.q = null; return; }
+      const P = V(drawn.x, drawn.y, drawn.z);
+      const jumped = Sd.q && P.distanceTo(Sd.at.clone().add(Sd.vel)) > steady.jump;
+      Sd.vel = Sd.at && !jumped ? P.clone().sub(Sd.at) : V();
+      Sd.at = P;
+      const a = Sd.q ? Sd.q.angleTo(c.quaternion) : 0;
+      Sd.wide = a > steady.cutTurn * Math.PI / 180 ? Sd.wide + 1 : 0;
+      if (!Sd.q || jumped || Sd.wide > steady.cutHold * 30) { Sd.q = c.quaternion.clone(); Sd.wide = 0; return; }
+      const local = c.position.clone().sub(P).applyQuaternion(c.quaternion.clone().invert());
+      // Hard while the clock runs fast; around a kill (the clock slow) it
+      // settles onto the man he kills.
+      const fast = r.speed > steady.fastFrom;
+      const gain = fast ? steady.gain : steady.slowGain;
+      const cap = (fast ? steady.maxTurn : steady.slowTurn) * Math.PI / 180;
+      if (a > 1e-5) Sd.q.slerp(c.quaternion, Math.min(1, Math.min(a * gain, cap) / a));
+      c.quaternion.copy(Sd.q);
+      c.position.copy(P).add(local.applyQuaternion(Sd.q));
+      const floor = r.ctx.groundHeight?.(c.position.x, c.position.z);
+      if (Number.isFinite(floor) && c.position.y < floor + 0.6) c.position.y = floor + 0.6;
+      c.updateMatrixWorld();
+      c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    };
+    const aimHook = c => {
       dirHook?.(c);
       const S = window.__stretchSt;
       if (!S || S.dead !== null) return;
@@ -3290,6 +3335,7 @@ async function filmStretch(page, reel, s, { first = false, before = 0, rollFrom 
       A.w += ((goal ? 1 : 0) - A.w) * (1 - Math.exp(-1 / (aim.ease * 30)));
       if (goal) {
         if (!A.pos) { A.pos = c.position.clone(); A.look = c.position.clone().add(V(0, 0, -10).applyQuaternion(c.quaternion)); }
+
         const e = 1 - Math.exp(-1 / (aim.ease * 30));
         A.pos.lerp(goal.pos, e);
         A.look.lerp(goal.look, e);
@@ -3303,7 +3349,8 @@ async function filmStretch(page, reel, s, { first = false, before = 0, rollFrom 
       c.updateMatrixWorld();
       c.matrixWorldInverse.copy(c.matrixWorld).invert();
       S.aimed = (S.aimed ?? 0) + 1;
-    });
+    };
+    r.camera.setLensHook(c => { aimHook(c); steadyCam(c); });
     window.__stretchSt = {
       ...st, name: shown(st.name), killerShown: shown(st.killerName), endWeapon: d(st.endWeapon),
       kills: st.kills.map(k => ({ ...k, victimShown: shown(k.victimName), weaponShown: d(k.weapon) })),
@@ -3311,7 +3358,7 @@ async function filmStretch(page, reel, s, { first = false, before = 0, rollFrom 
     };
     window.__cleanWhy = [];
     r.playing = true;
-  }, { src: DIRECTOR_SRC, depth: DEPTH_SRC, cfg: DIRECTOR, aim: AIM, st: {
+  }, { src: DIRECTOR_SRC, depth: DEPTH_SRC, cfg: DIRECTOR, aim: AIM, steady: STEADY, st: {
     pid: reel.player, name: reel.playerName, side: reel.side ?? null, kills: s.kills, before, base, slowAt, death,
     t1: s.t1, killer: reel.endedBy ?? null, killerName: reel.endedByName ?? null, endWeapon: reel.endWeapon ?? null,
     nemesis: reel.nemesis ?? 0, total: reel.total,
