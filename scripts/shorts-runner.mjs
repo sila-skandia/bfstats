@@ -1418,7 +1418,7 @@ const DIRECTOR = Object.freeze({
   // may cover.
   crowns: 0.08,
   // Off a hull the round destroys, while the round cam holds on it.
-  blast: { clear: 14, up: 3 },
+  blast: { clear: 14, up: 3, ease: 0.3 },
   // The wide pose's tries, [scale, side, yaw]: behind him on his right, on
   // his left, swung 50 then 90 degrees round either way, then three quarters
   // of the way out. The 206.44 Sherman on Midway had a shed behind it and a
@@ -1970,7 +1970,9 @@ const DIRECTOR_SRC = `window.__director = (() => {
         out.setLength(Math.max(d, B0.clear));
         const p = h.clone().add(out);
         p.y = Math.max(p.y, h.y + B0.up);
-        c.position.copy(p);
+        // Out over blast.ease seconds: a jump in one frame was a snap.
+        st.blastW = Math.min(1, (st.blastW ?? 0) + 1 / (B0.ease * 30));
+        c.position.lerp(p, st.blastW * st.blastW * (3 - 2 * st.blastW));
         c.lookAt(look);
         c.updateMatrixWorld();
         c.matrixWorldInverse.copy(c.matrixWorld).invert();
@@ -2225,8 +2227,16 @@ const DIRECTOR_SRC = `window.__director = (() => {
               // whip (the Willys' Sherman went from one side to the other).
               st.hullTry = (was && hullSees(poseH(was), lookH(was))) ? was : st.cfg.hullTries.find(tr => hullSees(poseH(tr), lookH(tr))) ?? null;
               if (was !== st.hullTry) (st.flog ??= []).push('hull ' + (st.hullTry ? st.hullTry.join('/') : 'blocked') + ' at ' + t.toFixed(1));
-              // A change of pose eases over the director's own ease.
-              if (was && st.hullTry && was !== st.hullTry) st.hullFrom = [c.position.clone(), c.quaternion.clone(), 1];
+              // A change of pose eases from the pose last shown over the
+              // director's own ease; one that turns the lens more than
+              // turnCut (the other side of his hull) is a cut.
+              if (was && st.hullTry && was !== st.hullTry && st.hullShown) {
+                c.position.copy(poseH(st.hullTry));
+                c.lookAt(lookH(st.hullTry));
+                const big = c.quaternion.angleTo(st.hullShown[1]) > st.cfg.turnCut * Math.PI / 180;
+                st.hullFrom = big ? null : [st.hullShown[0].clone(), st.hullShown[1].clone(), 1];
+                if (big) (st.flog ??= []).push('hull cut');
+              }
             }
             const hat = st.hullTry ? poseH(st.hullTry) : null;
             const hlookAt = st.hullTry ? lookH(st.hullTry) : hlook;
@@ -2242,6 +2252,7 @@ const DIRECTOR_SRC = `window.__director = (() => {
               }
               c.updateMatrixWorld();
               c.matrixWorldInverse.copy(c.matrixWorld).invert();
+              st.hullShown = [c.position.clone(), c.quaternion.clone()];
               st.frames[1]++;
               return;
             }
