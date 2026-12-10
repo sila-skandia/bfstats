@@ -13,7 +13,9 @@ The page still decides everything a Short shows and says; Unreal only renders th
    (`bf42.Replay.Script`) and the game's own sound, and lays the overlay layer over it with the plan's filter. It writes
    `short.mp4`, `poster.jpg` and `unreal.json` beside `meta.json`, and each recording's `cover.jpg`. The runner writes
    `<slug>/recording.json` for each recording it plans, so one with no Short and no cover yet is opened for its cover alone.
-3. **Upload.** `node scripts/shorts-runner.mjs --upload-filmed --out=<short dir>` for each Short composed, and
+3. **Upload.** `node scripts/shorts-runner.mjs --upload-filmed --out=<short dir>` for each Short composed (`--replace` first
+   takes down a live nightly Short of the same kill, for a suite filmed again in Unreal; the nightly's own picks are never
+   live, so it never needs it), and
    `scripts/recording-covers.mjs --filmed=<out>` sends the Unreal cover of a coverless recording.
 
 ## The switch

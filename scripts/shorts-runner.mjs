@@ -64,6 +64,10 @@ const REFILM = args.includes('--refilm-live');
 const UPLOAD = FILMED || REFILM || args.includes('--upload');
 /** Sound (--sound): the page's audio rendered offline in step with the frames. */
 const SOUND = args.includes('--sound');
+/** --replace, with --upload-filmed: a live Short of the same kill (the
+ *  nightly's, never one a person made in the creator) is deleted just before
+ *  its replacement goes up. The upload alone never replaces one. */
+const REPLACE = args.includes('--replace');
 /** --ignore-checks: upload a Short the quality checks held back (QA). */
 const IGNORE_CHECKS = args.includes('--ignore-checks');
 /**
@@ -4240,6 +4244,15 @@ async function upload(meta, made) {
 
 if (FILMED) {
   const done = [];
+  // --replace: every live Short by its key, the nightly's only.
+  const liveByKey = new Map();
+  if (REPLACE) {
+    for (let page = 1; ; page++) {
+      const res = await json(`${TO}/stats/shorts?days=365&pageSize=48&page=${page}`);
+      for (const s of res.items) if (!s.creatorName) liveByKey.set(P.shortKey(s.recordingSlug, s.killTime, s.victimPid), s);
+      if (page * res.pageSize >= res.total) break;
+    }
+  }
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name === 'meta.json' ? [dir] : []));
   for (const dir of walk(OUT)) {
     const made = { mp4: path.join(dir, 'short.mp4'), poster: path.join(dir, 'poster.jpg') };
@@ -4250,6 +4263,8 @@ if (FILMED) {
       continue;
     }
     try {
+      const old = liveByKey.get(P.shortKey(meta.recordingSlug, meta.killTime, meta.victimPid));
+      if (old) await remove(old.slug);
       const short = await upload(meta, made);
       log(`uploaded ${short.slug} "${meta.title}"`);
       done.push({ title: meta.title, slug: short.slug });
