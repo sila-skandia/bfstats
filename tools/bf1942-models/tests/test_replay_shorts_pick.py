@@ -68,6 +68,11 @@ class ShortsPickTests(unittest.TestCase):
         # but a sniper's shot at a boat's crewman stays a long shot and a
         # ship's kill of a man on foot is naval only from LONG_SHOT metres.
         self.assertEqual(k["tankToJeep"], "tank-to-tank")
+        # But not an 18 m kill of a jeep (a long tank shot is the point), nor a
+        # man on skis, which the Finnish mods make a hull (a T-38's 3 m kill of
+        # one on Ilomantsi came up as a vehicle Short, 2026-12-10).
+        self.assertIsNone(k["tankToJeepClose"])
+        self.assertIsNone(k["tankToSkier"])
         for name in ("tankOnBoat", "boatOnBoat", "boatOnTank", "boatOnFootFar"):
             self.assertEqual(k[name], "naval", name)
         self.assertIsNone(k["boatOnFootNear"])
@@ -173,10 +178,19 @@ class ShortsPickTests(unittest.TestCase):
         self.assertEqual(s["ended"][-1]["t1"], 1121.4)
         # Still going at the round's end: no ending, the same kills.
         self.assertEqual([x["kills"] for x in s["alive"]], [list(range(1, 17))])
-        # A stretch the recording does not hold him whole over gives way: only
-        # the ending's short take is left.
-        self.assertEqual([x["kills"] for x in s["holed"]], [[]])
+        # A kill the recording does not hold him whole round is left out; the
+        # stretch starts at the next.
+        self.assertEqual([x["kills"] for x in s["holed"]], [list(range(2, 17))])
         self.assertEqual([x["ending"] for x in s["holed"]], [True])
+        # Where it loses him between two kills the stretch splits there, and
+        # both halves fit (Command Bunker's ten were one 122 s stretch with a
+        # hop in it, so the Short was his death alone, 2026-12-10).
+        self.assertEqual([x["kills"] for x in s["hopped"]], [list(range(1, 7)), list(range(7, 17))])
+        self.assertEqual([x["ending"] for x in s["hopped"]], [False, True])
+        # Thirty kills 20 s apart: a stretch stops growing at the 45 s budget,
+        # so the Short is nine of them in one take, never two minutes of video.
+        self.assertEqual([x["kills"] for x in s["long"]], [list(range(1, 10))])
+        self.assertLessEqual(s["long"][0]["video"], 45)
 
     def test_one_shot_that_kills_two_is_one_part_of_a_player_reel(self) -> None:
         # A shell into a crewed hull writes two kill lines at one moment; as

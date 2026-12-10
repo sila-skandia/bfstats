@@ -31,6 +31,7 @@ const models = new Map([
   ['m4a1', { category: 'land', hitpoints: 123 }],
   ['tiger', { category: 'land', hitpoints: 155 }],
   ['willys', { category: 'land', hitpoints: 50 }],
+  ['mobile_skis', { category: 'land', hitpoints: 20 }],
   ['mortar', { category: 'land', hitpoints: 100 }],
   ['bf109', { category: 'air', hitpoints: 60 }],
   ['mustang', { category: 'air', hitpoints: 60 }],
@@ -64,6 +65,8 @@ console.log(JSON.stringify({
     aaFromFoot: P.kindOfKill(foot, hull('Bf109'), 120, 'Bazooka'),
     tankToTank: P.kindOfKill(hull('M4A1'), hull('Tiger'), 190, 'M4A1'),
     tankToJeep: P.kindOfKill(hull('M4A1'), hull('Willys'), 190, 'M4A1'),
+    tankToJeepClose: P.kindOfKill(hull('M4A1'), hull('Willys'), 18, 'M4A1'),
+    tankToSkier: P.kindOfKill(hull('t38'), hull('mobile_skis'), 72, 't38'),
     tankToMortar: P.kindOfKill(hull('Tiger'), hull('Mortar'), 190, 'Tiger'),
     longShot: P.kindOfKill(foot, foot, 140, 'K98Sniper'),
     shortShot: P.kindOfKill(foot, foot, 60, 'K98Sniper'),
@@ -139,9 +142,14 @@ console.log(JSON.stringify({
     return {
       ended: P.pickStretches(kills, { endedBy: 16, endT: 1121.4 }).map(shown),
       alive: P.pickStretches(kills).map(shown),
-      // Not held whole at the stretch's start (2026-12-10: with a 30 s gap the
-      // 16 kills are one stretch): only the ending's short take is left.
+      // Not held whole round his first kill: the stretch starts at the second.
       holed: P.pickStretches(kills, { endedBy: 16, endT: 1121.4, whole: t0 => !(t0 > 980 && t0 < 990) }).map(shown),
+      // The recording loses him at 1050 s, between kills 6 and 7: two
+      // stretches either side of it (2026-12-10, Command Bunker's ten).
+      hopped: P.pickStretches(kills, { endedBy: 16, endT: 1121.4, whole: (a, b) => !(a < 1050 && b > 1050) }).map(shown),
+      // Thirty kills 20 s apart: one stretch never outgrows the budget.
+      long: P.pickStretches(Array.from({ length: 30 }, (_, i) => ({ t: 100 + 20 * i, distance: 60, victim: 100 + i, weapon: 'K98', streakIndex: i + 1 })))
+        .map(s => ({ kills: s.kills.map(k => k.streakIndex), video: s.video })),
     };
   })(),
   playerReel: (() => {

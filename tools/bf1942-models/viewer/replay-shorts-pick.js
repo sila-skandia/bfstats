@@ -33,6 +33,15 @@ const ARMOUR_HP = 100;
 /** Land templates that are guns on the ground, not armour, whatever their hit
  *  points. */
 const EMPLACEMENT = /mortar|howitzer|atgun|pak\d|flak|nebel|artillery|katyusha|bm31|bunker|aa_|_aa|maxim|mg42|browning|battery/i;
+/** Land "hulls" that are a man on his feet: the Finnish mods' skis
+ *  (`mobile_skis`), a parachute, a bicycle. A tank that kills one killed a
+ *  man, not a vehicle (2026-12-10: a T-38's 3 m kill of a skier on
+ *  Ilomantsi came up as a vehicle Short). */
+const ON_FOOT_HULL = /(^|_)skis?(_|$)|parachute|bicycle/i;
+/** A tank's kill of a hull lighter than armour (a jeep, a lorry) is a Short
+ *  from this many metres: the owner wants tank shots over a long distance,
+ *  and an 18 m kill of a Kubelwagen is not one. */
+const LIGHT_HULL_SHOT = 50;
 
 /** The stretch round a kill a Short shows of it, seconds from the kill: the
  *  real-time part starts 5 s before (plus half a second of settling), and the
@@ -208,7 +217,10 @@ export function kindOfKill(killer, victim, distance, weapon, { hullDied = true }
   // halftrack under ARMOUR_HP): the owner, 2026-12-10, "the best Shorts
   // involve vehicles ... tank shots over a long distance". A mortar or a gun
   // (EMPLACEMENT) and a man on foot stay no Short.
-  if (killer.kind === 'armour' && victim.tmpl && victim.kind === 'land' && !EMPLACEMENT.test(victim.tmpl)) return 'tank-to-tank';
+  // A light hull counts from LIGHT_HULL_SHOT metres, and skis or a
+  // parachute (ON_FOOT_HULL) never.
+  if (killer.kind === 'armour' && victim.tmpl && victim.kind === 'land' && !EMPLACEMENT.test(victim.tmpl)
+    && !ON_FOOT_HULL.test(victim.tmpl) && distance >= LIGHT_HULL_SHOT) return 'tank-to-tank';
   // A man on foot who kills a tank (a PIAT, a bazooka, a charge): the owner,
   // 2026-11-09, on Arnhem's 351 kills making no single Short at all.
   // A tank that lives through the kill was not busted: the shot took the man
@@ -628,10 +640,16 @@ export function stretchesOf(rec, run, { models, facts = killFactsOf(rec, run.kil
  * the recording holds him over a stretch.
  */
 export function pickStretches(kills, { endedBy = null, endT = null, whole = () => true } = {}) {
+  // A stretch ends where the recording loses him between two kills, and
+  // before it outgrows the budget alone (2026-12-10: with a 30 s gap, all ten
+  // of a Command Bunker streak were one 122 s stretch with a hop in it, and
+  // the Short was his death and nothing else).
   const groups = [];
   for (const k of kills) {
     const last = groups.at(-1);
-    if (last && k.t - last.at(-1).t < STRETCH.gap) last.push(k);
+    const prev = last?.at(-1);
+    if (last && k.t - prev.t < STRETCH.gap && whole(prev.t, k.t)
+      && stretchVideo(last.length + 1, k.t - last[0].t + STRETCH.lead + STRETCH.tail) <= STRETCH.budget) last.push(k);
     else groups.push([k]);
   }
   const end = endT !== null && endedBy !== null ? { t: endT } : null;
@@ -662,14 +680,16 @@ export function pickStretches(kills, { endedBy = null, endT = null, whole = () =
   }
   const pool = scored.filter(s => whole(s.t0, Math.min(s.t1, s.kills.at(-1).t + 0.5)))
     .sort((a, b) => b.score - a.score || a.t0 - b.t0);
-  // Two kills or more where any stretch has them; one alone only else.
+  // Two kills or more where any stretch has them; one alone only else. The
+  // ending counts toward the budget: 45 s of video is the whole Short, so a
+  // streak's take stays under eight minutes of filming in Unreal.
   const multi = pool.some(s => s.kills.length > 1);
   const chosen = [];
   let video = ending?.video ?? 0;
   for (const s of pool) {
     if (chosen.length >= STRETCH.max - (ending ? 1 : 0)) break;
     if (multi && s.kills.length < 2) continue;
-    if (chosen.length && video + s.video > STRETCH.budget + (ending?.video ?? 0)) continue;
+    if ((chosen.length || ending) && video + s.video > STRETCH.budget) continue;
     chosen.push(s);
     video += s.video;
   }
