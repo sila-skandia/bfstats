@@ -48,6 +48,13 @@ const SOURCE_NOTE = {
 };
 const COMMENT_PAGE = 20;
 
+/** The heart beside the storage line (features/replay-feed, "Support"): what
+ *  the site costs, in skandia's words, and where to chip in. */
+const KOFI = 'https://ko-fi.com/skandiabfstats';
+const SUPPORT_NOTE = 'I will always provide this site for free, but it does cost me about $360 a year in hosting costs. '
+  + 'If you want to show your support, a one-time donation is much appreciated';
+const SUPPORT_SIGN = '- skandia';
+
 const ICONS = {
   play: '<path d="M5 3.2v9.6L13 8z" fill="currentColor"/>',
   upload: '<path d="M8 10.6V2.8M4.7 6 8 2.7 11.3 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.6 9.8v3.6h10.8V9.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
@@ -70,6 +77,8 @@ const ICONS = {
   // Thanks: a five-point star, the people who helped make the replays.
   star: '<path d="M8 1.9l1.85 3.85 4.2.55-3.07 2.9.78 4.17L8 11.3l-3.76 2.07.78-4.17-3.07-2.9 4.2-.55z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
   more: '<circle cx="8" cy="3.2" r="1.45" fill="currentColor"/><circle cx="8" cy="8" r="1.45" fill="currentColor"/><circle cx="8" cy="12.8" r="1.45" fill="currentColor"/>',
+  // Support the site: a heart, beside what the recordings take up.
+  heart: '<path class="rf-heart-shape" d="M8 14s-5.8-3.6-5.8-7.9A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 5.8 1.7C13.8 10.4 8 14 8 14z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
   // A server recording: the whole field, every player on it (radar sweep).
   field: '<circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".7"/><path d="M8 8 12 4.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/>',
 };
@@ -160,6 +169,37 @@ const STYLE = `
 @keyframes rf-rec-dot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .55; transform: scale(.78); } }
 @keyframes rf-rec-ring { 0% { box-shadow: 0 0 0 0 rgba(217, 87, 74, .55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(217, 87, 74, 0); } }
 .rf-storage { color: var(--rf-faint); font-size: 11px; white-space: nowrap; }
+/* Support: a heart beside the storage line. It beats when touched, and opens
+   a note on what the site costs, with the way to Ko-fi. The bar sits over the
+   cards so the note can hang down across them, under a dialog's shade. */
+.rf-bar { position: relative; z-index: 4; }
+.rf-quota { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.rf-support { position: relative; display: inline-flex; }
+.rf-heart { appearance: none; display: grid; place-items: center; width: 26px; height: 26px; margin: 0; padding: 0;
+  border: 1px solid transparent; border-radius: 50%; background: transparent; color: #d9786e; cursor: pointer;
+  transition: border-color .18s ease, background-color .18s ease, color .18s ease; }
+.rf-root .rf-heart svg { width: 15px; height: 15px; overflow: visible; }
+.rf-heart-shape { fill: rgba(217, 87, 74, .18); transform-box: fill-box; transform-origin: 50% 60%; transition: fill .18s ease; }
+.rf-heart:hover, .rf-support.open .rf-heart { color: #ef8a7e; border-color: rgba(217, 120, 110, .45); background: rgba(217, 87, 74, .1); }
+.rf-heart:hover .rf-heart-shape, .rf-support.open .rf-heart-shape { fill: #d9574a; }
+.rf-heart:hover .rf-heart-shape, .rf-heart:focus-visible .rf-heart-shape { animation: rf-heartbeat 1.1s ease-in-out infinite; }
+.rf-heart:focus-visible { outline: 1px solid var(--rf-gold); outline-offset: 1px; }
+@keyframes rf-heartbeat { 0%, 46%, 100% { transform: scale(1); } 12% { transform: scale(1.22); } 24% { transform: scale(.96); }
+  34% { transform: scale(1.14); } }
+.rf-support-note { position: absolute; z-index: 1; top: calc(100% + 9px); left: 0; display: none; gap: 10px;
+  width: min(300px, calc(100vw - 40px)); padding: 13px 14px 12px; background: rgba(28, 28, 24, .98);
+  border: 1px solid var(--rf-edge); border-top: 2px solid #d9574a; border-radius: 6px; box-shadow: 0 12px 32px rgba(0, 0, 0, .6);
+  white-space: normal; text-align: left; --rf-arrow: 13px; }
+.rf-support.open .rf-support-note { display: grid; animation: rf-note-in .2s cubic-bezier(.2, .8, .2, 1); }
+.rf-support-note::before { content: ''; position: absolute; top: -6px; left: calc(var(--rf-arrow) - 5px); width: 9px; height: 9px;
+  background: #d9574a; transform: rotate(45deg); clip-path: polygon(0 0, 100% 0, 0 100%); }
+@keyframes rf-note-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.rf-support-note p { margin: 0; color: var(--rf-ink); font: 12.5px/1.5 'Trebuchet MS', 'Segoe UI', sans-serif; }
+.rf-support-note .rf-support-sign { margin-top: -4px; color: var(--rf-muted); font-style: italic; text-align: right; }
+.rf-support-note .rf-btn { justify-self: stretch; }
+.rf-kofi { background: #d9574a; border-color: #d9574a; color: #1c0d0a; }
+.rf-kofi:hover { background: #e8695c; border-color: #e8695c; }
+.rf-root .rf-kofi svg { width: 13px; height: 13px; }
 /* The filters: quiet until touched, lit while they narrow the feed. What a
    filter says is drawn; the native select lies over it unseen, so the pill is
    as wide as its words in every browser and a phone opens its own picker. */
@@ -477,6 +517,8 @@ const STYLE = `
   .rf-play, .rf-drop, .rf-progress i, .rf-filter, .rf-deck::before, .rf-deck::after, .rf-manage-btn { transition: none; }
   .rf-skeleton .rf-cover, .rf-root .rf-weak::before { animation: none; }
   .rf-rec-dot, .rf-record svg { animation: none; }
+  .rf-heart, .rf-heart-shape { transition: none; }
+  .rf-heart:hover .rf-heart-shape, .rf-heart:focus-visible .rf-heart-shape, .rf-support.open .rf-support-note { animation: none; }
 }
 `;
 
@@ -762,7 +804,60 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   recordLink.title = 'Install BattleView to record your own rounds, or your whole server';
   recordLink.innerHTML = `${icon('rec')}<span>Record your games</span>`;
   const shareBtn = button('primary', 'Share a recording', () => openShare(), 'upload');
-  bar.append(sortSeg, sourceSeg, filtersEl, storageEl, el('span', 'rf-spacer'), recordLink, watchFile, shareBtn);
+  // Support: the heart beside the storage line, and its note.
+  const support = el('div', 'rf-support');
+  const heart = el('button', 'rf-heart');
+  heart.type = 'button';
+  heart.innerHTML = icon('heart');
+  heart.title = 'Support the site';
+  heart.setAttribute('aria-label', 'Support the site');
+  heart.setAttribute('aria-haspopup', 'dialog');
+  heart.setAttribute('aria-expanded', 'false');
+  const supportNote = el('div', 'rf-support-note');
+  supportNote.id = 'rf-support-note';
+  supportNote.setAttribute('role', 'dialog');
+  supportNote.setAttribute('aria-label', 'Support the site');
+  heart.setAttribute('aria-controls', supportNote.id);
+  const kofi = el('a', 'rf-btn rf-kofi');
+  kofi.href = KOFI;
+  kofi.target = '_blank';
+  kofi.rel = 'noopener noreferrer';
+  kofi.innerHTML = `${icon('heart')}<span>Support on Ko-fi</span>${icon('external')}`;
+  supportNote.append(el('p', '', SUPPORT_NOTE), el('p', 'rf-support-sign', SUPPORT_SIGN), kofi);
+  support.append(heart, supportNote);
+  heart.addEventListener('click', e => {
+    e.preventDefault();
+    if (support.classList.contains('open')) closeSupport();
+    else openSupport();
+  });
+  kofi.addEventListener('click', () => closeSupport());
+  const quota = el('div', 'rf-quota');
+  quota.append(storageEl, support);
+  bar.append(sortSeg, sourceSeg, filtersEl, quota, el('span', 'rf-spacer'), recordLink, watchFile, shareBtn);
+
+  /** Opens the support note under its heart, kept inside the panel. */
+  function openSupport() {
+    support.classList.add('open');
+    heart.setAttribute('aria-expanded', 'true');
+    supportNote.style.left = '0px';
+    const room = panel.getBoundingClientRect();
+    const at = heart.getBoundingClientRect();
+    const box = support.getBoundingClientRect();
+    const width = supportNote.offsetWidth;
+    const mid = at.left + at.width / 2;
+    const left = Math.max(room.left + 10, Math.min(mid - 18, room.right - 10 - width));
+    supportNote.style.left = `${Math.round(left - box.left)}px`;
+    supportNote.style.setProperty('--rf-arrow', `${Math.round(mid - left)}px`);
+    kofi.focus();
+  }
+
+  /** Shuts the support note; `focus` puts the keyboard back on the heart. */
+  function closeSupport({ focus = false } = {}) {
+    if (!support.classList.contains('open')) return;
+    support.classList.remove('open');
+    heart.setAttribute('aria-expanded', 'false');
+    if (focus) heart.focus();
+  }
   const body = el('div', 'rf-body');
   const shade = el('div', 'rf-shade');
   shade.hidden = true;
@@ -1377,6 +1472,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   // A press anywhere else shuts a card's menu.
   document.addEventListener('pointerdown', e => {
     if (!e.target.closest?.('.rf-manage.open')) closeMenus();
+    if (!e.target.closest?.('.rf-support')) closeSupport();
   }, true);
 
   /** Whose a recording is: who shared it, else who recorded it. */
@@ -2584,6 +2680,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   window.addEventListener('keydown', e => {
     if (rootEl.hidden || e.key !== 'Escape') return;
     if (body.querySelector('.rf-manage.open')) { closeMenus({ focus: true }); e.preventDefault(); return; }
+    if (support.classList.contains('open')) { closeSupport({ focus: true }); e.preventDefault(); return; }
     if (!shade.hidden) { if (!busy) closeDialog(); e.preventDefault(); return; }
     if (state.detail && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) {
       closeDetail({ push: true });

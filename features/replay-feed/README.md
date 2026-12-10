@@ -936,6 +936,17 @@ the kubelet makes a hostPath directory root-owned and fsGroup does not reach
 one. Recordings are served by the API, not the mesh nginx: one pod owns the
 volume, and a recording is a few MB gzipped.
 
+### Support
+
+Beside the bar's storage line ("17 GB of 20 GB used") is a heart. It beats on
+hover and opens a note, in skandia's words, on what the site costs to host
+(about $360 a year) and that a one-time donation is welcome, with a "Support on
+Ko-fi" button to `https://ko-fi.com/skandiabfstats` in a new tab. The note
+hangs under the heart, kept inside the panel on a phone, and shuts on Escape,
+a press elsewhere or following the link. The heart is there whether or not the
+API reported the storage. The words and the address are `SUPPORT_NOTE`,
+`SUPPORT_SIGN` and `KOFI` at the top of `viewer/play/recordings-feed.js`.
+
 ## Rollout
 
 Every step touches production; each one is confirmed before it runs.
