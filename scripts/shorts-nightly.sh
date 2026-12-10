@@ -41,8 +41,60 @@ cd "$REPO"
 # A Mac has no Playwright Chromium: drive the installed Google Chrome.
 EXTRA=()
 [[ $(uname) == Darwin ]] && EXTRA=(--channel=chrome)
-node scripts/shorts-runner.mjs --recordings=10 --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
-  | { grep --line-buffered -v '^replay: ' || true; } || echo "the nightly pass failed (exit $?)"
+
+# Which engine films the Shorts (features/replay-shorts/unreal.md). browser films
+# them in the page, as since the start. unreal keeps the page's choices (the
+# picks, the camera, the pacing and the text: shorts-runner.mjs --plan) and
+# films and composes them in the Unreal port (../bfstats-unreal,
+# tools/bf1942-unreal/capture/film_shorts.py) under its shared editor slot, its
+# covers too; a recording it could not film (its level not imported, the
+# editor busy past SHORTS_UNREAL_WAIT seconds, a failure) is filmed in the
+# browser as before. The machine's choice is the word in
+# ~/.config/bfstats/shorts-engine (unreal or browser; none is browser);
+# SHORTS_ENGINE overrides it for a run.
+ENGINE=${SHORTS_ENGINE:-$(tr -d '[:space:]' < "${SHORTS_ENGINE_FILE:-$HOME/.config/bfstats/shorts-engine}" 2>/dev/null || true)}
+ENGINE=${ENGINE:-browser}
+UNREAL_REPO=${SHORTS_UNREAL_REPO:-$(cd "$REPO/.." && pwd)/bfstats-unreal}
+UNREAL_PY=${SHORTS_UNREAL_PYTHON:-$HOME/.cache/bf1942-unreal/venv/bin/python}
+FILMER=$UNREAL_REPO/tools/bf1942-unreal/capture/film_shorts.py
+if [[ $ENGINE == unreal && ! ( -f $FILMER && -x $UNREAL_PY ) ]]; then
+  echo "no Unreal filmer at $FILMER (or no $UNREAL_PY); filming in the browser tonight"
+  ENGINE=browser
+fi
+UNREAL_COVERS=()
+if [[ $ENGINE == unreal ]]; then
+  echo "--- Shorts in Unreal ---"
+  node scripts/shorts-runner.mjs --recordings=10 --max=3 --gpu --plan --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
+    | { grep --line-buffered -v '^replay: ' || true; } || echo "the planning pass failed (exit $?)"
+  rm -f "$OUT/unreal-night.json"
+  BFSTATS_REPO=$REPO python3 "$UNREAL_REPO/tools/bf1942-unreal/ue/editor_slot.py" --wait-max "${SHORTS_UNREAL_WAIT:-7200}" \
+    "Replay Shorts nightly" "$UNREAL_PY" "$FILMER" --plans "$OUT" --steps film,compose,cover,clean \
+    || echo "the Unreal pass ended with exit $?"
+  if [[ ! -f $OUT/unreal-night.json ]]; then
+    # The slot never came free (or the filmer died): every plan goes back to the browser.
+    "$UNREAL_PY" "$FILMER" --plans "$OUT" --steps clean || true
+  fi
+  UNFILMED=()
+  if [[ -f $OUT/unreal-night.json ]]; then
+    while IFS= read -r dir; do
+      [[ -n $dir ]] || continue
+      node scripts/shorts-runner.mjs --upload-filmed --out="$dir" || echo "the upload of $dir failed (exit $?)"
+    done < <("$UNREAL_PY" -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["composed"]))' "$OUT/unreal-night.json")
+    while IFS= read -r slug; do [[ -n $slug ]] && UNFILMED+=(--recording="$slug"); done \
+      < <("$UNREAL_PY" -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["unfilmed"]))' "$OUT/unreal-night.json")
+    UNREAL_COVERS=(--filmed="$OUT")
+  else
+    UNFILMED=(--recordings=10)
+  fi
+  if (( ${#UNFILMED[@]} )); then
+    echo "--- in the browser: what Unreal did not film ---"
+    node scripts/shorts-runner.mjs "${UNFILMED[@]}" --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
+      | { grep --line-buffered -v '^replay: ' || true; } || echo "the browser pass failed (exit $?)"
+  fi
+else
+  node scripts/shorts-runner.mjs --recordings=10 --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
+    | { grep --line-buffered -v '^replay: ' || true; } || echo "the nightly pass failed (exit $?)"
+fi
 
 # Covers (features/replay-feed, "Covers nobody picked"): most recordings come
 # straight from a player's game with nobody at a browser to pick a frame, and
@@ -50,7 +102,7 @@ node scripts/shorts-runner.mjs --recordings=10 --max=3 --gpu --sound --upload --
 # none; one that has a cover is never touched. RECORDING_COVERS=0 skips it.
 if [[ ${RECORDING_COVERS:-1} == 1 ]]; then
   echo "--- covers ---"
-  node scripts/recording-covers.mjs --recordings=12 --gpu --upload ${EXTRA[@]+"${EXTRA[@]}"} \
+  node scripts/recording-covers.mjs --recordings=12 --gpu --upload ${EXTRA[@]+"${EXTRA[@]}"} ${UNREAL_COVERS[@]+"${UNREAL_COVERS[@]}"} \
     | { grep --line-buffered -v '^replay: ' || true; } || echo "the covers pass failed (exit $?)"
 fi
 

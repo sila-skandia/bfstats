@@ -185,6 +185,12 @@ const vec = v => [round(v.x), round(v.y), round(v.z)];
   player.ctx.waterLevel = () => null;
   cam.aimVictim();
   const early = frame();
+  // A Short places it from its first frame (`setupLead`), three seconds before
+  // the shot: 2.5 left the first half second on the page's idle orbit.
+  const lead = cam.setupLead;
+  cam.setupLead = Infinity;
+  const earlyShort = cam.place(camera, 0, player.time);
+  cam.setupLead = lead;
   const burst = tracer([0, 1.6, 0], [0, 0, -1]);
   while (player.time < 10) {
     if (player.time >= 9.95 && !guns.tracers.includes(burst)) guns.tracers.push(burst);
@@ -215,7 +221,7 @@ const vec = v => [round(v.x), round(v.y), round(v.z)];
     frames++;
   }
   results.roundcam = {
-    armed, victimAt, victimDist, overWater, early, speedAtShot: round(speedAtShot, 3), claimed, state1, behindBy, speedInFlight,
+    armed, victimAt, victimDist, overWater, early, earlyShort, speedAtShot: round(speedAtShot, 3), claimed, state1, behindBy, speedInFlight,
     streakHidden, realFlight: round(realFlight, 2), state2, impactAt, endState: cam.state, speedAfter: player.speed, followed,
     rigReleased: player.camera.rig === null, heldPastKill: round(player.time - 10.3, 2) >= 0.9,
     endsAtCamera: vec(camera.position),

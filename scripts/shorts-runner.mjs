@@ -119,6 +119,116 @@ const QA_SRC = `window.__qa = (() => {
 /** The page's quality counts for the Short just filmed (QA), or null. */
 const qaTake = page => page.evaluate(() => window.__qa?.take() ?? null).catch(() => null);
 const qaReset = page => page.evaluate(() => window.__qa?.reset()).catch(() => {});
+
+/**
+ * --plan: the Short directed here and filmed elsewhere (the Unreal port,
+ * ../bfstats-unreal tools/bf1942-unreal/capture/film_shorts.py; the owner,
+ * 2026-12-10: the nightly films in Unreal). Every Short is directed exactly as
+ * it would be filmed (the picks, the round cam, the director, the slow motion,
+ * the overlays), but no picture of the page is kept: each frame written is
+ * the overlay layer alone (the lower third, the inset, the cards, the fades),
+ * a PNG transparent where the 3D view was, and it carries in a `bf42plan`
+ * text chunk what that view was: the replay time, the camera (glTF metres,
+ * forward and up), its lens and the source rectangle taken of it, the filter
+ * the view was drawn with (the grade) and the round the round cam chases. A
+ * frame with no view in it (a card) carries `{ card: true }`. The frames are
+ * kept as `plan/f0000.png` beside `meta.json` and `plan.json`; nothing is
+ * encoded or uploaded. Sound is the filmer's own.
+ */
+const PLAN = args.includes('--plan');
+const PLAN_SRC = `(() => {
+  if (window.__planShim) return;
+  window.__planShim = true;
+  const KEY = 'bf42plan';
+  const GL = () => window.__renderer?.domElement;
+  const stash = new WeakMap();
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+  const crc = str => { let c = 0xffffffff; for (let i = 0; i < str.length; i++) c = table[(c ^ str.charCodeAt(i)) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const be = n => String.fromCharCode((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
+  const ascii = text => text.replace(/[\\u0080-\\uffff]/g, ch => '\\\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
+  const isPng = url => typeof url === 'string' && url.startsWith('data:') && atob(url.slice(url.indexOf(',') + 1, url.indexOf(',') + 13)).startsWith('\\x89PNG');
+  function addRow(url, row) {
+    const bin = atob(url.slice(url.indexOf(',') + 1));
+    const iend = bin.lastIndexOf('IEND') - 4;
+    const body = 'tEXt' + KEY + '\\0' + ascii(JSON.stringify(row));
+    return 'data:image/png;base64,' + btoa(bin.slice(0, iend) + be(body.length - 4) + body + be(crc(body)) + bin.slice(iend));
+  }
+  function rowOf(url) {
+    if (!isPng(url)) return null;
+    const bin = atob(url.slice(url.indexOf(',') + 1));
+    const at = bin.indexOf('tEXt' + KEY + '\\0');
+    if (at < 4) return null;
+    const len = ((bin.charCodeAt(at - 4) << 24) | (bin.charCodeAt(at - 3) << 16) | (bin.charCodeAt(at - 2) << 8) | bin.charCodeAt(at - 1)) >>> 0;
+    try { return JSON.parse(bin.slice(at + 4 + KEY.length + 1, at + 4 + len)); } catch { return null; }
+  }
+  const KINDS = { tracer: 0, shell: 1, rocket: 2, bomb: 3 };
+  const arr = v => [v.x, v.y, v.z];
+  function camRow() {
+    const r = window.replay;
+    const cam = r?.ctx?.camera;
+    if (!cam) return null;
+    cam.updateMatrixWorld();
+    const e = cam.matrixWorld.elements;
+    const rc = r.creator?.rounds;
+    let round = null;
+    if (rc?.state === 'flying' && rc.target) {
+      const kind = rc.target.kind;
+      if (kind === 'tracer' && rc.hero?.visible) round = { p: rc.hero.position.toArray(), d: arr(rc.dir), s: rc.hero.scale.x, k: 0 };
+      else if (kind in KINDS && kind !== 'tracer' && rc.target.obj?.mesh) {
+        const m = rc.target.obj.mesh;
+        const p = m.getWorldPosition ? m.getWorldPosition(m.position.clone()) : m.position;
+        if (m.visible !== false) round = { p: arr(p), d: arr(rc.dir), s: 1, k: KINDS[kind] };
+      }
+    }
+    return {
+      t: r.time, p: [e[12], e[13], e[14]], f: [-e[8], -e[9], -e[10]], u: [e[4], e[5], e[6]],
+      fov: cam.fov, zoom: cam.zoom ?? 1, view: cam.view?.enabled ? cam.view : null, gl: [GL()?.width ?? 0, GL()?.height ?? 0],
+      state: rc?.state ?? null, round,
+    };
+  }
+  const draw = CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage = function (img, ...a) {
+    const gl = img === GL();
+    // A frame already composed (the creator's own canvas copied into the runner's, a cold open's copy, a dip) brings its view.
+    const carried = gl ? null : img instanceof HTMLImageElement ? rowOf(img.src) : img instanceof HTMLCanvasElement ? stash.get(img) ?? null : null;
+    if (!gl && !carried) return draw.call(this, img, ...a);
+    const [sx, sy, sw, sh, dx, dy, dw, dh] = a.length >= 8 ? a
+      : a.length >= 4 ? [0, 0, img.width, img.height, ...a] : [0, 0, img.width, img.height, a[0], a[1], img.width, img.height];
+    this.clearRect(dx, dy, dw, dh);
+    if (gl) {
+      stash.set(this.canvas, { ...camRow(), src: [sx, sy, sw, sh], dst: [dx, dy, dw, dh], out: [this.canvas.width, this.canvas.height],
+        filter: this.filter && this.filter !== 'none' ? this.filter : null, alpha: this.globalAlpha });
+      return;
+    }
+    // Its view comes with it, under whatever is drawn over it now.
+    stash.set(this.canvas, carried);
+    return draw.call(this, img, ...a);
+  };
+  const toUrl = HTMLCanvasElement.prototype.toDataURL;
+  HTMLCanvasElement.prototype.toDataURL = function () {
+    if (this === GL()) {
+      const blank = Object.assign(document.createElement('canvas'), { width: this.width, height: this.height });
+      const w = this.width, h = this.height;
+      return addRow(toUrl.call(blank, 'image/png'), { ...camRow(), src: [0, 0, w, h], dst: [0, 0, w, h], out: [w, h], filter: null, alpha: 1 });
+    }
+    const row = stash.get(this) ?? { card: true };
+    stash.delete(this);
+    return addRow(toUrl.call(this, 'image/png'), row);
+  };
+})();`;
+/** --plan: the frames written for a Short kept as its plan, nothing encoded. */
+function keepPlan(frames, dir, n, hitFrame, extra = {}) {
+  const plan = path.join(dir, 'plan');
+  fs.rmSync(plan, { recursive: true, force: true });
+  fs.mkdirSync(plan, { recursive: true });
+  for (let i = 0; i < n; i++) {
+    fs.renameSync(path.join(frames, `f${String(i).padStart(4, '0')}.jpg`), path.join(plan, `f${String(i).padStart(4, '0')}.png`));
+  }
+  fs.rmSync(frames, { recursive: true, force: true });
+  fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ version: 1, fps: FPS, width: W, height: H, frames: n, hitFrame, ...extra }, null, 1));
+  return plan;
+}
 /** The loudest and the median second of a rendered sound, in dBFS RMS. */
 function soundLevels(wav) {
   try {
@@ -223,6 +333,7 @@ for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   });
 }
 
+if (PLAN && UPLOAD) throw new Error('--plan films no video: it cannot upload (film the plans, then --upload-filmed)');
 if (UPLOAD) await requireShortsAuth('--upload');
 
 /** fetch, tried again on a network failure (not on an HTTP error): four times
@@ -507,6 +618,7 @@ async function openPage(browser, url) {
   await page.waitForTimeout(8000);
   log('loaded in', Math.round((Date.now() - t0) / 1000), 's');
   await page.evaluate(QA_SRC);
+  if (PLAN) await page.evaluate(PLAN_SRC);
   await page.evaluate(async () => {
     window.__renderer.setAnimationLoop(null);
     window.__clock.take();
@@ -3639,6 +3751,18 @@ async function filmReel(page, reel, dir) {
     if (stretched) posterAt = n > was ? COLD.before + 8 : (marks[0]?.hit ?? 0) + 8;
   }
   jCut(audio);
+  if (PLAN) {
+    const p0 = reel.parts[0];
+    const lead = reel.burst || reel.asmr ? 1 : p0.kind === 'spawn-death' ? p0.lived : reel.player !== undefined ? REEL_BEAT.playerLead : p0.mode === 'volley' ? REEL_BEAT.volleyLead : REEL_BEAT.lead;
+    const plan = keepPlan(frames, dir, n, null, { kind: reel.kind ?? p0.kind ?? null, posterFrame: Math.min(n - 1, posterAt ?? Math.round((lead + 0.5) * FPS + 10)) });
+    const names = await page.evaluate(({ kv, vv, weapon }) => {
+      const c = window.replay.creator;
+      const d = s => (s ? c.display(s) || s : null);
+      return { killerVehicle: d(kv), victimVehicle: d(vv), weapon: d(weapon) };
+    }, { kv: p0.killerVehicle ?? null, vv: p0.victimVehicle ?? null, weapon: p0.weapon ?? null });
+    return { ok: true, mp4: null, plan, poster: null, audio: null, frames: n, edited: n, asmr: Boolean(reel.asmr),
+      lengthSeconds: Math.round((n / FPS) * 10) / 10, names, checks: await qaTake(page) };
+  }
   const mp4 = path.join(dir, 'short.mp4');
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, 'f%04d.jpg'),
     '-vf', tvFilter('trunc(iw/2)*2:trunc(ih/2)*2'), '-c:v', 'libx264', '-preset', 'medium', '-crf', '22', '-maxrate', '12M', '-bufsize', '24M',
@@ -3686,6 +3810,10 @@ async function film(page, cand, dir, view = null) {
     const real = await filmRealTime(page, cand, setup.kill, view, frames, n);
     n += real.count;
     if (audio && real.audio) audio.push(real.audio);
+  }
+  if (PLAN) {
+    const plan = keepPlan(frames, dir, n, hitFrame, { kind: cand.kind });
+    return { ok: true, mp4: null, plan, poster: null, audio, frames: n, edited, lengthSeconds: Math.round((n / FPS) * 10) / 10, names: setup.names, checks: await qaTake(page) };
   }
   const mp4 = path.join(dir, 'short.mp4');
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, 'f%04d.jpg'),
@@ -3837,11 +3965,17 @@ async function shootKill(page, cand, write, overlay = null, { lead = null } = {}
   const groundLong = !cand.flying && !cand.victimFlying && Number(cand.distance) >= SHOT_INSET.from;
   const long = cand.kind === 'long-shot' || Boolean(overlay && groundLong);
   await armCreator(page, { lower: !overlay });
-  await page.evaluate(({ pace, flight, hold }) => {
+  await page.evaluate(({ pace, flight, hold, lone }) => {
     const ro = window.replay.creator.rounds;
     ro.bulletTime = { pace, flight };
     ro.hold = hold;
-  }, { pace: SHORT_PACE.pace, flight: shortFlight(cand.distance), hold: SHORT_PACE.hold });
+    // Over his shoulder from the first frame. A Short starts three seconds
+    // before the shot and the round cam took over 2.5 s before it, so each
+    // opened on half a second of the page's idle orbit, frozen and aimed
+    // anywhere (the sea on Midway, an empty beach), then cut (2026-12-10).
+    // A compilation's part leads in two seconds or less: the director has it.
+    ro.setupLead = lone ? Infinity : null;
+  }, { pace: SHORT_PACE.pace, flight: shortFlight(cand.distance), hold: SHORT_PACE.hold, lone: !overlay });
   // A shorter lead-in than the look's (a streak's later shots).
   if (lead !== null) await page.evaluate(l => { window.replay.creator.prefs.leadIn = l; }, lead);
   await page.evaluate(() => { delete window.__streakHitAt; });
@@ -4513,11 +4647,11 @@ try {
             victims: c.reel ? [...new Set(c.parts.flatMap(p => p.victimNames ?? [p.victimName]).filter(Boolean))] : [],
           };
           fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
-          log(`  filmed "${meta.title}" ${made.frames} frames in ${Math.round((Date.now() - t0) / 1000)} s, ${(fs.statSync(made.mp4).size / 1e6).toFixed(1)} MB`);
+          log(`  ${PLAN ? 'planned' : 'filmed'} "${meta.title}" ${made.frames} frames in ${Math.round((Date.now() - t0) / 1000)} s${made.mp4 ? `, ${(fs.statSync(made.mp4).size / 1e6).toFixed(1)} MB` : ''}`);
           done.push({ c, meta, made, dir });
           filmedMoments.push({ ...momentOf(c, r.round?.find(x => x.slug === r.slug)?.roundOffsetSeconds ?? 0), slug: r.slug });
         }
-        if (SOUND && done.some(d => d.made.audio)) {
+        if (SOUND && !PLAN && done.some(d => d.made.audio)) {
           phase = `adding sound on ${r.slug}`;
           await addSound(page, done);
         }

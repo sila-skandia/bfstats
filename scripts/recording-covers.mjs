@@ -7,7 +7,7 @@
 //
 //   node scripts/recording-covers.mjs [--recordings=10] [--recording=<slug>]...
 //        [--out=~/.cache/bfstats-covers] [--upload] [--channel=chrome] [--gpu|--swiftshader]
-//        [--play=https://play.bfstats.io] [--api=https://play.bfstats.io]
+//        [--play=https://play.bfstats.io] [--api=https://play.bfstats.io] [--filmed=<dir>]
 //
 // Without --upload it writes <out>/<slug>.jpg and stops. With it, each JPEG is
 // PUT to ${api}/stats/recordings/<slug>/filmed-cover as the admin the Shorts
@@ -48,6 +48,10 @@ const NEWEST = Number(opt('recordings', 10));
 /** --recording=<slug>, repeatable: those recordings, cover or not. */
 const ONE = args.filter(a => a.startsWith('--recording=')).map(a => a.slice(12));
 const UPLOAD = args.includes('--upload');
+/** --filmed=<dir>: a recording with <dir>/<slug>/cover.jpg, made elsewhere (the Unreal
+ *  port films one with the night's Shorts: features/replay-shorts/unreal.md), is
+ *  given that one; the others are filmed here. */
+const FILMED = opt('filmed', null);
 
 const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
 
@@ -308,6 +312,16 @@ try {
     const secs = () => `${Math.round((Date.now() - t0) / 1000)} s`;
     let page;
     try {
+      const made = FILMED && path.join(FILMED, r.slug, 'cover.jpg');
+      if (made && fs.existsSync(made)) {
+        const bytes = fs.readFileSync(made);
+        const file = path.join(OUT, `${r.slug}.jpg`);
+        fs.writeFileSync(file, bytes);
+        const outcome = UPLOAD ? await upload(r.slug, bytes) : null;
+        ran++;
+        log(r.slug, r.level, `filmed elsewhere (${made}) -> ${file}${outcome === 'sent' ? ', uploaded' : outcome ? ', already has a cover (409), not uploaded' : ''}`);
+        continue;
+      }
       page = await openPage(browser, playUrl(r));
       const info = await page.evaluate(() => {
         const p = window.replay;

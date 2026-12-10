@@ -417,6 +417,9 @@ It runs from its own checkout, a detached worktree (`bfstats-nightly` beside
 the main checkout by default), which `deploy/shorts-nightly/run.sh` brings up
 to `origin/main` first (a working checkout is often on a branch), so a change
 to the runner or the picker reaches the nightly once it is on main.
+With `unreal` in `~/.config/bfstats/shorts-engine` the nightly films in the
+Unreal port instead: the page plans each Short (`--plan`), Unreal films it,
+and the browser films only what Unreal could not (`features/replay-shorts/unreal.md`).
 On the first night of each ISO week it also makes the week's ASMR
 (`--asmr-mix=week`, uploaded) and stamps `~/.cache/bfstats-shorts/asmr-<week>.done`;
 its log is `asmr-<week>.log` beside it. Delete the stamp to have it made again.

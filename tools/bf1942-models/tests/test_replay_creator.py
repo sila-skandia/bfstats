@@ -168,6 +168,12 @@ class RoundCamTests(unittest.TestCase):
     def test_it_waits_on_the_orbit_until_the_shot_is_near(self) -> None:
         self.assertFalse(self.cam["early"])
 
+    def test_a_short_is_over_his_shoulder_from_its_first_frame(self) -> None:
+        # A Short starts 3 s before the shot; the round cam took over 2.5 s
+        # before it, so each opened on half a second of the page's idle orbit,
+        # frozen and aimed anywhere, then cut (2026-12-10, Midway pmrv5ss5jw).
+        self.assertTrue(self.cam["earlyShort"])
+
     def test_the_clock_slows_before_the_trigger(self) -> None:
         self.assertLess(self.cam["speedAtShot"], 0.05)
 

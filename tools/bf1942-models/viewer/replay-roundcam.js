@@ -473,6 +473,10 @@ export class RoundCam {
     // runner holds shorter and less slowed (the owner, 2026-11-09: "we're
     // slowing down too much in the slow mo"); the studio keeps the defaults.
     this.hold = null;
+    // Seconds before an armed shot from which the camera is placed on it
+    // (SETUP_LEAD when null): the take on its own waits on the orbit until
+    // then. The Shorts runner places a Short's from its first frame.
+    this.setupLead = null;
     this.style = 'chase';          // replay-shotstyle.js SHOT_STYLES
     this.angle = null;             // the placed camera: { pos, look, aim } (replay-shotstyle.js `angleOf`)
     this.target = null;            // { f, pid, kill, victim, weapon, obj, list, kind, life, label }
@@ -1117,7 +1121,7 @@ export class RoundCam {
     if (this.state === 'idle') return false;
     // A shot of the clip's own style (`placeAs`) films from its first frame;
     // the take on its own waits on the orbit until the shot is near.
-    if (this.state === 'armed' && !this.styleNow && t < this.target.f.t - SETUP_LEAD) return false;
+    if (this.state === 'armed' && !this.styleNow && t < this.target.f.t - (this.setupLead ?? SETUP_LEAD)) return false;
     const style = this.shotStyle();
     if (style === 'fixed') return this.placeFixed(cam, dt, t);
     if (style === 'reverse' && this.target.victimAt) return this.placeReverse(cam, dt, t);
