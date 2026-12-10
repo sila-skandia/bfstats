@@ -265,6 +265,12 @@ about.
     AichiVal swung 170 degrees in a quarter second). The plane's heading is
     held from the hit, so the camera never circles a falling plane. A single
     kill of 80 m or more is `long` and reveals.
+  - A streak's stretch steadies its picture (`STEADY`): with the clock at up
+    to 5x between kills the chase turned with his aim, and each flick of his
+    mouse whipped it 55 to 93 degrees in a frame (taube's 12-kill streak).
+    Fast, the turn follows by a fifth of the gap, at most 4 degrees a frame;
+    slow, around a kill, it settles in fast so the man he kills is seen as he
+    dies. A gap over 40 degrees held a fifth of a second is a cut.
   - The round cam's hold on a hull it hits sits `blast.clear` (24 m) off it
     and `blast.up` (5 m) over it from the first frame: a tank shell's own
     flash sprite whited the lens out from 8 m for half a second (the Willys
