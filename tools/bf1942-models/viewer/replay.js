@@ -43,6 +43,7 @@ import {
   markKits, nameAt, teamAt, positionAt, hpAt, playFromOf,
 } from './replay-recording.js';
 import { ReplayCombatArea } from './replay-combat-area.js';
+import { setReplayRate } from './replay-slow-sound.js';
 import { SOLDIER_ORIGIN_UP } from './nametags.js';
 import { parseServerLog, alignServerLog, serverRows } from './replay-server-log.js';
 import { ReplayUi, SHOT_LINES_KEY, toast } from './replay-ui.js';
@@ -1183,6 +1184,8 @@ class ReplayPlayer {
     const rate = this.feedRate();
     if (this.ctx.guns) this.ctx.guns.timeScale = rate;
     if (this.ctx.effects) this.ctx.effects.timeScale = rate;
+    // The sound slows with the picture below 1x, as tape does (replay-slow-sound.js).
+    guard.run('the sound\'s pitch', () => setReplayRate(rate));
     guard.run('building the hulls', () => this.buildHulls(t, this.ui.scrubbing));
     guard.run('the rounds that struck a hull', () => this.noteRoundHits(t));
     guard.run('the shot lines', () => this.shotLines?.update(t));
@@ -1362,6 +1365,7 @@ class ReplayPlayer {
     if (this.ctx.guns?.collider?.dynamicCast) this.ctx.guns.collider.dynamicCast = null;
     if (this.ctx.guns) this.ctx.guns.timeScale = 1;
     if (this.ctx.effects) this.ctx.effects.timeScale = 1;
+    extra('putting the sound back at its pitch', () => setReplayRate(1));
     extra('taking the camera back', () => this.camera.dispose());
     extra('taking the first-person weapon down', () => this.viewmodel?.dispose());
     for (const hull of this.hulls.values()) extra(`taking the ${hull.life.tmpl} down`, () => hull.dispose());

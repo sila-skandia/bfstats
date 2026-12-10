@@ -1141,6 +1141,10 @@ const ROLL_SRC = String.raw`window.__roll = (() => {
 })();`;
 
 function audioInit({ rate, span }) {
+  // This runner slows a slow stretch's sound itself (it steps the render by the
+  // pace and reads it back stretched, `__audioWav`); the page's own slowing of
+  // its voices below 1x (replay-slow-sound.js) would slow it twice.
+  window.__bf42SlowSoundOff = true;
   const Offline = window.OfflineAudioContext;
   const realSuspend = Offline.prototype.suspend;
   const realResume = Offline.prototype.resume;

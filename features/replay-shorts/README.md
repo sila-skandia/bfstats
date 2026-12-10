@@ -1294,6 +1294,38 @@ reactions and the same way of posting on both.
   API needs `Cors__SiteOrigins=http://localhost:5273` for the viewer's own
   origin to sign in (`/stats/recordings/me` is on the site policy).
 
+## Slow motion slows the sound (2026-12-11)
+
+The owner, 2026-12-10: "the sound does not slow mo with the vision". It did not,
+in the replay or in a Short: every voice played at 1x whatever the picture's
+pace. Below 1x it now plays slower and lower by the play rate, as tape does
+(`viewer/replay-slow-sound.js`, the rule of the Unreal port's
+`Bf42ReplaySlowSound.h`): 0.5x is half speed and an octave down, down to a
+floor of 0.1; a rate within 0.02 of 1 is 1; at 1x or faster, paused,
+scrubbing or held still (a rate of 0) the pitch is unchanged.
+
+- **How.** One constant source per audio context feeds the `detune` of every
+  buffer source the page makes (`installSlowSound`, called where the page makes
+  its listener), so a voice's own rate (an engine's revs and Doppler, a gun's
+  jitter) is scaled by the global factor. `ReplayPlayer.update` hands it the
+  rate it already feeds the effects (`feedRate`). The clip's song
+  (`replay-music.js`) is not a voice of the round and is exempt.
+- **In a Short** the runner's offline context renders the same way, so the
+  slow stretches are slowed in the render itself, one frame of sound per frame
+  of picture as before; nothing is stretched afterwards and the runner steps
+  1/30 s a frame as it did. `action-roll.mjs` steps its render by the pace and
+  stretches it itself (`__audioWav`), so it sets `__bf42SlowSoundOff` and the
+  page leaves its voices alone there.
+- **Checked** on Midway `pmrv5ss5jw` 27.91 s (flak38 down Corsair), the same
+  runner with and without the change: the 1x frames (0-50, 182-200) read the
+  same centroid (211 / 212 Hz and 192 / 193 Hz), the 0.57x stretch (frames
+  72-102) fell from 178 to 106 Hz and the 0.75x stretch (102-150) from 266 to
+  211 Hz. In real-time Chrome on the replay page a 440 Hz tone through the
+  page's context reads 220 Hz at 0.5x (a half-second one-shot takes 0.997 s),
+  110 Hz at 0.25x, and 440 Hz at 2x, paused and at 1x.
+- Tested in `tools/bf1942-models/tests/test_replay_slow_sound.py` (the rate
+  rule, the wiring on a stand-in context, and the page's own wiring).
+
 ## What already exists
 
 | Need | Already in the viewer |

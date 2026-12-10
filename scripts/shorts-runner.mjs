@@ -648,6 +648,9 @@ async function openPage(browser, url) {
     // OfflineAudioContext that renders only when the runner steps it: each
     // frame renders its 1/30 s, so every sound lands on its frame whatever the
     // frame took to draw. It says it is running, as the page's gates ask.
+    // A slow stretch's sound is slowed in this render: the page's voices follow
+    // the replay's rate below 1x (replay-slow-sound.js), so the frame's 1/30 s
+    // of sound is already the slowed one.
     const Offline = window.OfflineAudioContext;
     const realResume = Offline.prototype.resume;
     const realSuspend = Offline.prototype.suspend;

@@ -25,6 +25,7 @@ import {
   distanceGain, triggerName, triggerOfState,
 } from './soldier-sound.js';
 import { voiceKind, voicePoolOf } from './voice-pool.js';
+import { installSlowSound } from './replay-slow-sound.js';
 
 /** `SoldierRefillAmmo.ssc`'s HIGH patch, as read from vanilla's Objects.rfa:
  *  `minDistance 5` and the `Volume <- Distance` ramp `10 15 1 -1`. */
@@ -141,6 +142,9 @@ export function createPageAudio(page) {
         // its direct edge and the mix simply clips the way it used to.
         pageAudio.audioListener.gain.connect(ctx.destination);
       }
+      // Every voice the page makes from here on follows the replay's play
+      // rate below 1x, as tape does (replay-slow-sound.js).
+      installSlowSound(ctx);
     }
     return pageAudio.audioListener;
   }

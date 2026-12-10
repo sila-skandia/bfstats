@@ -26,6 +26,8 @@
 // `songPosition` and `songAction` are pure, so `tests/replay_sync_harness.mjs`
 // runs them; ClipMusic wraps one buffer and the voice playing it.
 
+import { exemptFromSlowSound } from './replay-slow-sound.js';
+
 /** A playhead move bigger than this in one frame is a jump the song follows. */
 export const JUMP = 0.4;
 /** Seconds the song may drift from the clip's clock before it is put back
@@ -276,6 +278,9 @@ export class ClipMusic {
     try {
       src = ctx.createBufferSource();
       src.buffer = this.buffer;
+      // The song keeps the rate this class sets: the replay's slow motion
+      // slows the round's voices, not the score (replay-slow-sound.js).
+      exemptFromSlowSound(src);
     } catch (error) {
       console.warn('replay music: the song cannot play here', error);
       return;
