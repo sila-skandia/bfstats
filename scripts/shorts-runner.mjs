@@ -4608,6 +4608,12 @@ try {
         }
       }
       log(`${r.slug} ${r.level} (${r.mod}): ${cands.length} candidates, ${picks.length} to film`);
+      // --plan: the recording itself, so the filmer films its cover too when it has none, Shorts or not.
+      if (PLAN) {
+        fs.mkdirSync(path.join(OUT, r.slug), { recursive: true });
+        fs.writeFileSync(path.join(OUT, r.slug, 'recording.json'), JSON.stringify({ slug: r.slug, level: r.level, mod: r.mod,
+          hasCover: Boolean(r.thumbnailUrl || r.roundCard?.thumbnailUrl) }, null, 1));
+      }
       // Re-filming: a live Short whose kill the picker no longer passes (out of
       // the recorder's range, a hop) comes down.
       if (LIVE && UPLOAD && cands.length) {
