@@ -254,8 +254,21 @@ about.
     behind him, then swung 50 and 90 degrees round (`hullTries`), the first
     pose that has the hull's centre inside the picture and nothing nearer in
     front of it. Swung round, the portrait frame looks at the hull itself.
+    The pose stays while it sees him and follows his aim slowly
+    (`hullFollow`); a new pose that turns the lens more than `turnCut` (the
+    other side of the hull) is a cut. A ship's radius is capped at
+    `hullWideMaxR` (30 m) and frames the gunner: uncapped, a Fletcher stood
+    small in the haze 200 m off; at 8 m the opening was its gun mount.
   - The armed pose hands over to the round chase over `handoff` seconds,
-    never a cut. A single kill of 80 m or more is `long` and reveals.
+    and the F10 eases onto the plane, unless the turn is more than
+    `turnCut` (40 degrees): then it is a cut, not a whip (the Sherman's
+    AichiVal swung 170 degrees in a quarter second). The plane's heading is
+    held from the hit, so the camera never circles a falling plane. A single
+    kill of 80 m or more is `long` and reveals.
+  - The round cam's hold on a hull it hits sits `blast.clear` (24 m) off it
+    and `blast.up` (5 m) over it from the first frame: a tank shell's own
+    flash sprite whited the lens out from 8 m for half a second (the Willys
+    on Midway, 148.87, the same in the browser and in Unreal).
   - Tree leaves write no depth (retail draws them without Z; the cards are
     built in the shader), so the depth picture misses a palm's fronds across
     the lens: `crownShare` counts each tree's crown (the top of its sprite
