@@ -73,6 +73,10 @@ class ShortsPickTests(unittest.TestCase):
         # one on Ilomantsi came up as a vehicle Short, 2026-12-10).
         self.assertIsNone(k["tankToJeepClose"])
         self.assertIsNone(k["tankToSkier"])
+        # Finnwars' Kubelwagen is skis (10 hit points): a T-28's 98 m kill of
+        # a skier on it made a vehicle Short, 2026-12-10.
+        self.assertIsNone(k["tankToFrailHull"])
+        self.assertEqual(k["skierOnTank"], "tank-buster")
         for name in ("tankOnBoat", "boatOnBoat", "boatOnTank", "boatOnFootFar"):
             self.assertEqual(k[name], "naval", name)
         self.assertIsNone(k["boatOnFootNear"])

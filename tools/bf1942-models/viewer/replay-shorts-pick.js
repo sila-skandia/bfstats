@@ -38,6 +38,12 @@ const EMPLACEMENT = /mortar|howitzer|atgun|pak\d|flak|nebel|artillery|katyusha|b
  *  man, not a vehicle (2026-12-10: a T-38's 3 m kill of a skier on
  *  Ilomantsi came up as a vehicle Short). */
 const ON_FOOT_HULL = /(^|_)skis?(_|$)|parachute|bicycle/i;
+/** A land hull with no more hit points than this is something a man wears
+ *  or rides, not a vehicle: Finnwars' `Kubelwagen` is its skis' model under
+ *  a car's name (10 hit points, the skis' size; the real one has 50), and a
+ *  T-28's 98 m kill of a skier on it came up as "kills Kubelwagen"
+ *  (2026-12-10). No vehicle in any mod has so few. */
+const FRAIL_HP = 10;
 /** A tank's kill of a hull lighter than armour (a jeep, a lorry) is a Short
  *  from this many metres: the owner wants tank shots over a long distance,
  *  and an 18 m kill of a Kubelwagen is not one. */
@@ -148,7 +154,18 @@ function mountOf(rec, pid, t, models) {
   const life = root?.life;
   if (!life || life.camera) return null;
   if (life.soldier) return { foot: true };
-  return { tmpl: life.tmpl, kind: hullKind(life.tmpl, models) };
+  return hullMount(life.tmpl, models);
+}
+
+/** What a man in hull `tmpl` is: `{ tmpl, kind }`, or `{ foot: true, tmpl }`
+ *  for skis, a parachute or a bicycle (ON_FOOT_HULL, FRAIL_HP): a tank that
+ *  kills him killed a man, and a skier with a charge who kills a tank is a
+ *  tank buster. */
+export function hullMount(tmpl, models) {
+  const row = models?.get(String(tmpl ?? '').toLowerCase());
+  const frail = row?.category === 'land' && !EMPLACEMENT.test(tmpl ?? '') && (row.hitpoints ?? Infinity) <= FRAIL_HP;
+  if (ON_FOOT_HULL.test(tmpl ?? '') || frail) return { foot: true, tmpl };
+  return { tmpl, kind: hullKind(tmpl, models) };
 }
 
 /** A hull template's kind from the tree's models (`Map<lower name, {
@@ -217,10 +234,10 @@ export function kindOfKill(killer, victim, distance, weapon, { hullDied = true }
   // halftrack under ARMOUR_HP): the owner, 2026-12-10, "the best Shorts
   // involve vehicles ... tank shots over a long distance". A mortar or a gun
   // (EMPLACEMENT) and a man on foot stay no Short.
-  // A light hull counts from LIGHT_HULL_SHOT metres, and skis or a
-  // parachute (ON_FOOT_HULL) never.
+  // A light hull counts from LIGHT_HULL_SHOT metres; skis or a parachute
+  // are a man on foot (hullMount).
   if (killer.kind === 'armour' && victim.tmpl && victim.kind === 'land' && !EMPLACEMENT.test(victim.tmpl)
-    && !ON_FOOT_HULL.test(victim.tmpl) && distance >= LIGHT_HULL_SHOT) return 'tank-to-tank';
+    && distance >= LIGHT_HULL_SHOT) return 'tank-to-tank';
   // A man on foot who kills a tank (a PIAT, a bazooka, a charge): the owner,
   // 2026-11-09, on Arnhem's 351 kills making no single Short at all.
   // A tank that lives through the kill was not busted: the shot took the man

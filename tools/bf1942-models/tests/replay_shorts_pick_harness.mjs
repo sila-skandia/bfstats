@@ -32,6 +32,8 @@ const models = new Map([
   ['tiger', { category: 'land', hitpoints: 155 }],
   ['willys', { category: 'land', hitpoints: 50 }],
   ['mobile_skis', { category: 'land', hitpoints: 20 }],
+  // Finnwars' Kubelwagen: the skis' model under a car's name.
+  ['fw_kubelwagen', { category: 'land', hitpoints: 10 }],
   ['mortar', { category: 'land', hitpoints: 100 }],
   ['bf109', { category: 'air', hitpoints: 60 }],
   ['mustang', { category: 'air', hitpoints: 60 }],
@@ -43,7 +45,7 @@ const models = new Map([
   ['ho-ri2', { category: 'land', hitpoints: 200 }],
   ['destroyer', { category: 'sea', hitpoints: 400 }],
 ]);
-const hull = tmpl => ({ tmpl, kind: P.hullKind(tmpl, models) });
+const hull = tmpl => P.hullMount(tmpl, models);
 const foot = { foot: true };
 
 const cand = (kind, t, score, extra = {}) => ({ key: `k${t}`, kind, t, score, ...extra });
@@ -67,6 +69,8 @@ console.log(JSON.stringify({
     tankToJeep: P.kindOfKill(hull('M4A1'), hull('Willys'), 190, 'M4A1'),
     tankToJeepClose: P.kindOfKill(hull('M4A1'), hull('Willys'), 18, 'M4A1'),
     tankToSkier: P.kindOfKill(hull('t38'), hull('mobile_skis'), 72, 't38'),
+    tankToFrailHull: P.kindOfKill(hull('M4A1'), hull('fw_kubelwagen'), 98, 'M4A1'),
+    skierOnTank: P.kindOfKill(hull('mobile_skis'), hull('Tiger'), 12, 'SatchelCharge'),
     tankToMortar: P.kindOfKill(hull('Tiger'), hull('Mortar'), 190, 'Tiger'),
     longShot: P.kindOfKill(foot, foot, 140, 'K98Sniper'),
     shortShot: P.kindOfKill(foot, foot, 60, 'K98Sniper'),
