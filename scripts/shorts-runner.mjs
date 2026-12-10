@@ -1409,7 +1409,7 @@ const DIRECTOR = Object.freeze({
   // each `k` of its bounding radius plus metres.
   hullWide: [2.6, 3, 1.0, 1.5, 0.4, 0.6],
   debugHull: args.includes('--debug-director'),
-  hullWideMaxR: 8,
+  hullWideMaxR: 30,
   hullFollow: 0.03,
   // A turn of more than this many degrees onto the round or the plane is a
   // cut; under it, eased.
@@ -2164,9 +2164,11 @@ const DIRECTOR_SRC = `window.__director = (() => {
           const hl = r.creator.rounds?.shooterHull?.(t, hc);
           if (hl?.radius) {
             const H = st.cfg.hullWide;
-            // A ship's gunner opens on his gun, not the ship: the radius is
-            // capped (hullWideMaxR), and past it the pose frames him (a
-            // Fletcher's 76 m put the camera 200 m back).
+            // A ship's radius is capped (hullWideMaxR), and past it the pose
+            // frames the gunner: a Fletcher's 76 m put the camera 200 m back,
+            // the ship small in the haze; at 8 the opening was its gun mount,
+            // tight where the owner wants wide; at 30 it opens behind the
+            // ship with its superstructure across the picture.
             const R = Math.min(hl.radius, st.cfg.hullWideMaxR);
             const subj = hl.radius > st.cfg.hullWideMaxR ? eye : hc;
             // His aim, followed slowly (hullFollow a frame): a Flak 38
