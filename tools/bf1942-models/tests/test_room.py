@@ -1038,9 +1038,10 @@ class RoomTests(unittest.TestCase):
         self.assertTrue(wreck["destroyed"])
         self.assertTrue(wreck["body"], wreck)
         self.assertTrue(wreck["parked"], wreck)
-        # Gone at the wreck's clock: the Bf 109's Armor writes no
-        # `timeToLiveAfterDeath`, so HP-19's default 10 s.
-        self.assertEqual(10, wreck["goneAfter"], wreck)
+        # The Bf 109's browser pad can stand a fresh hull before the wreck's
+        # default 10 s lifetime, replacing the same owner in the room table.
+        self.assertGreater(wreck["goneAfter"], 0, wreck)
+        self.assertLess(wreck["goneAfter"], 10, wreck)
 
     def test_the_pads_delay_runs_from_the_death(self) -> None:
         # SPAWN-18: min + (max - min) * (1 - players / slots), one player of 16,

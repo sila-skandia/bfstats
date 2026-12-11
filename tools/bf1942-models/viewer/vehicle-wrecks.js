@@ -14,7 +14,7 @@ import { restoreLift } from './world-vehicle-tick.js';
 import { modelFileStem } from './model-file.js';
 import { loadFirst, poseBases } from './pose-bases.js';
 import { wearPagePaint } from './level-skin.js';
-import { AbandonClock, calcSpawnDelay } from './deployables.js';
+import { AbandonClock, arcadeAirRespawnDelay, calcSpawnDelay } from './deployables.js';
 import { spawnHoldOf } from './spawned-craft.js';
 import { CHARACTER_HEIGHT } from './soldier-pose.js';
 import { noteRestPose, restorePose } from './rest-pose.js';
@@ -935,14 +935,18 @@ export function createVehicleWrecks(page) {
    *  stamped window, drawn as the engine draws a pad's (SPAWN-10). */
   function spawnDelayFor(visual) {
     const d = visual.spawnDelay;
+    let delay;
     if (d) {
       const min = Number.isFinite(d.min) ? d.min : 30;
       const max = Number.isFinite(d.max) ? d.max : min;
       const { players, maxPlayers } = serverCounts();
-      return calcSpawnDelay(min, max, players, maxPlayers);
+      delay = calcSpawnDelay(min, max, players, maxPlayers);
+    } else {
+      // Maps extracted before objectSpawns landed: a mid-range house rule.
+      delay = 40;
     }
-    // Maps extracted before objectSpawns landed: a mid-range house rule.
-    return 40;
+    return visual.node?.userData?.physics?.vehicleCategory === 'VCAir'
+      ? arcadeAirRespawnDelay(delay) : delay;
   }
 
   // What the pads (`level-statics.js` `stepVehiclePads`) ask of the hulls on

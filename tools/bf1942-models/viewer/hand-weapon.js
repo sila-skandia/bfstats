@@ -828,6 +828,10 @@ export function createHandWeapon(page) {
     get refundDisarmed() { return refundDisarmed; },
   });
   const { footFire, footTrigger, isZoomed, startReload } = fire;
+  Object.defineProperty(soldierKit, 'repairTarget', {
+    get: () => fire.repairTarget ?? null,
+    enumerable: true,
+  });
 
   /** The trigger lets go without the viewmodel being packed away.
    *

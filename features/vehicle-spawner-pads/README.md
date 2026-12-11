@@ -497,3 +497,27 @@ it back as the level placed it.
 `tests/test_vehicle_respawn.py` (`vehicle_respawn_harness.mjs`) drives a tank
 and a plane through drive, destruction away from the pad, the wreck's 10 s, the
 pad's 20 s delay and the respawn, with the real pads, wrecks, sync and survey.
+
+## Aircraft come back faster in browser play (2026-12-12)
+
+A browser house rule, not engine behaviour: every pad that hands out a `VCAir`
+hull waits 40% of its authored `minSpawnDelay` / `maxSpawnDelay`, held between
+5 s and 20 s (`deployables.js` `arcadeAirRespawnDelay`), so air combat resumes
+quickly. Land and sea pads keep the ObjectSpawner timing above. It is applied
+once where each pad is built, so `SpawnerPad.reset` and `setActive` draw from
+the scaled window:
+
+- `level-statics.js`: the level's pads and the held spawners a ship or static
+  carries.
+- `server/room-pads.mjs` `resetPads`: a room's pads, rebuilt each round.
+- `vehicle-wrecks.js` `spawnDelayFor`: a hull with no pad, which draws its own
+  delay from the stamped window.
+
+A pad stands the same hull its wreck is, so a plane whose window is under
+10 s leaves its crash site when the pad stands it again, before the wreck's
+default 10 s lifetime ends. `test_vehicle_respawn.py` now holds the tank at
+20 s from the death and the plane at 8 s (its 20 s window x 0.4). In
+`test_room.py` the Bf 109 is replaced inside those 10 s, so that test checks
+it goes early rather than at exactly 10 s. `test_vehicle_pads.py` holds the
+held spawners to the same rule: the Hellcat's 30 s is 12 s, and the Piper
+Cub's default 30-60 s window is 12-20 s.

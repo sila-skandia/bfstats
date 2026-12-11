@@ -2186,13 +2186,13 @@ const vehicleHud = createVehicleHud(bag(
   from(() => controls, `crossHairColor`),
   from(() => hudFeed, `gameHud`),
   from(() => level, `world`),
-  from(() => localPlayer, `aircraft car mannedGuns occupancy soldier vehicleGuns`),
+  from(() => localPlayer, `aircraft car mannedGuns occupancy soldier soldierArmor soldierDead vehicleGuns`),
   from(() => mapSurfaces, `fullmapBox`),
   from(() => referee, `bots`),
   from(() => room, `forgetOccupiedVehicle netOccupiedVehicleId occupiedVehicleIdFor roomClient
     roomJoined serverRules`),
   from(() => seatCamera, `mannedActive view`),
-  from(() => soldierKit, `crosshairEl handWeapon isZoomed itemsLocked`),
+  from(() => soldierKit, `crosshairEl handWeapon isZoomed itemsLocked repairTarget`),
   from(() => vehicleHits, `occupiedVehicleDamage`),
   {
     localName: () => room.roomName,
@@ -5174,6 +5174,7 @@ function paintHud(dt) {
   // (vehicle-players.js). Once a painted frame, as the menu steps.
   vehicleHud.feedVehiclePlayers();
   soldierHud.updateSoldierHud(dt);
+  vehicleHud.feedRepairProgress();
   // The CTF carrier icon (ctf-page.js, ledger CTF-9), over the flag-status
   // feed `updateSoldierHud` has just cleared.
   ctfPage.feedHud(hudFeed.gameHud.vars);

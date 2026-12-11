@@ -443,6 +443,7 @@ export function createHandFire(page) {
    * (`vehicles.teamOf`, SEAT-27).
    */
   function useRepairPack(pack, apply = true) {
+    fire.repairTarget = null;
     const me = page.soldier;
     if (!me) return false;
     if (me.stance === 'crouch') return apply ? Boolean(disarmWithWrench(pack)) : false;
@@ -460,12 +461,14 @@ export function createHandFire(page) {
         visual.boundRadius = box.isEmpty() ? 0 : box.getSize(_repairBox).length() / 2;
       }
       const p = node.getWorldPosition(_repairPos);
-      hulls.push({ x: p.x, y: p.y, z: p.z, radius: visual.boundRadius, armor: veh,
+      hulls.push({ owner, node, hud: node.userData?.hud ?? null,
+                   x: p.x, y: p.y, z: p.z, radius: visual.boundRadius, armor: veh,
                    pco: veh.isPco !== false, team: page.vehicles?.teamOf?.(node) ?? 0 });
     }
     const holder = { x: me.x, y: me.y, z: me.z, crouched: me.stance === 'crouch',
                      team: page.world?.player(page.LOCAL_PLAYER)?.team ?? page.deployTeamId ?? 0 };
     const best = repairPackTarget(holder, hulls, pack);
+    if (best) fire.repairTarget = best;
     if (best && apply) best.armor.heal(pack.repairHeal);
     return Boolean(best);
   }
@@ -783,6 +786,10 @@ export function createHandFire(page) {
    */
   function footTrigger(dt, live = true) {
     const hw = page.handWeapon;
+    const repairHeld = live && hw && page.healingPack?.()?.kind === 'repair'
+      && !page.itemsLocked() && page.triggerHeld && (page.captured || page.params.has('shots'))
+      && hw.reload <= 0;
+    if (!repairHeld) fire.repairTarget = null;
     stepped = live ? hw : null;
     // The packs' clock, run whether or not he has one in hand: a holstered
     // pack is paid what it missed when it is raised (pack-charge.js).

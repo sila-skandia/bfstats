@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import {
-  SpawnerPad, calcSpawnDelay, followPadPoint, needsClearance, padControlPoint, padFromSpawn, padSides,
+  SpawnerPad, arcadeAirRespawnDelay, calcSpawnDelay, followPadPoint, needsClearance, padControlPoint, padFromSpawn, padSides,
   preGameSetTeam, spawnClear,
 } from './deployables.js';
 import { craftSpawnerOf, heldSlotsOf, hullHeldActive, spawnHoldOf } from './spawned-craft.js';
@@ -782,6 +782,10 @@ export function createLevelStatics(page) {
       const nodes = new Map([[padTemplateOf(baked).toLowerCase(), baked]]);
       for (const node of variants.get(index) ?? []) nodes.set(padTemplateOf(node).toLowerCase(), node);
       const pad = padFromSpawn(spawn);
+      if (baked.userData?.physics?.vehicleCategory === 'VCAir') {
+        pad.min = arcadeAirRespawnDelay(pad.min);
+        pad.max = arcadeAirRespawnDelay(pad.max);
+      }
       baked.getWorldPosition(_padAt);
       const record = {
         spawn, index, pad, baked, nodes, live: new Set(),
@@ -859,6 +863,10 @@ export function createLevelStatics(page) {
         minSpawnDelay: held.minSpawnDelay, maxSpawnDelay: held.maxSpawnDelay,
         maxNr: slots.length, radius: held.radius,
       });
+      if (baked.userData?.physics?.vehicleCategory === 'VCAir') {
+        pad.min = arcadeAirRespawnDelay(pad.min);
+        pad.max = arcadeAirRespawnDelay(pad.max);
+      }
       // A ship's spawner too (`spawned-craft.js` `craftSpawnerOf`): her
       // landing craft are not held, and its point is where she has it now.
       const hold = spawnHoldOf(baked) ?? craftSpawnerOf(baked);

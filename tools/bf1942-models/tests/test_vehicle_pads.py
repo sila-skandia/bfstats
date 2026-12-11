@@ -156,11 +156,13 @@ class VehiclePadTests(unittest.TestCase):
         # FH's flying spawn (FHR-10, SPAWN-24): `MaxNrOfObjectSpawned 2` is two
         # slots, the baked plane and a copy of it; a spawner that never writes
         # the word has the engine's one, and one whose record carries no delay
-        # the engine's default window (SPAWN-9).
+        # the engine's default window (SPAWN-9), 30-60 s. Both are air pads,
+        # so browser play waits 40% of it, held to 5-20 s
+        # (`deployables.js` `arcadeAirRespawnDelay`): 12-20 s.
         h = self.results["held"]
         self.assertEqual(["F6F_Hellcat", "Piper_Cub", "F6F_Hellcat"], h["moved"])
         self.assertEqual((2, 1), (h["slots"], h["cubSlots"]))
-        self.assertEqual([30, 60], h["cubWindow"])
+        self.assertEqual([12, 20], h["cubWindow"])
         self.assertEqual(("spawners", True), (h["twinParent"], h["twinVariant"]))
         # Only the bake's plane stands at load.
         self.assertEqual([True, False], h["atLoad"])
@@ -169,23 +171,24 @@ class VehiclePadTests(unittest.TestCase):
         # `ObjectSpawner::handleFrameUpdate` 0x083138c0 counts the delay only
         # while the last object spawned is farther than `radius` from the
         # spawner, destroyed or gone: a plane on the hold is at the spawner,
-        # wherever the arm has carried it.
+        # wherever the arm has carried it. The Hellcat's 30 s is 12 s in
+        # browser play (the arcade air window, above).
         h = self.results["held"]
-        self.assertEqual({"delay": 30, "standing": [True, False], "spawnerMoved": 263.11},
+        self.assertEqual({"delay": 12, "standing": [True, False], "spawnerMoved": 263.11},
                          h["whileHeld"])
         # Let go and away: the second stands up `SpawnDelay` later.
-        self.assertEqual(30, h["second"]["at"])
+        self.assertEqual(12, h["second"]["at"])
         self.assertEqual([True, True], h["second"]["standing"])
 
     def test_two_alive_is_the_limit_and_a_lost_one_waits_on_the_held_one(self) -> None:
         h = self.results["held"]
-        self.assertEqual({"standing": [True, True], "spawns": 0, "delay": 30}, h["full"])
+        self.assertEqual({"standing": [True, True], "spawns": 0, "delay": 12}, h["full"])
         # The first shot down frees its slot, but the delay drawn at the
         # second's spawn waits while the second sits on the hold.
-        self.assertEqual({"delay": 30, "spawns": 0}, h["firstLost"])
-        # The second flown off: 30 s on, the first's wreck goes and a fresh
-        # plane stands on the arm.
-        self.assertEqual(30, h["again"]["at"])
+        self.assertEqual({"delay": 12, "spawns": 0}, h["firstLost"])
+        # The second flown off: 12 s on (the arcade air window), the first's
+        # wreck goes and a fresh plane stands on the arm.
+        self.assertEqual(12, h["again"]["at"])
         self.assertEqual(["destroy F6F_Hellcat", "spawn F6F_Hellcat"], h["again"]["log"])
 
 

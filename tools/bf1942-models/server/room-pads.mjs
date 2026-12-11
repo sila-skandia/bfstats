@@ -41,7 +41,7 @@
 import * as THREE from 'three';
 
 import {
-  AbandonClock, SpawnerPad, calcSpawnDelay, followPadPoint, padControlPoint, padFromSpawn, padSides,
+  AbandonClock, SpawnerPad, arcadeAirRespawnDelay, calcSpawnDelay, followPadPoint, padControlPoint, padFromSpawn, padSides,
   preGameSetTeam,
 } from '../viewer/deployables.js';
 import { craftSpawnerOf, heldSlotsOf } from '../viewer/spawned-craft.js';
@@ -117,6 +117,7 @@ export function createRoomPads({ room, onRow, unmount }) {
     records.push({
       index, spawn, pad: null, point: padControlPoint(spawn, points, anyOsId), held: null,
       flag: undefined, at: baked.home.position.toArray(), entries, baked, live: new Set(),
+      aircraft: baked.root?.userData?.physics?.vehicleCategory === 'VCAir',
       firstDraw: true,
     });
   }
@@ -150,6 +151,7 @@ export function createRoomPads({ room, onRow, unmount }) {
       spawn: { spawner: held.spawner, vehicle: baked.template, team,
                timeToLive: held.timeToLive, distance: held.distance, damageWhenLost: held.damageWhenLost,
                minSpawnDelay: held.minSpawnDelay, maxSpawnDelay: held.maxSpawnDelay },
+      aircraft: baked.root?.userData?.physics?.vehicleCategory === 'VCAir',
       entries: new Map([[baked.template.toLowerCase(), baked]]),
       slots, homes, radius: held.radius, at: baked.home.position.toArray(),
       /** Where the spawner is now: its ship's pose times its place on her. */
@@ -226,6 +228,10 @@ export function createRoomPads({ room, onRow, unmount }) {
   function resetPads({ preGame = false } = {}) {
     for (const record of records) {
       record.pad = record.slots ? craftPad(record) : padFromSpawn(record.spawn);
+      if (record.aircraft) {
+        record.pad.min = arcadeAirRespawnDelay(record.pad.min);
+        record.pad.max = arcadeAirRespawnDelay(record.pad.max);
+      }
       record.held = null;
       record.flag = undefined;
       record.switchedOff = false;

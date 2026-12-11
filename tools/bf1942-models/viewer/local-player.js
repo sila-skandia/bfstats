@@ -625,7 +625,7 @@ export function createLocalPlayer(page) {
       delete page.hudBridge.vars['ShowFlagIcon'];
       page.showFlagPicker(false);
       localPlayer.useLens('fly');
-      // The fullscreen `?kblock` took for on-foot play goes with it.
+      // The fullscreen Keyboard Lock session taken for on-foot play goes with it.
       page.kbLockLeave();
     }
     page.updateMobileControls();

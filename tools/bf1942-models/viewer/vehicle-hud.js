@@ -9,7 +9,7 @@
  * `bots`, `fireStateFor`, `forgetOccupiedVehicle`, `fullmapBox`, `gameHud`,
  * `handWeapon`, `hudPaths`, `isZoomed`, `itemsLocked`, `LOCAL_PLAYER`,
  * `localName`, `mannedActive`, `mannedGuns`, `netOccupiedVehicleId`, `occupancy`,
- * `occupiedVehicleDamage`, `occupiedVehicleIdFor`, `optOnFoot`, `renderer`,
+ * `occupiedVehicleDamage`, `occupiedVehicleIdFor`, `optOnFoot`, `repairTarget`, `renderer`,
  * `replayAim`, `roomClient`, `roomJoined`, `soldier`, `vehicleGuns`, `view`, `world`;
  * and `guns` (the live rounds, for the friendly-mine icon).
  */
@@ -369,6 +369,11 @@ export function createVehicleHud(page) {
               live ? live.hitPoints : (rootHud?.hitpoints ?? null));
     setHudVar('Vehicle/VehicleMaxHitPoints',
               live ? live.maxHitPoints : (rootHud?.maxHitpoints ?? null));
+    const soldierArmor = page.soldierArmor;
+    if (soldierArmor && !page.soldierDead) {
+      setHudVar('Soldier/SoldierHitPoints', soldierArmor.hitPoints);
+      setHudVar('Soldier/SoldierMaxHitPoints', soldierArmor.maxHitPoints);
+    }
     // Which copy of the ammo panel `menu/InGame` paints (`weaponIconCount`).
     setHudVar('Ammo/NumberOfWeaponIcons', weaponIconCount(seatHud));
     setHudVar('Ammo/PrimaryAmmoIcon', seatHud?.primaryAmmoIcon ?? null);
@@ -423,6 +428,21 @@ export function createVehicleHud(page) {
     setHudVar('Ammo/ReloadTime', readyFraction(primary, nodes[0]));
     setHudVar('Ammo/ReloadTimeSecondary', readyFraction(secondary, nodes[1]));
     feedSeatedIcons(nodes);
+  }
+
+  /** Show the repaired hull's current health in the normal vehicle health
+   *  panel while a standing engineer holds the wrench on it. This is a browser
+   *  usability addition: retail target-health presentation during wrench use
+   *  remains unconfirmed. */
+  function feedRepairProgress() {
+    const target = page.repairTarget;
+    if (!target || page.occupancy || !page.optOnFoot?.checked || !target.armor) return;
+    setHudVar('Vehicle/ShowVehicleIcon', true);
+    setHudVar('Vehicle/VehicleIcon', target.hud?.vehicleIcon ?? null);
+    setHudVar('Vehicle/ShowTurretIcon', false);
+    setHudVar('IconLookRotation', null);
+    setHudVar('Vehicle/VehicleHitPoints', target.armor.hitPoints);
+    setHudVar('Vehicle/VehicleMaxHitPoints', target.armor.maxHitPoints);
   }
 
   // --- the depot icons and the mine warning, seated ---------------------------
@@ -743,6 +763,7 @@ export function createVehicleHud(page) {
     crewBySeat,
     feedSeatDots,
     feedVehicleHud,
+    feedRepairProgress,
     feedVehiclePlayers,
     fireGroupFor,
     hullSeatOccupants,

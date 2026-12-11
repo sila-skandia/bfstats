@@ -49,8 +49,10 @@ class VehicleRespawnTests(unittest.TestCase):
         after = r["after"]
         # The wreck cleared and the pad dropped it before the delay ran out.
         self.assertTrue(after["hiddenWhileGone"])
-        # 20 s from the death, not from the wreck's clearing (SPAWN-10, SPAWN-11).
-        self.assertAlmostEqual(20.0, after["respawnedAt"], delta=0.1)
+        # Land retains the engine-derived window; browser aircraft use the
+        # deliberate arcade respawn window.
+        self.assertAlmostEqual(20.0, after["tankRespawnedAt"], delta=0.1)
+        self.assertAlmostEqual(8.0, after["planeRespawnedAt"], delta=0.1)
         self.assertEqual([True, True], after["live"])
         self.assertEqual("spawners", after["tankParent"])
         self.assertEqual("spawners", after["planeParent"])

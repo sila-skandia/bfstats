@@ -38,11 +38,12 @@ http://localhost:5273/map.html?mod=bf1942&map=Wake&weapon=Thompson
    into the view press Ctrl+W: no prompt.
 9. Click the view but stay in fly mode, then Ctrl+W: no prompt.
 
-## The Keyboard Lock prototype (opt-in, off by default)
+## Keyboard Lock in supported browsers
 
-Reload with `&kblock=1` on the URL.
+Keyboard Lock is enabled by default when the browser supports it. `?nokblock`
+opts out. On browsers without the API, the existing leave-site prompt remains.
 
-10. Spawn on foot. The browser should go fullscreen, and the HUD should end with
+10. Spawn on foot in Chromium. The browser should go fullscreen, and the HUD should end with
     "Esc release · hold Esc exits full screen".
 11. Crouch-walk while firing and press **Ctrl+W**. The tab should stay and the
     soldier should keep walking. **This is the one nothing else can confirm.**
@@ -50,7 +51,7 @@ Reload with `&kblock=1` on the URL.
     **Ctrl+Shift+W**.
 13. Tap Esc: the pointer is released, still fullscreen, and the gate reads "Click to
     resume · Esc exits full screen". Tap Esc again, or hold it about 2 seconds:
-    windowed, HUD plain, and Ctrl+W closes the tab again.
+    windowed, HUD plain, and Ctrl+W closes the tab again after the leave-site guard is no longer active.
 14. Click to resume, press M, then Esc: the redeploy screen should cancel without
     leaving fullscreen.
 
@@ -58,9 +59,7 @@ Reload with `&kblock=1` on the URL.
 
 Step 6 and step 11 are the two that decide something. If step 6 still snaps, the
 chord fix is incomplete and the remaining cause is in the look path rather than the
-button path. If step 11 closes the tab, Keyboard Lock does not hold here and
-`beforeunload` stays the only guard, which would make `?kblock` not worth shipping.
+button path. If step 11 closes the tab, Keyboard Lock does not hold here and the
+default fullscreen workaround must be revisited.
 
-Steps 10 and 13 are the fullscreen UX question: whether going fullscreen on every
-on-foot spawn is worth the protection, or whether it should be an explicit toggle
-instead. That one is only yours to answer.
+Steps 10 and 13 verify the default fullscreen behavior and how it exits.

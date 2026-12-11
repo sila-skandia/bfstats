@@ -794,7 +794,7 @@ already there but the last:
 2. **the Escape menu is up → Escape is back to the game**
 3. the deploy screen is up → Escape cancels the deploy
 4. the full map is up → Escape closes it
-5. `?kblock` fullscreen with the pointer already free → Escape leaves it
+5. Keyboard-Lock fullscreen with the pointer already free → Escape leaves it
 6. otherwise → **release the pointer and put the menu up**
 
 One press does step 6's two things together: the browser has already taken

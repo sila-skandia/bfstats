@@ -375,7 +375,8 @@ const out = {};
   }
   held.whileHeld = { delay: r2(record.pad.delay), standing: standing(),
                      spawnerMoved: r2(Math.hypot(record.at[0] - 1140, record.at[2] + 1300)) };
-  // Flown off: let go, and 100 m away. The second stands up 30 s later.
+  // Flown off: let go, and 100 m away. The second stands up 12 s later
+  // (the Hellcat's 30 s in the arcade air window).
   spawnHoldOf(first).released = true;
   first.position.x += 100;
   let secondAt = null;
@@ -393,7 +394,7 @@ const out = {};
   w.state.set(first, 'wrecked');
   run(env, 60);
   held.firstLost = { delay: r2(record.pad.delay), spawns: w.log.length };
-  // The second is flown off: 30 s later the first's node is a fresh plane.
+  // The second is flown off: 12 s later the first's node is a fresh plane.
   spawnHoldOf(second).released = true;
   second.position.x += 100;
   let againAt = null;

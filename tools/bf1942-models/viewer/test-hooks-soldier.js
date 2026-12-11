@@ -728,7 +728,7 @@ export function installSoldierHooks(page) {
     (type === 'pointermove' ? document : page.renderer.domElement).dispatchEvent(ev);
     return { triggerHeld: page.triggerHeld, aimHeld: page.aimHeld, zoomed: page.isZoomed(), yaw: page.soldier?.yaw ?? null };
   };
-  // The `?kblock` prototype, for headless checks. `lock` is only what the last
+  // The Keyboard Lock state, for headless checks. `lock` is only what the last
   // lock() promise said, which is that the browser registered the request --
   // never that a key is reserved: the lock is live only in fullscreen, and no
   // CDP key event can show it holding Ctrl+W (CDP injects below the view that

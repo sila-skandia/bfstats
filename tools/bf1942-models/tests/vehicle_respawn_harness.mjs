@@ -224,16 +224,19 @@ function respawnCase() {
   s.destroy(0);
   s.destroy(1);
   let hiddenWhileGone = false;
-  let respawnedAt = null;
+  let tankRespawnedAt = null;
+  let planeRespawnedAt = null;
   for (let t = 0; t < 40; t += DT) {
     s.frame();
     if (!s.tankNode.visible || !s.plane.node.visible) hiddenWhileGone = true;
-    if (respawnedAt == null && !s.wrecks.damageVisuals.get(1).removed
-        && !s.wrecks.damageVisuals.get(1).wrecked) respawnedAt = round(t);
+    if (tankRespawnedAt == null && !s.wrecks.damageVisuals.get(0).removed
+        && !s.wrecks.damageVisuals.get(0).wrecked) tankRespawnedAt = round(t);
+    if (planeRespawnedAt == null && !s.wrecks.damageVisuals.get(1).removed
+        && !s.wrecks.damageVisuals.get(1).wrecked) planeRespawnedAt = round(t);
   }
   const padAt = node => new THREE.Vector3().setFromMatrixPosition(s.padPose.get(node));
   const after = {
-    respawnedAt, hiddenWhileGone,
+    tankRespawnedAt, planeRespawnedAt, hiddenWhileGone,
     tankParent: s.tankNode.parent.name, planeParent: s.plane.node.parent.name,
     tankShown: s.drawn(s.tankNode), planeShown: s.drawn(s.plane.node),
     tankOnPad: round(worldPos(s.tankNode).distanceTo(padAt(s.tankNode))),

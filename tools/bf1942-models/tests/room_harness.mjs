@@ -1924,7 +1924,11 @@ const wakeFlag = (room, name) => room.world.flags.find(f => f.controlPointName =
       const wreck = { template: hull.template, destroyed: w.vehicleDamage.get(hull.owner).destroyed,
                       body: !!dead, parked: !!dead?.parked };
       let seconds = 0;
-      while (entry() && seconds < 120) { step(30); seconds++; }
+      // On an air pad the arcade respawn can stand a fresh hull before the
+      // wreck's ten-second lifetime. Stop when the same owner is repaired.
+      while (entry() && w.vehicleDamage.get(hull.owner).destroyed && seconds < 120) {
+        step(30); seconds++;
+      }
       wreck.goneAfter = seconds;
       results.z4.wreckBody = wreck;
     }

@@ -487,7 +487,7 @@ on the gate screen. The obvious fix (keep the listener and area anchors out of t
 graph while suspended) made the resume transient consistently worse in the
 prototype, unexplained, so it needs repeating before it ships.
 
-### Keyboard Lock, prototyped behind `?kblock`
+### Keyboard Lock for crouch-walking
 
 `navigator.keyboard.lock()` can reserve Ctrl+W, but only inside a fullscreen
 session the page requests itself. Measured in both Chromium 141 and Chrome 149:
@@ -502,9 +502,11 @@ session the page requests itself. Measured in both Chromium 141 and Chrome 149:
 - With Escape locked, a short Escape reaches the page and fullscreen survives; a
   1.5 s hold exits. A tab switch drops the lock for good.
 
-`?kblock`, off by default, asks for pointer, then fullscreen, then the lock, on
-on-foot capture only. `beforeunload` is untouched and stays the guard everywhere
-else, including Firefox and Safari, which have no Keyboard Lock at all.
+On-foot capture asks for pointer, then fullscreen, then the lock by default in
+supported desktop browsers. `?nokblock` opts out. `beforeunload` remains the
+fallback in browsers without Keyboard Lock, including Firefox and Safari.
+Native Ctrl+W still needs the manual check below; automation cannot establish
+that the browser honors the lock.
 
 ### Both input fixes, re-checked as deeply as automation reaches
 

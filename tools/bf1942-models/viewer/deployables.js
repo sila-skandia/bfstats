@@ -201,6 +201,15 @@ export function calcSpawnDelay(min, max, players = 0, maxPlayers = 0) {
   return min + (max - min) * (1 - fill);
 }
 
+/** Browser-play house rule: bring aircraft back at 40% of their authored
+ *  wait, with a 5 s floor and a 20 s ceiling. This is intentionally faster
+ *  than retail so air combat resumes quickly; land and sea pads keep the
+ *  ObjectSpawner timing above. */
+export function arcadeAirRespawnDelay(seconds) {
+  const value = Number.isFinite(seconds) ? seconds : 40;
+  return Math.max(5, Math.min(20, value * 0.4));
+}
+
 /** `spawnDelayAtStart` as the engine reads it: a bool through `istream >>
  *  bool` (SPAWN-17), so only a 1 sets it. Any other number fails the parse
  *  and keeps the last good line's value, which for every such line Desert

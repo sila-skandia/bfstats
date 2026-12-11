@@ -161,7 +161,7 @@ export function createPageInput(page) {
       // it is dismissed with intent: a redeploy resumes the life in progress,
       // and a join nobody committed to leaves for the free camera, which is
       // what closing the game's own spawn menu does on a server that allows
-      // it. Under `?kblock` Escape is a locked key and reaches the page in
+      // it. With Keyboard Lock active Escape is a locked key and reaches the page in
       // fullscreen too; the browser leaves the fullscreen only on a long
       // press, and `kbLockLeave` is the page's own way out of a session the
       // pointer has already left.
@@ -534,8 +534,8 @@ export function createPageInput(page) {
   // owns Ctrl+W outright by default, so firing while crouching still closes
   // the tab. Chromium's Keyboard Lock API (`navigator.keyboard.lock()`) can
   // reserve it, but only inside a fullscreen session the page has to request
-  // first; that is prototyped behind `?kblock`, off by default (`kbLockEnter`,
-  // below). Without it -- and in Firefox and Safari, which have no Keyboard
+  // first; supported desktop browsers now request that in on-foot play
+  // (`kbLockEnter`, below). In Firefox and Safari, which have no Keyboard
   // Lock -- the only lever a page has is asking before the tab actually goes,
   // the way any unsaved-work page does. Scoped to mid-play (captured, on foot,
   // a live soldier) so it never fires over the spawn screen or a fly-by.
@@ -842,7 +842,7 @@ export function createPageInput(page) {
     setFly(false);
   }
 
-  // --- Keyboard Lock, prototype (`?kblock`, off by default) ------------------
+  // --- Keyboard Lock (`?nokblock` disables it) ------------------------------
   //
   // Crouch-walking is Ctrl+W, and Chrome claims Ctrl+W before the page sees it:
   // IDC_CLOSE_TAB is one of the commands `BrowserCommandController::
@@ -871,9 +871,10 @@ export function createPageInput(page) {
   //    fullscreen and the page never sees it.
   // Chromium drops the lock while the window is unfocused and re-arms it on
   // focus (`RenderWidgetHostImpl::SetPageFocus`). Firefox and Safari have no
-  // navigator.keyboard: there, as without `?kblock`, nothing here runs and the
-  // beforeunload prompt above is the only guard.
-  const KBLOCK = page.params.has('kblock') && typeof navigator.keyboard?.lock === 'function'
+  // navigator.keyboard: there the beforeunload prompt above remains the guard.
+  // This requires fullscreen to reserve Ctrl+W, so on-foot players in a
+  // supporting browser enter fullscreen on capture. `?nokblock` opts out.
+  const KBLOCK = !page.params.has('nokblock') && typeof navigator.keyboard?.lock === 'function'
     && !page.isTouchDevice;
   // On-foot play holds Ctrl with -- walking, strafing, a crouched reload
   // (Ctrl+R reloads the page), E, Z, the map keys, jump -- and Escape, so its
