@@ -72,7 +72,9 @@ has expired and 409 once it was approved or denied.
   passes, as for the cookie endpoints).
 - **Revocation:** sign-out, Remove on the site and account erasure revoke or
   delete the token; the next call with it is a 401, which the game reads as
-  "signed out here". `lastUsedAt` is written at most every five minutes.
+  "signed out here". `lastUsedAt` is written at most every five minutes, and
+  skipped on SQLITE_BUSY so a heartbeat still answers while the hourly writer
+  holds the lock (`features/slow-api-game-me-last-used`).
 - **The public name** is the username, else the first linked player name, else
   `Account <id>`; never the address.
 - **Housekeeping:** each start deletes up to 100 of the oldest codes that
