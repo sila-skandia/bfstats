@@ -1,3 +1,8 @@
+<script lang="ts">
+// Module-level so a remount of this page in the same tab (Back onto the
+// callback) does not POST the same one-time Discord code again.
+const spentDiscordCodes = new Set<string>()
+</script>
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -9,10 +14,27 @@ import '@/styles/modern-minimal.css'
 const router = useRouter()
 const error = ref<string | null>(null)
 
+const continueAfterAuth = () => {
+  const returnPath = localStorage.getItem('discord_auth_return_path') || '/v4/dashboard'
+  localStorage.removeItem('discord_auth_return_path')
+  const returnUrl = takeReturnUrl()
+  if (returnUrl) {
+    window.location.replace(returnUrl)
+    return
+  }
+  router.replace(returnPath)
+}
+
 onMounted(async () => {
   const urlParams = new URLSearchParams(window.location.search)
   const code = urlParams.get('code')
   const errorParam = urlParams.get('error')
+
+  // Spend the query so Back/Refresh cannot re-POST a one-time Discord code.
+  if (window.location.search) {
+    const clean = `${window.location.pathname}${window.location.hash}`
+    window.history.replaceState(window.history.state, '', clean)
+  }
 
   if (errorParam) {
     error.value = `Discord authorization was denied or failed: ${errorParam}`
@@ -20,25 +42,23 @@ onMounted(async () => {
   }
 
   if (!code) {
+    if (authService.getStoredAuthState().isAuthenticated) {
+      continueAfterAuth()
+      return
+    }
     error.value = 'No authorization code received from Discord.'
     return
   }
 
+  if (spentDiscordCodes.has(code)) {
+    continueAfterAuth()
+    return
+  }
+  spentDiscordCodes.add(code)
+
   try {
     await authService.handleDiscordCallback(code)
-    // Default landing is the V4 dashboard; legacy `/dashboard` is no
-    // longer the target so the user never sees the old sidebar layout
-    // even momentarily on sign-in.
-    const returnPath = localStorage.getItem('discord_auth_return_path') || '/v4/dashboard'
-    localStorage.removeItem('discord_auth_return_path')
-    // Sent here to sign in by another bfstats site (play.bfstats.io): back
-    // there, where the sign-in cookie now reaches too.
-    const returnUrl = takeReturnUrl()
-    if (returnUrl) {
-      window.location.replace(returnUrl)
-      return
-    }
-    router.push(returnPath)
+    continueAfterAuth()
   } catch (err) {
     console.error('Discord callback error:', err)
     error.value = err instanceof Error ? err.message : 'An unknown error occurred during Discord authentication.'
