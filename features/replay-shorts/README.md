@@ -786,7 +786,11 @@ embed.
   the index boxes are read into memory; the media is streamed across. A
   track whose first fragment starts late (Safari's video, 26/600 s after its
   audio) gets an edit list that waits that long. Anything it does not
-  understand leaves the file as it came. The Arnhem clip: 30 ms, and
+  understand leaves the file as it came. A progressive file (`ffmpeg
+  -movflags +faststart`, or one already flattened) has a full `moov` and no
+  `mvex`: `PlanAsync` returns null without throwing, so Seq `bfstats/Exceptions`
+  does not page on `LogWarning(ex)` (features/seq-exception-mp4-flattener-plain).
+  The Arnhem clip: 30 ms, and
   ffmpeg finds the two files the same, packet for packet (timing, sizes,
   key frames) and decoded frame for frame, the video still starting at
   0.043 s.
