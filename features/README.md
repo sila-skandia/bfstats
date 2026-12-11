@@ -379,6 +379,7 @@ folder answers.
 - [perf-latency-au](perf-latency-au/README.md): Perceived-speed work for distant clients (AU → Finland)
 - [arcade-trivia-performance](arcade-trivia-performance/README.md): Arcade trivia performance
 - [wrapped-crunch-performance](wrapped-crunch-performance/README.md): Player Wrapped crunch performance
+- [shorts-commit-sqlite-busy](shorts-commit-sqlite-busy/README.md): Slow `POST /stats/shorts` — SQLITE_BUSY on commit during hourly, files deleted
 - [slow-api-achievements-instr](slow-api-achievements-instr/README.md): Slow `GET /stats/gamification/achievements` — PlayerName / AchievementId `instr()` scan
 - [slow-api-merge-candidates-network-graph](slow-api-merge-candidates-network-graph/README.md): Slow API: merge-candidates + player network-graph
 - [slow-api-round-report-observations](slow-api-round-report-observations/README.md): Slow `GET /stats/rounds/{id}/report` — unbounded leftover observations

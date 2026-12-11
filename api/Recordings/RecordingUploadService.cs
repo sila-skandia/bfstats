@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Text.Json;
 using api.PlayerTracking;
 using api.Recordings.Models;
+using api.StatsCollectors;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -230,8 +231,18 @@ public sealed class RecordingUploadService(
             try
             {
                 if (thumbnail is not null) await target.WriteThumbnailAsync(row.Slug, thumbnail, ct);
-                await db.SaveChangesAsync(ct);
+                await SqliteBusy.SaveChangesWithRetriesAsync(db, logger, "Recording commit", ct);
                 cache?.Remove(RecordingService.StorageUsedKey);
+            }
+            catch (Exception ex) when (SqliteBusy.IsBusy(ex))
+            {
+                db.ChangeTracker.Clear();
+                target.Delete(row.Slug);
+                logger.LogWarning(
+                    "Recording commit skipped after {MaxAttempts} database-lock retries ({SqliteError})",
+                    SqliteBusy.MaxAttempts, SqliteBusy.Describe(ex));
+                throw new RecordingRejectedException(
+                    "The upload could not be recorded because the database is busy. Try again.");
             }
             catch
             {
