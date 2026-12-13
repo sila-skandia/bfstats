@@ -171,6 +171,14 @@ class ReplayViewmodelTests(unittest.TestCase):
         self.assertEqual(s["mp40"], [{"family": "deploy", "time": 0.4, "weight": 1}])
         self.assertEqual(s["grenade"], [{"family": "deploy", "time": 0.3, "weight": 1}])
 
+    def test_raising_the_medic_bag_again_cuts_its_previous_use(self) -> None:
+        self.assertEqual(self.results["packSwitch"], [
+            [{"family": "fire", "time": 0.1, "weight": 1}],
+            [{"family": "deploy", "time": 0, "weight": 1}],
+            [{"family": "deploy", "time": 0.3, "weight": 1}],
+            [{"family": "fire", "time": 0.1, "weight": 1}],
+        ])
+
     def test_a_state_blends_in_by_slerping_from_what_the_bones_hold(self) -> None:
         # morphWeight(morph, seconds): 0.7 (an aim) at 0.05, 0.1 and 0.3 s,
         # 0.5 (a run) at 0.3 s, 4 (a fire) at 0.05 s, a cut, and nothing yet.

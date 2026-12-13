@@ -492,6 +492,16 @@ between strafes and the crouch-spam transitions of two players dodging, which
 the state's morph blends over rather than snaps to. Every episode of 0.2 s or
 more was drawn, reloads 36 of 36. Not a dropped state; left as it is.
 
+### Drawing the medic bag again (T-0041.2, 2026-12-13)
+
+At 3395.491 s in the same Berlin recording, the medic uses the bag, switches
+to slot 3 at 3395.657 and draws the bag again at 3395.924. The first-person
+rig was still playing the old use clip 0.433 s in. `armsTrack` now ends a
+one-shot at a change of item. All 211 recorded raises start at frame zero,
+up from 177. A separate selection at 3412.762 carries only a hit state before
+death. `test_replay_viewmodel.py` checks the interrupted use, the new raise
+and the next use.
+
 ## Open
 
 - ~~**Server files mark hulls and soldiers as kits.** `parseRecording` marks a

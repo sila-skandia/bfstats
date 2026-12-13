@@ -169,6 +169,22 @@ const poseAt = (track, clips, t) => vm.armsPose(track, t, family => clips[family
   };
 }
 
+// Berlin q8uwcxrjcg, 3395.491: the medic's one-second use is interrupted
+// by slot 3. He raises the pack again 0.433 s after he began using it.
+{
+  const bag = {
+    idle: mp40.idle, deploy: { duration: 0.8264, loop: false, morph: 10000 },
+    fire: { duration: 1, loop: false, morph: 10000 },
+  };
+  const replay = recording.parseRecording([
+    line({ k: 'h', v: 5, start: '', hz: 30 }),
+    line({ k: 'anim', t: 0, states: [...states, [23, 'Ub_StandRaiseWeaponMedPack', 0]] }),
+    st(1, 0, 17, 5), st(1.166, 0, 5, 3), st(1.433, 0, 23, 5), st(1.833, 0, 17, 5),
+  ].join('\n'));
+  const track = vm.armsTrack(replay, { nid: 50 }, 'MedPack', rigOf(bag));
+  results.packSwitch = [1.1, 1.433, 1.733, 1.933].map(t => poseAt(track, bag, t));
+}
+
 // --- the engine's blend: a slerp from what the bones hold, every frame ---------
 results.morph = [[0.7, 0.05], [0.7, 0.1], [0.7, 0.3], [0.5, 0.3], [4, 0.05], [10000, 0], [0.7, 0]]
   .map(([m, t]) => r3(vm.morphWeight(m, t)));

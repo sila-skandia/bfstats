@@ -263,7 +263,8 @@ export function armsTrack(rec, life, weapon, { has, clip, data = null, weapons =
   let hidden = true;
   let firing = false;
   let held = null;            // the weapon the last state taken named
-  const stanceEntries = [];   // when the torso was put into a stance change
+  const oneShotCuts = [];     // stance changes and item switches
+  let previousItem;
   for (const entry of records) {
     const lowerState = rec.animStates?.[entry.lower];
     const flags = lowerState?.flags ?? 0;
@@ -271,7 +272,9 @@ export function armsTrack(rec, life, weapon, { has, clip, data = null, weapons =
     const hide = Boolean(flags & HIDE_WEAPON);
     const upperName = rec.animStates?.[entry.upper]?.name;
     const state = armsStateOf(upperName, weapons);
-    if (typeof upperName === 'string' && STANCE_ENTRY.test(upperName)) stanceEntries.push(entry.t);
+    if ((typeof upperName === 'string' && STANCE_ENTRY.test(upperName))
+        || (previousItem !== undefined && entry.item !== previousItem)) oneShotCuts.push(entry.t);
+    previousItem = entry.item;
     let want = family;
     // A stab is its own torso state, named for the stabbing weapon's grip (an
     // EliteKnife's are `Ub_AltFireCommandoKnife1..5`): the aim holds under it,
@@ -419,7 +422,9 @@ export function armsTrack(rec, life, weapon, { has, clip, data = null, weapons =
       // A stance change puts the torso in its own state and the clip stops
       // where it was (the state has none to play), however far into the
       // throw or the swing.
-      const cut = stanceEntries.find(e => e > shot.at) ?? Infinity;
+      // Changing items ends the old action too. Otherwise a quick switch
+      // back draws the rest of the previous use over the new raise.
+      const cut = oneShotCuts.find(e => e > shot.at) ?? Infinity;
       fires.push({ start: shot.at, end: Math.min(next, cut, shot.at + c.duration), family: name, loop: false, lastShot: shot.at });
     }
   }
