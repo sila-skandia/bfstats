@@ -54,6 +54,24 @@ const { parseRecording } = await viewer('replay-recording.js');
   assert.equal(played.length, 1);
   assert.deepEqual(played[0], { x: 9, y: 1, z: 0 });
 
+  // In third person the patient has a separate, positional sample. It
+  // ends with that visit, even if the recorder didn't write its end.
+  const heard = [];
+  self.player.ctx.playSoldierHeal = (pos, signal) => heard.push(signal);
+  const patient = actors.get(7);
+  patient.life = { maxhp: 30, hp: [{ t: 71.2, hp: 30 }] };
+  heals.splice(3, 0, { t: 71, t1: Infinity, kind: 'medpack', pid: 3, to: 7 });
+  frame(69.9); frame(70); frame(70.1);
+  assert.equal(heard[0].aborted, false);
+  frame(70.2);
+  assert.equal(heard[0].aborted, true, 'a long sample ends at the last heal');
+  frame(70.9); frame(71); frame(71.2);
+  assert.equal(heard[1].aborted, true, 'an open visit ends at full HP');
+  walk(71.2, 72);
+  assert.equal(heard.length, 2, 'no new voices over full health');
+  self.player.ctx.playSoldierHeal = at => played.push(at);
+  heals.splice(3, 1);
+
   // A repair of a hull, a depot with no patient: nothing.
   played.length = 0; self.healAt = null;
   walk(67.5, 69.2);
@@ -76,6 +94,95 @@ const { parseRecording } = await viewer('replay-recording.js');
   walk(60.0, 61.0);
   assert.equal(played.length, 0);
   ReplaySoldiers.prototype.healSounds.call({ ...self, player: { ...self.player, ctx: {} }, healAt: null }, 60);
+}
+
+// A self-heal on Berlin q8uwcxrjcg, 3224.566 to 3225.601. The upper
+// state still says fire when the last heal takes the medic to full health.
+{
+  const { createReplayOwnHandSound } = await viewer('replay-own-sound.js');
+  const { createHandFireSound } = await viewer('hand-fire-sound.js');
+  const sources = [];
+  const context = {
+    createGain: () => ({ gain: {}, connect() {} }),
+    createBufferSource() {
+      const source = { connect() {}, start() {}, stop() { this.stopped = true; } };
+      sources.push(source);
+      return source;
+    },
+  };
+  const sound = createHandFireSound({
+    audioListener: { context, getInput() {} }, masterVolume: () => 1,
+  });
+  const hand = createReplayOwnHandSound({
+    setReplayFireLoop: sound.setReplayFireLoop,
+    fetchHandFireSound: async () => ({ spec: { loop: true }, buffer: {} }),
+  });
+  await hand.prime('MedPack');
+  const heal = { k: 'e', e: 'heal', kind: 'medpack', pid: 0, to: 0, obj: 536 };
+  const rec = parseRecording([
+    { k: 'h', v: 5, plus: 'server-replay-recorder/3', hz: 30 },
+    { k: 'anim', t: 0, states: [[0, 'Lb_Stand', 0], [1, 'Ub_FireMedPack', 0], [2, 'Ub_HitBackStand', 0]] },
+    { k: 'e', t: 0, e: 'createPlayer', pid: 0, name: 'medic', team: 1, vehNetId: 536 },
+    { k: 'e', t: 0, e: 'control', pid: 0, netId: 536 },
+    { k: 'o', t: 0, id: 536, gid: 1, tmpl: 'GermanSoldier', team: 1, maxhp: 30 },
+    { k: 's', t: 0, o: [[536, 0, 2, 0, 0, 0, 0, 1]] },
+    { k: 'a', t: 0, a: [[536, 25.3, -1]] },
+    { k: 'st', t: 0, o: [[536, 0, 2, 0, 0, 5, 0]] },
+    { ...heal, t: 1 },
+    { k: 'st', t: 1.067, o: [[536, 0, 1, 0, 0, 5, 0]] },
+    { k: 'a', t: 2.035, a: [[536, 30, -1]] },
+    { ...heal, t: 3.035, end: 1, last: 2.035 },
+    { ...heal, t: 3.1, to: 1, obj: 545 },
+    { ...heal, t: 4.5, to: 1, obj: 545, end: 1, last: 3.5 },
+  ].map(row => JSON.stringify(row)).join('\n'));
+  const patients = [];
+  rec.lives.find(life => life.nid === 536).kitTemplate = 'German_Medic';
+  const player = {
+    playing: true, followPid: 0, camera: { mode: 'pov' }, rec,
+    ctx: {
+      loadouts: () => ({ kits: { German_Medic: { weapons: [{ slot: 5, weapon: 'MedPack' }] } } }),
+      makeReplayBodies: () => ({ ensureBotVisual() {}, updateBotVisuals() {} }),
+      ownHandSound: hand, playSoldierHeal: pos => patients.push(pos),
+    },
+  };
+  const soldiers = new ReplaySoldiers(player);
+  const frame = t => { player.time = t; soldiers.update(t, 1 / 60, new Map()); };
+  for (let i = 0; i <= 120; i++) frame(i / 60);
+  assert.equal(sources.length, 1, 'one loop while the medic heals');
+  assert.ok(!sources[0].stopped);
+  frame(2.035);
+  assert.ok(sources[0].stopped, 'stop on full HP, even mid-sample and still in the fire pose');
+  assert.deepEqual(patients, [], 'no second copy of medkit.wav on the same listener');
+  frame(2.2);
+  assert.equal(sources.length, 1, 'a lingering pose does not restart the loop');
+  frame(3.2);
+  assert.equal(sources.length, 2, 'a healthy medic can still heal another soldier');
+  frame(3.5);
+  assert.ok(sources[1].stopped, 'release on the last heal, not the delayed end row');
+
+  // A single server tick is audible, and a client without visits still
+  // releases the bag when the medic is well.
+  rec.heals.push({ t: 4, t1: 4, kind: 'medpack', pid: 0, to: 1 });
+  const single = new ReplaySoldiers(player);
+  single.update(4, 1 / 60, new Map());
+  assert.equal(sources.length, 3);
+  single.update(4.05, 1 / 60, new Map());
+  assert.ok(sources[2].stopped);
+  rec.heals = [];
+  const client = new ReplaySoldiers(player);
+  const life = rec.lives.find(l => l.nid === 536);
+  const gains = [{ t: 2.035, life }];
+  player.hud = { packGainsOf: () => gains };
+  client.update(2, 1 / 60, new Map());
+  assert.equal(sources.length, 4);
+  client.update(2.035, 1 / 60, new Map());
+  assert.ok(sources[3].stopped, 'the self-heal that filled the bar cannot hold the loop');
+  gains.push({ t: 2.1, life: { ...life, nid: 545 } });
+  client.update(2.1, 1 / 60, new Map());
+  assert.equal(sources.length, 5, 'a different patient in reach still needs healing');
+  player.playing = false;
+  client.update(2.11, 1 / 60, new Map());
+  assert.ok(sources[4].stopped);
 }
 
 // --- a round's own sound while it flies ---------------------------------------

@@ -4497,7 +4497,7 @@ replayController = createReplayController({
   // A replayed soldier healed at a medic locker, a med box or by a medic
   // (replay-bodies.js `healSounds`): `SoldierHealedByMedic.ssc` at him, on the
   // listener's own body when he is the followed soldier (`at` null).
-  playSoldierHeal: at => pageAudio.playSoldierHeal(at),
+  playSoldierHeal: (at, signal) => pageAudio.playSoldierHeal(at, signal),
   ensureAudio: () => pageAudio.ensureAudioContext(),
   // The page's mix where it leaves for the speakers, for a creator's clip
   // recorded with its sound (replay-clip.js).

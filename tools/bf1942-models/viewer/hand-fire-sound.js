@@ -189,15 +189,17 @@ export function createHandFireSound(page) {
   // hears it; the replay plays it for him on this bus, as the player's own
   // plays, and never for anyone else. Its own voice, so a replay never
   // touches the player's `handFireLoop`. `fire` null (or one with no loop
-  // patch) lets the cycle in flight run out (FinishSample).
+  // patch) usually lets the cycle finish. The medic bag stops at the last
+  // heal so the rest of its 1.48 s sample cannot play over full health.
   sound.replayFireLoop = null;
 
-  function setReplayFireLoop(fire) {
+  function setReplayFireLoop(fire, cutOnRelease = false) {
     const live = sound.replayFireLoop;
     const want = fire?.spec?.loop && fire.buffer ? fire : null;
     if (live && live.fire === want) return;
     if (live) {
-      live.source.loop = false;
+      if (live.cutOnRelease) live.source.stop();
+      else live.source.loop = false;
       sound.replayFireLoop = null;
     }
     if (!want || !page.audioListener || page.masterVolume() <= 0) return;
@@ -209,7 +211,7 @@ export function createHandFireSound(page) {
     gain.gain.value = Math.min(want.spec.volume ?? 1, 1);
     source.connect(gain);
     gain.connect(ensureHandFireBus(ctx));
-    const entry = { source, gain, fire: want };
+    const entry = { source, gain, fire: want, cutOnRelease };
     source.onended = () => {
       try { source.disconnect(); gain.disconnect(); } catch (_) {}
       if (sound.replayFireLoop === entry) sound.replayFireLoop = null;

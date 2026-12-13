@@ -1426,7 +1426,7 @@ export function createPageAudio(page) {
    * nothing. Each layer starts at its `Volume <- Time` gate (`at`) at the
    * script's own volume times its `Volume <- Distance` ramp.
    */
-  async function playSoldierScript(manifest, out, at, position = null, batch = null) {
+  async function playSoldierScript(manifest, out, at, position = null, batch = null, signal = null) {
     const script = manifest.triggers?.[out.name];
     if (!script?.patches?.length) return;
     let indices = out.patches;
@@ -1455,11 +1455,12 @@ export function createPageAudio(page) {
         const volume = (layer.volume ?? 1) * distanceGain(layer.distance, distance);
         if (!(volume > 0)) continue;
         const buf = await modelSoundBuffer(`sounds/${layer.sample}.mp3`);
-        if (batch?.cancelled) return;
+        if (batch?.cancelled || signal?.aborted) return;
         if (buf) {
           const delay = layer.at ?? 0;
           const handle = playSoldierOneShot(buf, volume, 0.03, delay, position, false,
                                             { priority: layer.priority ?? 0, ranged: !!layer.distance });
+          if (handle && signal) signal.addEventListener('abort', () => handle.stop(), { once: true });
           if (handle && batch && delay > 0) {
             batch.voices.push({ handle, at: (pageAudio.audioListener?.context?.currentTime ?? 0) + delay });
           }
@@ -1476,12 +1477,12 @@ export function createPageAudio(page) {
    * soldier's own heal). Its `Volume <- Distance` ramp is full at 2 m and
    * gone at 6.
    */
-  async function playSoldierHeal(position = null) {
+  async function playSoldierHeal(position = null, signal = null) {
     if (page.AUDIO_OFF || masterVolume() <= 0) return;
     const manifest = await soldierSoundsManifest();
     if (!manifest) return;
     await playSoldierScript(manifest, { name: triggerName(SST.HealedByMedic), patches: null },
-                            position ?? botSoundAt, position);
+                            position ?? botSoundAt, position, null, signal);
   }
 
   /** A step at a place, by gait: the path a caller with no soldier of its own

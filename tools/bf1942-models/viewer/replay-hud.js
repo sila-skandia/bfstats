@@ -256,7 +256,7 @@ export function packGains(rec, pack) {
  * `PACK_REACH` of him then. A use that heals nobody costs the pack nothing
  * (SUP-34), so a medic waving his bag at nobody keeps a full bar.
  */
-export function packWorked(gains, holder, pack, t) {
+export function packWorked(gains, holder, pack, t, { includeSelf = true } = {}) {
   const reach = PACK_REACH[lower(pack)] ?? 12;
   let lo = 0;
   let hi = gains.length;
@@ -268,7 +268,10 @@ export function packWorked(gains, holder, pack, t) {
   let me = null;
   for (let i = lo; i < gains.length && gains[i].t <= t + PACK_WORK_WINDOW; i++) {
     const g = gains[i];
-    if (g.life === holder) return true;
+    if (g.life === holder) {
+      if (includeSelf) return true;
+      continue;
+    }
     me ??= poseAt(holder, t);
     const them = poseAt(g.life, t);
     if (!me || !them) continue;
