@@ -502,6 +502,20 @@ up from 177. A separate selection at 3412.762 carries only a hit state before
 death. `test_replay_viewmodel.py` checks the interrupted use, the new raise
 and the next use.
 
+### Ending a heal (T-0041.3, 2026-12-13)
+
+The medic reaches 30 HP at 3225.601 s. His torso stays in `Ub_FireMedPack`
+until he changes items at 3225.668, and the replay kept his loop until
+3225.96. The patient's copy of the same 1.48 s sample could outlast it.
+
+`ReplaySoldiers` now follows the recorded visit through its last heal
+(SUP-21), with one copy in the medic's own ears. Elsewhere the patient's
+voices fade together when healing ends. A full medic can still treat
+someone else. For recordings without visits, the torso and nearby health
+gains supply the evidence (SUP-34). All 106 Berlin visits were quiet by
+their last heal in first person. `test_replay_event_sounds.mjs` also checks
+a single tick, an unfinished visit, an additional patient and a client file.
+
 ## Open
 
 - ~~**Server files mark hulls and soldiers as kits.** `parseRecording` marks a

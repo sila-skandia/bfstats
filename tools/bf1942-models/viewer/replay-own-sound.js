@@ -13,7 +13,7 @@
 // heard, as the game's own distance ramps say.
 //
 // `kit` is the page's soldier kit: `fetchHandFireSound(name)` (a weapon's
-// decoded report and edges, or null) and `setReplayFireLoop(fire)`. Imports
+// decoded report and edges, or null) and `setReplayFireLoop(fire, cutOnRelease)`. Imports
 // nothing, so the tests run it under node.
 
 export function createReplayOwnHandSound(kit) {
@@ -49,8 +49,7 @@ export function createReplayOwnHandSound(kit) {
 
   /**
    * Each frame: the pack he is working (`MedPack`, `RepairPack`), or null.
-   * The loop starts with the first frame that names one and is let run out
-   * (FinishSample) on the first that does not.
+   * Stop the bag on the last heal. The wrench finishes its cycle.
    */
   function loop(name) {
     loopWant = name || null;
@@ -58,12 +57,13 @@ export function createReplayOwnHandSound(kit) {
       kit?.setReplayFireLoop?.(null);
       return;
     }
+    const cutOnRelease = /^medpack$/i.test(loopWant);
     const got = fire(loopWant);
     if (got instanceof Promise) {
       const asked = loopWant;
-      got.then(f => { if (loopWant === asked) kit?.setReplayFireLoop?.(f); });
+      got.then(f => { if (loopWant === asked) kit?.setReplayFireLoop?.(f, cutOnRelease); });
     } else {
-      kit?.setReplayFireLoop?.(got);
+      kit?.setReplayFireLoop?.(got, cutOnRelease);
     }
   }
 

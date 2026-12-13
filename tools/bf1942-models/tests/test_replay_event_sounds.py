@@ -6,7 +6,8 @@ A node test over `viewer/replay-bodies.js` (`healSounds`) and
 """
 
 # watches: tools/bf1942-models/viewer/replay-bodies.js tools/bf1942-models/viewer/replay-flights.js
-# tools/bf1942-models/sim/env.mjs
+# watches: tools/bf1942-models/viewer/hand-fire-sound.js tools/bf1942-models/viewer/replay-own-sound.js
+# watches: tools/bf1942-models/viewer/page-audio.js tools/bf1942-models/viewer/replay-hud.js tools/bf1942-models/sim/env.mjs
 
 from __future__ import annotations
 

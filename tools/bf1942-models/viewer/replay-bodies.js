@@ -26,6 +26,7 @@ import {
   kitHeatAt, recordedFlight, rootOf, shooterViewLag, soldierLivesOf, stateEntries, teamAt, upperBefore, upperRun,
 } from './replay-recording.js';
 import { motionAt, poseAt } from './replay-kinematics.js';
+import { packWorked } from './replay-hud.js';
 import { settledTime } from './replay-recording.js';
 import { strafeLeanAt } from './strafe-lean.js';
 import { barrelAimRay, leadsPull, syncReplayCollision } from './replay-gunfire.js';
@@ -138,6 +139,16 @@ const HEAL_CYCLE = 0.5;
 /** What heals a soldier on the recording's `heal` rows: a medic's bag, or a
  *  medic locker or med box. A wrench's `repair` heals a hull, not a man. */
 const HEAL_KINDS = new Set(['medpack', 'depot']);
+
+const fullHealth = (life, t) => life?.maxhp > 0 && hpAt(life, t) >= life.maxhp;
+
+/** The recorder writes the last heal a second later. A single heal has
+ *  identical stamps, an unfinished visit has no finite end. */
+function healingAt(visit, t, patient, hz) {
+  const end = visit.t1 === visit.t ? visit.t + 1 / (hz || 30) : visit.t1 ?? Infinity;
+  return visit.t <= t && t < end && !patient?.state.dead && !fullHealth(patient?.life, t);
+}
+
 /** How far back a recorded pack heat is compared to call a burn: a little
  *  more than one 10 Hz sample. */
 const PACK_BURN_SPAN = 0.15;
@@ -582,11 +593,19 @@ export class ReplaySoldiers {
     const play = this.player.ctx?.playSoldierHeal;
     const last = this.healAt ?? null;
     this.healAt = t;
-    if (typeof play !== 'function' || last === null) return;
-    if (!this.player.playing || this.dragging || t <= last || t - last > 0.5) return;
-    const heals = this.player.rec?.heals;
-    if (!heals?.length) return;
+    const advancing = this.player.playing && !this.dragging && last !== null && t > last && t - last <= 0.5;
     const ears = this.earsPid();
+    const rec = this.player.rec;
+    const audible = visit => !(visit.pid === ears && visit.to === ears && this.player.ctx.ownHandSound)
+      && healingAt(visit, t, this.actors.get(visit.to), rec.sampleHz);
+    const voices = this.healVoices ??= new Map();
+    for (const [visit, controller] of voices) {
+      if (advancing && audible(visit)) continue;
+      controller.abort();
+      voices.delete(visit);
+    }
+    const heals = rec?.heals;
+    if (!advancing || typeof play !== 'function' || !heals?.length) return;
     for (const visit of heals) {
       if (visit.t > t) break;
       if (!HEAL_KINDS.has(visit.kind) || visit.to === null) continue;
@@ -598,27 +617,47 @@ export class ReplaySoldiers {
       if (to < from) continue;
       const actor = this.actors.get(visit.to);
       if (!actor || actor.state.dead) continue;
+      // The medic's own loop already plays medkit.wav in first person.
+      // Elsewhere the patient's copies stop together at the last heal.
+      if (visit.kind === 'medpack') {
+        if (!audible(visit)) continue;
+        if (!voices.has(visit)) voices.set(visit, new AbortController());
+      }
       const s = actor.state.soldier;
-      play(visit.to === ears ? null : { x: s.x, y: s.y + 1.0, z: s.z });
+      play(visit.to === ears ? null : { x: s.x, y: s.y + 1.0, z: s.z }, voices.get(visit)?.signal);
     }
   }
 
-  /**
-   * The followed soldier's medic bag or wrench, sounding while he works it:
-   * its Fire Loop on his own bus (`ctx.ownHandSound.loop`, replay-own-sound.js),
-   * which only the man holding it hears. His torso enters the pack's fire
-   * state again on every pull and passes through `Ub_StandAim` / `Ub_Fire`
-   * for a frame or two between (q8uwcxrjcg, 3224-3236 s), so the loop holds
-   * `PACK_LOOP_HOLD` past his last frame in it rather than restarting on each.
-   * Silent while paused or dragged, and on anyone else.
-   */
+  /** A server visit lasts until its final heal, even if a hit interrupts
+   *  the pose or the pose plays on once the patient is well. A full medic
+   *  can still be treating another soldier. Without visits, use the same
+   *  nearby gains as the HUD's charge bar to recognise that case. */
+  medicWorking(actor, t, pulled) {
+    const { life, pid } = actor;
+    this.medVisits ??= (this.player.rec.heals ?? []).filter(v => v.kind === 'medpack' && v.pid !== null);
+    if (this.medVisits.length) {
+      return this.medVisits.some(v => v.pid === pid
+        && healingAt(v, t, this.actors.get(v.to), this.player.rec.sampleHz));
+    }
+    if (!pulled || !fullHealth(life, t)) return pulled;
+    const gains = this.player.hud?.packGainsOf?.('MedPack') ?? [];
+    return packWorked(gains, life, 'MedPack', t, { includeSelf: false });
+  }
+
+  /** The followed soldier's pack in first person. Where only the torso
+   *  records use, hold across the brief aim states between pulls. */
   ownPackLoop(t) {
     const hand = this.player.ctx?.ownHandSound;
     if (!hand) return;
-    const at = this.ownPack;
-    const live = this.player.playing && !this.dragging && at
-      && at.pid === this.earsPid() && t >= at.t && t - at.t <= PACK_LOOP_HOLD;
-    const want = live ? at.weapon : null;
+    const actor = this.actors.get(this.earsPid());
+    const pack = actor?.weaponAi?.name;
+    let want = null;
+    if (this.player.playing && !this.dragging && actor?.life && !actor.state.dead && !actor.vehicle
+        && PACK_LOOP.test(pack ?? '')) {
+      const at = this.ownPack;
+      const pulled = at && at.pid === actor.pid && at.weapon === pack && t >= at.t && t - at.t <= PACK_LOOP_HOLD;
+      if (/^medpack$/i.test(pack) ? this.medicWorking(actor, t, pulled) : pulled) want = pack;
+    }
     if (want !== this.ownPackWant) {
       this.ownPackWant = want;
       hand.loop(want);
@@ -1725,6 +1764,8 @@ export class ReplaySoldiers {
   dispose() {
     this.player.ctx?.ownHandSound?.loop?.(null);
     this.ownPackWant = null;
+    for (const controller of this.healVoices?.values() ?? []) controller.abort();
+    this.healVoices?.clear();
     this.bodies?.disposeBotVisuals?.();
     const guns = this.player.ctx.guns;
     for (const held of this.guns.values()) {
