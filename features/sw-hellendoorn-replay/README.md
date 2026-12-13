@@ -119,16 +119,25 @@ loop (`silenced-version-1.wav`) is 0.111 s, so every round left 22 ms of silence
 began on a 16 ms frame edge. In the game the loop is one sample played back to back for as long as
 the trigger is held (`stop finishsample`), at its own rate whatever the weapon's rate of fire.
 
-`linkNextRounds` (`replay-bodies.js`) stamps each recorded round with the seconds to the same
-soldier's next round of the same weapon, and `WorldFire.play` takes it (`{ next }`): the first round
-of a burst starts the loop, and while the next round is within 0.5 s the loop is carried, each next
-cycle handed to the audio clock (`EngineAudio.trigger(lead, { carry })`, a start in the future that
-keeps the patch's clock) to begin exactly as the last ends, and the rounds only hold it. The last
-round's cycle plays out and no more. The shortest layer at its highest start pitch sets the cycle,
-so a pitch jitter cannot open a gap. Rounds with no hint (the page's bots, the live page) behave as
-before. Guard: `tests/test_replay_auto_fire_sound.mjs` (a Sten burst: struck once a round it leaves a
-gap over 15 ms; carried every cycle begins as the last ends, at 60 and 30 fps, and no cycle starts
-after the last round). The perceived rate is the loop's, 540 a minute for the Sten, as in the game.
+`linkNextRounds` (`replay-bodies.js`) tells `WorldFire.play` how long until the same soldier next
+fires the same weapon. The shortest layer at its highest start pitch sets the loop period.
+`EngineAudio.trigger(lead, { carry })` starts the next cycle on the audio clock and preserves the
+patch's elapsed time. `tests/test_replay_auto_fire_sound.mjs` checks the Sten's continuous loop at
+60 and 30 fps.
+
+**Berlin, 2026-12-13.** Extending the loop across every gap up to half a second filled the gaps
+between separate taps. It also made short loops sound much too fast. At 3383.855–3385.989 in
+`q8uwcxrjcg`, the recording has 17 events spaced four server ticks apart. The replay started
+the same audio layer 27 times, once every 83 ms. The viewer now carries a cycle only when the
+next round is due by the end of the cycle plus the scheduler's 30 ms lookahead. Shorter samples
+play once per event. Slow motion follows each event and holds the slot until the slowed sample
+finishes. A spare slot lets another player overlap a burst, as at 3541.695. Live play is unchanged.
+
+Checked with the recording reader, the replay's soldier callbacks, the decoded sample durations
+and a stub audio clock. At 60 fps the two automatic weapons produced 1,602 starts for 919
+events before the change at 1x. Afterward, all 919 starts were within a frame of their events in
+first person and chase at 0.25x, 0.5x, 1x, 2x and 4x. The same test file covers the Berlin taps,
+burst, overlapping shots and the final slowed cycle.
 
 ### 5. Footsteps by material: fixed
 

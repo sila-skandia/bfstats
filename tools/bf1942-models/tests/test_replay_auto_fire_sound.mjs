@@ -29,6 +29,7 @@ const VIEWER = viewerDir();
 installModuleHooks(VIEWER);
 const viewer = file => import(pathToFileURL(path.join(VIEWER, file)).href);
 const { WorldFire } = await viewer('world-fire.js');
+const { setReplayRate } = await viewer('replay-slow-sound.js');
 const { createHandFireSound } = await viewer('hand-fire-sound.js');
 const { ReplaySoldiers, linkNextRounds } = await viewer('replay-bodies.js');
 
@@ -200,6 +201,63 @@ async function liveBurst() {
   // Nothing like one report every half second: ten rounds a second.
   const rate = (plays.length - 1) / (plays.at(-1).from - plays[0].from);
   assert.ok(rate > 9 && rate < 11, `the replay's rate of fire is the recording's: ${rate.toFixed(2)} a second`);
+}
+
+// Berlin q8uwcxrjcg, two taps and a sustained burst. The short loop can fit
+// several cycles between taps or lap the recorded rounds within a burst.
+// Count the audible layer's starts through the replay's own fire callback.
+{
+  const times = [3254.890, 3255.290, 3383.855, 3383.989, 3384.122, 3384.255, 3384.389];
+  const fires = times.map(t => ({ t, pid: 0, weapon: 'Mp40' }));
+  for (const pid of [0, 1]) fires.push({ t: 3541.695, pid, weapon: 'Mp40' });
+  const clock = { t: times[0] };
+  const ctx = stubCtx(clock);
+  const listener = { context: ctx, getInput: () => ctx.createGain() };
+  const layers = [
+    { ...THOMPSON.layers[0], file: 'mp40lrlp.mp3', randomStartPitch: [0.05, 0] },
+    { ...THOMPSON.layers[1], file: 'mp40mlp.mp3', randomStartPitch: [0.05, 0] },
+  ];
+  const world = new WorldFire({
+    listener: () => listener, manifest: { weapons: { Mp40: { layers } } },
+    getBuffer: async file => ({ ...buffer(file), duration: file === 'mp40lrlp.mp3' ? 0.08717 : 0.08927 }),
+    rand: () => 0.5, now: () => clock.t,
+  });
+  const actor = { state: { soldier: { x: 20, y: 0, z: 0 } } };
+  const playWorldShot = (name, x, y, z, owner, opts) => world.play(name, { x, y, z }, owner, opts);
+  playWorldShot.prime = name => world.prime(name);
+  const soldiers = {
+    player: { ctx: { playWorldShot }, rec: { fires }, viewmodel: { fire: () => true } },
+    actors: new Map([[0, actor], [1, { ...actor }]]),
+  };
+  ReplaySoldiers.prototype.primeReports.call(soldiers);
+  await world.prime('Mp40');
+  for (const group of [times.slice(0, 2), times.slice(2)]) {
+    for (const frame of frames(group)) {
+      clock.t = frame.t;
+      for (const t of frame.rounds) ReplaySoldiers.prototype.fire.call(soldiers, 0, fires[times.indexOf(t)], t);
+      world.update(1 / 60, { x: 0, y: 0, z: 0 });
+    }
+  }
+  const starts = ctx.sources.filter(s => s.buffer.file === 'mp40mlp.mp3').map(s => s.when);
+  assert.equal(starts.length, times.length, 'one report per recorded round, none between separate taps');
+  starts.forEach((t, i) => assert.ok(Math.abs(t - times[i]) <= 1 / 60 + 1e-6,
+    `report ${i} follows its recorded round within a frame: ${t} vs ${times[i]}`));
+
+  // The same two players fired the same weapon at exactly the same moment.
+  await settle(2);
+  clock.t = 3541.695;
+  setReplayRate(0.5);
+  for (const f of fires.slice(-2)) ReplaySoldiers.prototype.fire.call(soldiers, f.pid, f, f.t);
+  const simultaneous = ctx.sources.filter(s => s.buffer.file === 'mp40mlp.mp3' && s.when === clock.t);
+  assert.equal(simultaneous.length, 2, 'both players sound at their first overlap');
+  clock.t += 0.1;
+  world.update(0.1, { x: 0, y: 0, z: 0 });
+  assert.equal(world.liveShots(), 2, 'the last cycles play out at half speed');
+  clock.t += 0.1;
+  world.update(0.1, { x: 0, y: 0, z: 0 });
+  assert.equal(world.liveShots(), 0, 'both slots are free once the slowed samples finish');
+  setReplayRate(1);
+  world.dispose();
 }
 
 // --- a Fire Loop carried across a burst, no gap between its cycles ----------
