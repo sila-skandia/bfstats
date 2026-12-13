@@ -226,6 +226,14 @@ class ReplayFirstPersonTests(unittest.TestCase):
         self.assertEqual(aim["replay"], {"style": "CHTIcon", "deviation": 0, "scoped": False, "centre": False})
         self.assertEqual(aim["none"], {"style": None, "deviation": 0, "scoped": False})
 
+    def test_the_icon_uses_the_full_cross_ink_and_keeps_its_own_alpha(self) -> None:
+        icon = self.results["ico"]
+        self.assertTrue(icon["waiting"])
+        self.assertEqual("rgb(254, 254, 0)", icon["ink"])
+        self.assertIn("pixels:254,254,0,255,0,0,0,51", icon["first"])
+        self.assertIn("pixels:254,254,128,255,0,0,0,51", icon["next"])
+        self.assertEqual(2, icon["paints"], "paint only on load and a colour change")
+
     def test_the_cross_opens_five_units_a_degree_whatever_the_lens(self) -> None:
         """`BfCrosshairNode::draw` (client 0x007db970) runs each arm from
         `Radius` off centre to the rect's half-size 10 plus `Deviation`; the

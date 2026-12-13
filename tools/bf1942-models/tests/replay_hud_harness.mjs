@@ -284,6 +284,56 @@ const life = rec.lives.find(l => l.nid === 50);
   };
 }
 
+// The icon and full cross share a profile colour. Load the icon after the
+// swap so the test sees both the fallback and the real async image path.
+{
+  const props = {}, pic = { style: {} }, classes = new Set();
+  const el = {
+    hidden: true,
+    classList: { contains: k => classes.has(k), add: k => classes.add(k),
+                 toggle: (k, on) => on ? classes.add(k) : classes.delete(k) },
+    style: { getPropertyValue: k => props[k] ?? '', setProperty: (k, v) => { props[k] = v; } },
+    querySelector: () => pic,
+  };
+  let img, paints = 0;
+  globalThis.Image = class { constructor() { img = this; this.width = 2; this.height = 1; } };
+  globalThis.document = {
+    createElement() {
+      let pixels;
+      return {
+        getContext: () => ({
+          drawImage() {},
+          getImageData: () => ({ data: new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 51]) }),
+          putImageData: data => { pixels = [...data.data]; },
+        }),
+        toDataURL() { paints++; return 'pixels:' + pixels.join(','); },
+      };
+    },
+  };
+  const replayAim = { style: 'CHTCrossHair', deviation: 0 };
+  const rgb = [255, 255, 0];
+  const leaf = { kind: 'variable-picture', var: 'CrossHair/CrossHairIcon', rect: [390, 290, 20, 20], texture: 'hk' };
+  const vehicleHud = createVehicleHud({
+    replayAim, crosshairEl: el, fullmapBox: { hidden: true }, crossHairColor: () => rgb,
+    gameHud: { layout: { groups: { crosshair: { elements: [leaf] } } } },
+    hudPaths: { url: name => '/hud/' + name }, bust: () => '',
+    renderer: { getPixelRatio: () => 1, domElement: { width: 800, height: 600 } },
+  });
+  vehicleHud.updateCrosshair();
+  const ink = props['--ch-ink'];
+  replayAim.style = 'CHTIcon';
+  vehicleHud.updateCrosshair();
+  const waiting = !classes.has('ch-art');
+  img.onload();
+  const first = pic.style.backgroundImage;
+  vehicleHud.updateCrosshair();
+  rgb[2] = 128;
+  vehicleHud.updateCrosshair();
+  results.ico = { ink, waiting, first, next: pic.style.backgroundImage, paints };
+  delete globalThis.Image;
+  delete globalThis.document;
+}
+
 // --- a seat gun's magazine, heat and readiness -------------------------------------
 {
   const mg = { magSize: 30, numOfMag: 3, reloadTime: 2, roundOfFire: 10, heatAddWhenFire: 0.05,

@@ -15,6 +15,7 @@
  */
 
 import { ammoTypeOf, crossGunOf } from './fire-state.js';
+import { modulateSprite } from './map-sprites.js';
 import { friendlyMineNear } from './mine-icon.js';
 import { VehiclePlayersList, VEHICLE_PLAYERS_VARS, hudPlayerName } from './vehicle-players.js';
 
@@ -645,6 +646,17 @@ export function createVehicleHud(page) {
     return typeof rules?.crosshairCentre === 'boolean' ? rules.crosshairCentre : undefined;
   }
 
+  // The picture has the same VariableColorEffect as the full cross. Keep
+  // the tinted pixels in the background image that Creator also captures.
+  let crosshairImage = null;
+  let crosshairInk = null;
+  function paintCrosshairIcon() {
+    if (!crosshairImage || !crosshairInk) return;
+    const image = modulateSprite(crosshairImage, crosshairInk).toDataURL();
+    page.crosshairEl.querySelector('.ch-pic').style.backgroundImage = `url("${image}")`;
+    page.crosshairEl.classList.add('ch-art');
+  }
+
   /** The `CrossHair/CrossHairIcon` leaf of the layout's own crosshair group:
    *  the rect a CHTIcon crosshair occupies in the 800x600 virtual screen, and
    *  the sprite it defaults to. Read from `hud-layout.json` rather than written
@@ -665,8 +677,8 @@ export function createVehicleHud(page) {
       const url = `${page.hudPaths.url(`${vehicleHud.crosshairIcon.texture}.png`)}${page.bust()}`;
       const img = new Image();
       img.onload = () => {
-        page.crosshairEl.querySelector('.ch-pic').style.backgroundImage = `url("${url}")`;
-        page.crosshairEl.classList.add('ch-art');
+        crosshairImage = img;
+        paintCrosshairIcon();
       };
       img.src = url;
     }
@@ -752,7 +764,9 @@ export function createVehicleHud(page) {
     if (last && last[0] === rgb[0] && last[1] === rgb[1] && last[2] === rgb[2]) return;
     vehicleHud.inkFor = [rgb[0], rgb[1], rgb[2]];
     const byte = v => Math.round(Math.max(0, Math.min(1, v / 256)) * 255);
-    page.crosshairEl.style.setProperty('--ch-ink', `rgb(${byte(rgb[0])}, ${byte(rgb[1])}, ${byte(rgb[2])})`);
+    crosshairInk = vehicleHud.inkFor.map(byte);
+    page.crosshairEl.style.setProperty('--ch-ink', `rgb(${crosshairInk.join(', ')})`);
+    paintCrosshairIcon();
   }
 
   Object.assign(vehicleHud, {

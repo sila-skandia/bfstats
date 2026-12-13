@@ -3,13 +3,28 @@
 // tinted copies memoised here. Built by `map-surfaces.js`, which hands in the
 // one thing it reads of the page: `sprite(name)`, the pack's image lookup.
 
+/** Scale the sprite's RGB by the supplied bytes. White becomes the tint,
+ *  black stays black and alpha is untouched. */
+export function modulateSprite(img, rgb) {
+  const c = document.createElement('canvas');
+  c.width = img.width;
+  c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, c.width, c.height);
+  const px = data.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (!px[i + 3]) continue;
+    px[i] = (px[i] * rgb[0]) / 255;
+    px[i + 1] = (px[i + 1] * rgb[1]) / 255;
+    px[i + 2] = (px[i + 2] * rgb[2]) / 255;
+  }
+  ctx.putImageData(data, 0, 0);
+  return c;
+}
+
 export function createMapSprites(page) {
-  /** A pack sprite modulated by a colour, the way the engine draws its unit
-   *  icons: `out = src * tint`, so white becomes the tint outright, the black
-   *  outline stays black, and the grey antialiasing lands in between. Alpha is
-   *  untouched.
-   *
-   *  Memoised per (sprite, colour). There are two colours and a handful of
+  /** Memoised per (sprite, colour). There are two colours and a handful of
    *  icons, so the cache is a dozen 16x16 canvases at most, built once —
    *  tinting per marker per frame would be a `getImageData` on the frame path,
    *  which is the one thing the map surfaces are careful not to do
@@ -23,20 +38,7 @@ export function createMapSprites(page) {
     // Not cached as a miss: the pack is still landing and the next frame may
     // have it.
     if (!img) return null;
-    const c = document.createElement('canvas');
-    c.width = img.width;
-    c.height = img.height;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    const data = ctx.getImageData(0, 0, c.width, c.height);
-    const px = data.data;
-    for (let i = 0; i < px.length; i += 4) {
-      if (!px[i + 3]) continue;
-      px[i] = (px[i] * rgb[0]) / 255;
-      px[i + 1] = (px[i + 1] * rgb[1]) / 255;
-      px[i + 2] = (px[i + 2] * rgb[2]) / 255;
-    }
-    ctx.putImageData(data, 0, 0);
+    const c = modulateSprite(img, rgb);
     tintedSprites.set(key, c);
     return c;
   }
