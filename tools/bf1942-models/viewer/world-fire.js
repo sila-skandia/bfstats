@@ -57,6 +57,7 @@
 // vanilla's 239 reload loads stops at a metre, and 563 of Desert Combat's 573.
 
 import { loadEngineAudio, loadLayerBuffers, WEAPON_HEADROOM, INSTANCES_PER_SAMPLE } from './engine-audio.js';
+import { currentPitch } from './replay-slow-sound.js';
 
 /** A burst's rounds are this close at most (seconds): a Fire Loop carried
  *  across them. A longer pause ends the burst. */
@@ -348,14 +349,24 @@ export class WorldFire {
     if (!entry) return false;
     this.shots += 1;
     const now = this.now();
-    // A Fire Loop a caller that knows the shooter's next round (`next`: seconds
-    // to it, Infinity for none) carries across a burst: see `#carry`.
-    const carried = entry.loopPatch && entry.period > 0 && next !== null && owner != null;
-    if (carried) {
+    // Only the replay knows the seconds to this shooter's next round
+    // (Infinity for none). In slow motion the audio clock and recording run
+    // at different rates, so let the events themselves start each cycle.
+    const replayLoop = entry.loopPatch && entry.period > 0 && next !== null && owner != null;
+    const pitch = replayLoop ? currentPitch() : 1;
+    // Join adjacent cycles only when the next recorded round falls within
+    // the audio scheduler's lookahead of this cycle ending. Carrying every
+    // gap under half a second played 27 reports for 17 rounds on Berlin:
+    // the 83 ms loop lapped the recording's 133 ms spacing, and separate
+    // taps sounded like a continuous burst. Let short samples play out and
+    // wait for the next event. A close fit (Sten) still plays gaplessly.
+    const hold = replayLoop && pitch === 1 && next <= BURST_GAP && next <= entry.period + CHAIN_LOOKAHEAD;
+    if (replayLoop && pitch === 1) {
       const going = entry.slots.find(s => s.owner === owner && s.chainEnd !== undefined);
       if (going && now < going.chainEnd - 1e-3) {
         if (position) { going._pos.x = position.x; going._pos.y = position.y; going._pos.z = position.z; }
-        going.heldUntil = now + (next <= BURST_GAP ? next : 0);
+        if (hold) going.heldUntil = now + next;
+        else going.chainEnd = undefined;
         return true;
       }
     }
@@ -410,18 +421,23 @@ export class WorldFire {
     // Held while the round sounds (the header): a Fire Loop patch for one
     // cycle, so the shooter's next round takes the same slot; anything else
     // for a second, enough to keep a report's tail from being stolen.
-    slot.busyUntil = now + (entry.hold ?? ONE_SHOT_HOLD + (entry.delay || 0));
+    slot.holdFor = (entry.hold ?? ONE_SHOT_HOLD + (entry.delay || 0)) / pitch;
+    slot.busyUntil = now + slot.holdFor;
     slot.age = 0;
-    slot.holdFor = entry.hold ?? ONE_SHOT_HOLD + (entry.delay || 0);
     // The loop goes on from where this cycle ends while the trigger is held,
     // which the next round's arrival (or the caller's word that none comes)
     // says: `update` hands each next cycle to the audio clock.
-    if (carried) {
+    if (hold) {
       slot.chainEnd = now + entry.period;
-      slot.heldUntil = now + (next <= BURST_GAP ? next : 0);
+      slot.heldUntil = now + next;
     } else {
       slot.chainEnd = undefined;
     }
+    // Keep one spare for overlapping replay bursts. Waiting for another
+    // shooter to need the slot loses that round while the slot is built
+    // (Berlin, both players at 3541.695). Live fire still grows on demand.
+    if (replayLoop && !entry.pending && entry.slots.length < PER_WEAPON
+        && entry.slots.every(s => s.busyUntil > now)) this.#extend(entry);
     // A reload's loads all wait on their own gates, so none starts here.
     return started > 0 || !!entry.sequence;
   }
@@ -433,9 +449,8 @@ export class WorldFire {
    * it, left a gap whenever the rounds were further apart than the sample
    * (the Sten's 0.111 s loop against rounds 0.133 s apart: 22 ms of silence a
    * round) and set each cycle's start by the frame the round was handled on.
-   * With the shooter's next round known the trigger's hold is known too, so
-   * the next cycle is handed to the audio clock to begin exactly as the last
-   * ends while the trigger is held, and the rounds only keep it held.
+   * For rounds close enough to carry (see `play`), the next cycle is handed
+   * to the audio clock to begin exactly as the last ends.
    */
   #carry(entry, slot, now) {
     if (slot.chainEnd === undefined) return;
