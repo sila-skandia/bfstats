@@ -101,6 +101,19 @@ class ReplayMinimapTests(unittest.TestCase):
         self.assertAlmostEqual(follow["focus"]["angle"], math.pi / 2, places=2)
         self.assertNotIn(1, by_pid(follow))
 
+    def test_the_followed_soldier_has_a_team_arrow_over_the_heading_ring(self) -> None:
+        for side, tint in (("axis", [247, 52, 49]), ("allied", [75, 126, 252])):
+            with self.subTest(side=side):
+                marks = self.r["painted"][side]
+                self.assertEqual([m["name"] for m in marks],
+                                 ["minimap_icon_ring_32x32", "minimap_icon_soldier_16x16"])
+                ring, arrow = marks
+                self.assertEqual(tint, arrow["colour"])
+                self.assertEqual(2 * arrow["w"], ring["w"])
+                for k in ("x", "y", "angle"):
+                    self.assertEqual(ring[k], arrow[k])
+        self.assertEqual(["minimap_icon_ring_32x32"], [m["name"] for m in self.r["painted"]["driver"]])
+
     def test_the_followed_crew_is_the_ring_not_their_hull(self) -> None:
         for case in ("followDriver", "followGunner"):
             with self.subTest(case):

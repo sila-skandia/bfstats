@@ -32,9 +32,10 @@ reader's side, and a replay shows both.
   are 0.
 - **A last sighting** is drawn faded (alpha 0.45) under the live marks. This
   covers anyone beyond the recording's range, for `whereIs`'s 20 s.
-- **The ring** is the followed player while the camera is his (orbit or
-  first person, with no creator rig), and the map is centred on him. His own
-  mark, and his hull's, is left out, just as the local player's is in play.
+- **The heading ring** marks the followed player while the camera is his (orbit or
+  first person, with no creator rig), and the map is centred on him. On foot
+  he gets his team arrow over the ring, separate from the list of other
+  soldiers. In a vehicle his hull is left out.
   In first person the ring turns with his view (the page camera's heading).
   In the orbit it turns with his body or hull. On the free camera, or while
   the followed player is out of range, the ring is the camera.
@@ -60,3 +61,12 @@ marks only the followed player's side, as the game's own map does: both
 sides in a creator's video read as the uploader hacking. See
 `features/replay-creator-view/README.md`, "The studio's minimap marks one
 side".
+
+## The followed soldier's arrow (T-0041.5, 2026-12-13)
+
+In Berlin at 52:49.4 the replay drew only a recoloured ring for the followed
+medic. The client draws the 32-unit dark ring and a 16-unit team arrow over
+it (MMAP-10). The map now uses the pack's original ring and draws that arrow
+in both play and replay. At the edge only the arrow stays pinned (MMAP-7).
+The replay marker key includes the soldier's team so boarding, dismounting
+or changing sides repaints even when the position stays the same.

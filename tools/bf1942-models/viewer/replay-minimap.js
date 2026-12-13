@@ -5,8 +5,8 @@
 // `MINIMAP_TEAM_TINT`), and otherwise by the client's rules: a man on foot is
 // an arrow turned to his heading, a crewed hull is its icon in its crew's
 // colour and carries no second mark for the men inside, a hull nobody is in
-// is grey, a wreck is not marked. The followed player is the ring, as the
-// local player is in play, and the map is centred on him.
+// is grey, a wreck is not marked. The followed player gets the heading
+// ring and, on foot, a team arrow over it. The map is centred on him.
 //
 // The recording has only what the server sent the recording player: a man
 // beyond the level's view distance is where it last had him, for a while
@@ -38,9 +38,10 @@ const wrecked = (life, t) => {
  *   the grey marks.
  * - `followPid`: whose mark the ring is, or null when the camera is its own.
  *
- * `focus` is `{ x, z, dir }` for the followed player where the recording has
- * him live, else null (the page puts the ring on its camera). His own mark,
- * and his hull's when he is aboard one, is left out: the ring is it.
+ * `focus` is `{ x, z, dir, soldierTeam }` for the followed player where the
+ * recording has him live, else null (the page puts the ring on its camera).
+ * His mark is painted separately, with his team arrow while on foot. A
+ * seated player has no soldierTeam and his hull is left out.
  * `soldiers` are `{ pid, x, z, dir, team, fresh }`, `hulls` `{ life, tmpl,
  * x, z, dir, team, fresh }` with `team` 0 for a hull nobody is in; `fresh`
  * false for a last sighting.
@@ -65,7 +66,7 @@ export function minimapMarksAt(rec, t, { where, pids, hullLives = [], followPid 
     if (!w.pos || (w.state !== 'foot' && w.state !== 'vehicle')) continue;
     const dir = headingAt(w.life, w.fresh ? t : w.seen);
     if (pid === followPid && w.fresh) {
-      focus = { x: w.pos[0], z: w.pos[2], dir };
+      focus = { x: w.pos[0], z: w.pos[2], dir, soldierTeam: w.state === 'foot' ? w.team : null };
       if (w.state === 'vehicle') focusHull = w.life;
       continue;
     }
@@ -120,7 +121,7 @@ export const mapAngle = dir => (dir ? Math.atan2(dir[0], -dir[1]) : 0);
  *  is in it to a tenth of a radian, as the play marks' key has it. */
 export function minimapMarksKey({ focus, soldiers, hulls }) {
   const one = m => `${Math.round(m.x)},${Math.round(m.z)},${Math.round(mapAngle(m.dir) * 10)}`;
-  let key = focus ? `f${one(focus)};` : 'f;';
+  let key = focus ? `f${focus.soldierTeam ?? '-'},${one(focus)};` : 'f;';
   for (const s of soldiers) key += `s${s.team}${s.fresh ? '' : '~'}${one(s)};`;
   for (const h of hulls) key += `h${h.team}${h.fresh ? '' : '~'}${h.tmpl},${one(h)};`;
   return key;

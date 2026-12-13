@@ -81,7 +81,7 @@ class HudSpritesTests(unittest.TestCase):
         self.assertEqual([], p["unknown"])
         self.assertTrue(p["failed"])
         self.assertEqual(0, p["failedAgain"])
-        # The ring is stored tinted, as on a desktop.
+        # A supplied transform also runs on a lazy load.
         self.assertEqual({"tinted": "/hud/s3.png"}, p["transformed"])
 
     def test_a_pack_that_could_not_be_read_loads_nothing(self) -> None:
