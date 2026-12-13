@@ -569,6 +569,19 @@ class ReplayUxTests(unittest.TestCase):
                                            ["chat", "Axe: hello", 1], ["capture", "Landing_Beach", 1, False]])
         self.assertEqual(feed["rebuiltTicks"], 52)
 
+    def test_only_new_player_chat_lines_sound(self) -> None:
+        global_line = ["chat", "Axe: hello", 1]
+        team_line = ["chat", "Bea [allies]: on me", 2]
+        self.assertEqual(self.results["chatPlayed"],
+                         [global_line, ["beep"], team_line, ["beep"], ["chat", "*Welcome", 0]])
+        self.assertEqual(self.results["chatSeek"], [["clear"], global_line, team_line])
+        self.assertEqual(self.results["fragmentBeeps"], 1)
+
+    def test_chat_sound_preference_survives_a_new_replay_and_keeps_the_text(self) -> None:
+        self.assertEqual(self.results["chatMuted"], [["chat", "Axe: hello", 1], ["chat", "Bea [allies]: on me", 2]])
+        self.assertTrue(self.results["chatRestored"])
+        self.assertEqual(self.results["chatPrivate"], [True, False])
+
     def test_the_camera_modes(self) -> None:
         cam = self.results["uxCamera"]
         # The orbit: 6 m out at zoom 1, behind him; W closes to the nearest,

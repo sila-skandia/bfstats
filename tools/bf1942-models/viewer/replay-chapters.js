@@ -538,7 +538,7 @@ export function rosterOf(rec, t = null) {
  * The lines the game's message log printed, in time order (comms.js writes
  * them): `{ t, type: 'kill', kind, killer, victim, weapon, inferredWeapon,
  * killerTeam, victimTeam }`, `{ t, type: 'capture', name, team }`,
- * `{ t, type: 'chat', text, team }` and `{ t, type: 'radio', pid, msg,
+ * `{ t, type: 'chat', text, team, playerLine }` and `{ t, type: 'radio', pid, msg,
  * global }`, the radio the recording player heard. A v3+ recording has the
  * chat box itself (`rec.chat`, the line as shown); an older one only the
  * fragments its feed rows carry.
@@ -554,13 +554,15 @@ export function feedEvents(rec, kills = rec.kills) {
   for (const c of rec.captures ?? []) out.push({ t: c.t, type: 'capture', name: c.name, team: c.team });
   for (const r of rec.radio ?? []) out.push({ t: r.t, type: 'radio', pid: r.pid, msg: r.msg, global: r.global, to: r.to ?? null });
   if (rec.chat.length) {
-    for (const c of rec.chat) out.push({ t: c.t, type: 'chat', text: c.text, team: c.team ?? playerTeam(rec, c.pid, c.t) });
+    for (const c of rec.chat) {
+      out.push({ t: c.t, type: 'chat', text: c.text, team: c.team ?? playerTeam(rec, c.pid, c.t), playerLine: c.pid >= 0 });
+    }
   } else {
     const byName = new Map([...rec.sessions?.values() ?? []].flat().map(p => [p.name, p.team]));
     for (const row of rec.events) {
       if (row.kind !== 'chat' || row.source !== 'client') continue;
       const speaker = row.text.slice(0, Math.max(0, row.text.indexOf(': ')));
-      out.push({ t: row.t, type: 'chat', text: row.text, team: byName.get(speaker) ?? 0 });
+      out.push({ t: row.t, type: 'chat', text: row.text, team: byName.get(speaker) ?? 0, playerLine: row.playerLine });
     }
   }
   return out.sort((a, b) => a.t - b.t);

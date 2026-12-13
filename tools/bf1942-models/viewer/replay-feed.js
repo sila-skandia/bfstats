@@ -15,6 +15,8 @@
 import { feedEvents, playerName, playerTeam, pointsAt } from './replay-chapters.js';
 import { controlledAt, lifeAt, positionAt, rootOf } from './replay-recording.js';
 
+const CHAT_SOUNDS_KEY = 'bf42-replay-chat-sounds';
+
 /** How far back a seek rebuilds the log from, recording seconds: longer
  *  than a line can stay up (chat-log.js: three kill lines at five seconds
  *  each, the chat section's timer restarted by every new line). */
@@ -35,12 +37,19 @@ export class ReplayFeed {
   constructor(player, kills) {
     this.player = player;
     this.comms = player.ctx.comms ?? null;
+    this.chatSounds = true;
+    try { this.chatSounds = localStorage.getItem(CHAT_SOUNDS_KEY) !== '0'; } catch { /* storage unavailable */ }
     this.events = feedEvents(player.rec, kills);
     this.hits = player.rec.hitsTaken ?? [];
     this.written = null;   // the recording time the log holds everything up to
     this.cursor = 0;       // the first event after `written`
     this.comms?.setRadioShown?.(false);
     this.comms?.clear?.();
+  }
+
+  setChatSounds(on) {
+    this.chatSounds = on;
+    try { localStorage.setItem(CHAT_SOUNDS_KEY, on ? '1' : '0'); } catch { /* for this replay only */ }
   }
 
   /** The log no longer matches the clock (a seek): the next frame rebuilds. */
@@ -155,7 +164,11 @@ export class ReplayFeed {
     }
     if (t === this.written) return;
     for (; this.cursor < this.events.length && this.events[this.cursor].t <= t; this.cursor++) {
-      this.write(this.events[this.cursor], true);
+      const e = this.events[this.cursor];
+      this.write(e, true);
+      // RADIO-12: once per new player line. A seek can rebuild even the
+      // last second of chat, so only sound it here as playback crosses it.
+      if (e.type === 'chat' && e.playerLine && this.chatSounds) this.comms.playCrackle?.();
     }
     const whose = wash === true ? this.player.recordingPid ?? null : wash;
     if (wash !== false && wash !== null && this.player.ctx.triggerHitIndicator) {
