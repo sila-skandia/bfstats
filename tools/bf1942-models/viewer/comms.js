@@ -662,6 +662,7 @@ export function createComms(page) {
    *  radio line (RADIO-12: 0x006a5550 from `addPlayerChatMessage`). The file
    *  is language-free, `voices/radiomess.mp3` beside the nations' folders. */
   async function playCrackle() {
+    comms.crackles += 1;
     const stem = sounds?.crackle;
     if (!stem || page.AUDIO_OFF || page.masterVolume() <= 0) return false;
     page.ensureAudioContext();
@@ -687,7 +688,6 @@ export function createComms(page) {
    */
   comms.playerChat = (sender, text, { teamOnly = false } = {}) => {
     if (!sender.local && ignored.has(sender.id)) return false;
-    comms.crackles += 1;
     playCrackle();
     chat.add(SECTION_CHAT, {
       text: playerChatLine(decodePlayerName(sender.name ?? ''), text,

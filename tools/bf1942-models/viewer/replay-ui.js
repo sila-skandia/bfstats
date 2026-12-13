@@ -143,6 +143,7 @@ const ICON = {
   unfull: '<path d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   more: '<circle cx="3" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="13" cy="8" r="1.6"/>',
   quality: '<path d="M2.2 11.5a5.8 5.8 0 0 1 11.6 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M8 11.5l3-4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.5" r="1.2"/>',
+  sound: '<path d="M1 6h3l4-3.5v11L4 10H1z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.3 6.3 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
   tags: '<path d="M1.8 4h8.4l4 4-4 4H1.8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="5" cy="8" r="1.3"/>',
   markers: '<circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.2"/>',
   tracers: '<path d="M2 13 13 2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="3 2.2"/><circle cx="13" cy="2.6" r="1.6"/>',
@@ -876,6 +877,7 @@ export class ReplayUi {
       tags: item('', 'tags', 'Name tags', 'N', () => this.toggleTags(), true),
       markers: item('', 'markers', 'Battle markers', 'B', () => this.player.highlights?.toggleMarkers(), true),
       shotLines: item('rp-mi-shotlines', 'tracers', 'Shot lines', '', () => this.toggleShotLines(), true),
+      chatSounds: item('', 'sound', 'Chat sounds', '', () => this.toggleChatSounds(), true),
       log: item('rp-mi-roomy', 'log', 'Replay log', 'L', () => this.toggle('log-open')),
       open: item('rp-mi-roomy', 'upload', 'Open a recording', '', () => this.bar.querySelector('.ro-open')?.click()),
       bare: item('', 'hide', 'Hide the HUD', 'H', () => this.setBare(true)),
@@ -914,6 +916,7 @@ export class ReplayUi {
       item.querySelector('b').textContent = on ? 'ON' : 'OFF';
     };
     check(this.moreItems.tags, this.showTags);
+    check(this.moreItems.chatSounds, this.player.feed.chatSounds);
     check(this.moreItems.shotLines, Boolean(this.player.shotLines?.on));
     const highlights = this.player.highlights;
     this.moreItems.markers.hidden = !highlights;
@@ -964,6 +967,12 @@ export class ReplayUi {
     lines.setOn(on);
     try { localStorage.setItem(SHOT_LINES_KEY, on ? '1' : '0'); } catch { /* a private window */ }
     this.flash(on ? 'Shot lines on' : 'Shot lines off');
+  }
+
+  toggleChatSounds() {
+    const feed = this.player.feed;
+    feed.setChatSounds(!feed.chatSounds);
+    this.flash(feed.chatSounds ? 'Chat sounds on' : 'Chat sounds off');
   }
 
   toggleTags() {

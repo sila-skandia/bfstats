@@ -644,6 +644,72 @@ const read = scene => {
   ]);
 }
 
+// --- replay chat sounds ------------------------------------------------------
+
+{
+  const { ReplayFeed } = await imp('replay-feed.js');
+  const line = o => JSON.stringify(o);
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const store = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  } });
+  // Berlin: each player message has a chat-box line and may have several
+  // network fragments. Only the line gets the chat sound (RADIO-12).
+  const chatRound = recording.parseRecording([
+    { k: 'h', v: 5, hz: 30 },
+    { k: 'chat', t: 1, pid: 0, team: 1, text: 'Axe: hello' },
+    { k: 'e', t: 1.01, e: 'chat', pid: 0, first: 1, text: 'hello' },
+    { k: 'chat', t: 2, pid: 1, team: 2, text: 'Bea [allies]: on me' },
+    { k: 'chat', t: 3, pid: -1, team: 0, text: '*Welcome' },
+  ].map(line).join('\n'));
+  const calls = [];
+  const comms = {
+    clear: () => calls.push(['clear']), tick() {},
+    chatLine: (text, team) => calls.push(['chat', text, team]),
+    playCrackle: () => calls.push(['beep']),
+  };
+  const player = { ctx: { comms } };
+  const messages = new ReplayFeed({ ...player, rec: chatRound }, []);
+  messages.update(0);
+  calls.length = 0;
+  for (const t of [1, 1, 2, 3]) messages.update(t);
+  results.chatPlayed = calls.splice(0);
+  messages.invalidate();
+  messages.update(2.1);  // seek less than one second past the team line
+  results.chatSeek = calls.splice(0);
+
+  const fragments = recording.parseRecording([
+    { k: 'h', v: 2, hz: 30 },
+    { k: 'e', t: 1, e: 'chat', pid: 1, first: 1, text: 'first part' },
+    { k: 'e', t: 1.5, e: 'chat', pid: 1, first: 0, text: 'second part' },
+    { k: 'e', t: 2, e: 'chat', pid: 1, first: 1, server: 1, text: 'notice' },
+  ].map(line).join('\n'));
+  const older = new ReplayFeed({ ...player, rec: fragments }, []);
+  older.update(0);
+  older.update(2);
+  results.fragmentBeeps = calls.filter(([kind]) => kind === 'beep').length;
+
+  const nextReplay = () => new ReplayFeed({ ...player, rec: chatRound }, []);
+  messages.setChatSounds(false);
+  const muted = nextReplay();
+  muted.update(0);
+  calls.length = 0;
+  muted.update(2);
+  results.chatMuted = calls.splice(0);
+  muted.setChatSounds(true);
+  results.chatRestored = nextReplay().chatSounds;
+
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw Error('Blocked'); } });
+  const privateReplay = nextReplay();
+  results.chatPrivate = [privateReplay.chatSounds];
+  privateReplay.setChatSounds(false);
+  results.chatPrivate.push(privateReplay.chatSounds);
+  if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
+  else delete globalThis.localStorage;
+}
+
 // --- the viewing experience (features/round-replay-ux) -----------------------
 //
 // The round's chapters and kill lines, the players' states and tallies, the

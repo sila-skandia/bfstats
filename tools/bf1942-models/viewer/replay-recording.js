@@ -1075,7 +1075,11 @@ export function parseRecording(text) {
       case 'chat':
         // From v3 the chat box itself is recorded, which also has the
         // player's own lines; the fragments are only needed before that.
-        if (rec.version < 3) row(t, 'chat', `${playerName(r.pid, t)}: ${chatText(r.text)}`);
+        if (rec.version < 3) {
+          const line = row(t, 'chat', `${playerName(r.pid, t)}: ${chatText(r.text)}`);
+          // A long line arrives in pieces. Only the first announces a new message.
+          line.playerLine = r.pid >= 0 && !r.server && r.first !== 0;
+        }
         return;
       case 'gameRules':
         // The rules as the server announced them (at the join, each

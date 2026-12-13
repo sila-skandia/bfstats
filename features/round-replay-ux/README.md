@@ -59,6 +59,7 @@ timeline or any button.
 | Follow previous / next man in this fight, else player (features/round-replay-fronts) | arrows on the player card, click a name tag | ↑ / ↓ |
 | Players (scoreboard) | Players button | Tab |
 | Name tags (the players near the camera) | menu (...) | N |
+| Chat sounds (remembered in this browser) | More (...) > Chat sounds | |
 | Battle map, Auto camera, battle markers (features/round-replay-highlights) | Map, Auto buttons; markers in the menu | M, 4, B |
 | Replay log (debug) | Log button | L |
 | Hide the HUD: the replay's chrome, the message log, the minimap, the counters | menu (...) | H |
@@ -153,6 +154,13 @@ red, Allies blue).
   colours, the five-second expiry per section, the centre message when the
   followed player dies. The flag sprites for the card and the scoreboard come
   from `hud-feed.js`'s pack.
+- **Chat sounds** are on by default. More (...) > Chat sounds switches the
+  crackle off or on for global and team chat in replays. The choice stays in
+  this browser (`bf42-replay-chat-sounds`). If storage is blocked, it lasts
+  for the current replay. The switch leaves the text and radio calls alone.
+  During playback `ReplayFeed` calls `comms.playCrackle` once for each new
+  player line (RADIO-12). Server notices, continuation fragments in older
+  recordings and lines restored by seeking are silent.
 - **The log runs on the recording's clock.** The page ticks it at
   `dt x feedRate()`: the replay's speed while it plays, nothing while it is
   paused or dragged, 1 with no replay open. A seek clears it and replays the
@@ -233,13 +241,17 @@ red, Allies blue).
   the bar; and `map.html?map=wake` without a replay has none of this, with
   no errors.
 
+In the Berlin replay (2026-12-13 check) the feed requested 39 sounds for
+39 player lines. In Chromium the first line at 52:39.131 played the
+published `voices/radiomess.mp3`. Switching chat sounds off kept the line
+visible and silent across a reload. The replay model tests cover both
+channels, server messages, seeking, older fragments and storage.
+
 ### Open
 
 - The free camera's pointer lock while the right button is held is checked
   in code only: headless Chromium never grants a lock (the drag falls back to
   pointer deltas, which is what ran).
-- Neither test recording has chat: the chat path is covered by the harness
-  with the page's log stood in, not yet by a real round.
 - The soldier's torso twist (`st`) is not applied to the first-person
   heading; only the recorded heading and the aim pitch (x 2.5) are.
 - (Since done, `replay-round.js`: the level's flags, the minimap's markers
