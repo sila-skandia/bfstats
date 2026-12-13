@@ -854,3 +854,17 @@ clip being filmed lays the HUD out in its own frame and is never lifted.
 Checked headless on `q8uwcxrjcg` at 53:12 in first person: the lift is 130 px
 with the bar up, falls to 0 over the slide, and both frames show the panels
 clear (`tests/test_hud.py`, `test_a_replays_bar_lifts_the_bottom_groups...`).
+
+## The crosshair colour on a kit switch (T-0041.7)
+
+The extracted HUD layout gives the `CrossHair/CrossHairIcon` picture the
+same profile RGB channels divided by 256 as the full cross. The viewer used
+to show the white pixels from `hk.png` directly. `vehicle-hud.js` now
+applies the profile colour when the picture loads or the colour changes.
+The alpha stays intact, and Creator reads the same background image.
+
+Checked in Chromium on Berlin `q8uwcxrjcg`, following player 1 in first
+person. At 52:50.5 all 68 solid white pixels in the medic icon turned
+yellow (254, 254, 0). The full cross at 52:49.4 and 52:59.5 kept the same
+yellow pixels in the same positions. `tests/test_replay_hud.py` also
+checks a profile colour change after the picture loads.
