@@ -69,7 +69,6 @@ export function createHudFeed(page) {
   const sprites = createSpriteLoader(hudPack, {
     lazy: !!page.lazySprites,
     url: entry => `${page.hudPaths.url(entry.file)}${page.bust()}`,
-    transform: (name, img) => (name === 'minimap_icon_ring_32x32' ? tintPlayerRing(img) : img),
     onLoad: (_name, wanted) => {
       // A picture the HUD was waiting on (`pending`, below): it paints on
       // a changed variable, and none changes when a sprite lands.
@@ -104,31 +103,6 @@ export function createHudFeed(page) {
     const level = hudPack.levelHud?.[page.currentDir];
     return level ? level[String(control).toLowerCase()] ?? null : null;
   });
-
-  /** The player marker ships as a black cut-out — a solid arrowhead inside a
-   *  translucent disc, colour left to the engine. Painted once the way the HUD
-   *  shows it, grey disc and green arrow, and kept as a canvas. */
-  function tintPlayerRing(img) {
-    const c = document.createElement('canvas');
-    c.width = img.width;
-    c.height = img.height;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    const data = ctx.getImageData(0, 0, c.width, c.height);
-    const px = data.data;
-    for (let i = 0; i < px.length; i += 4) {
-      const a = px[i + 3];
-      if (!a) continue;
-      if (a >= 200) {
-        px[i] = 118; px[i + 1] = 214; px[i + 2] = 92;
-      } else {
-        px[i] = 214; px[i + 1] = 214; px[i + 2] = 208;
-        px[i + 3] = Math.min(215, Math.round(a * 1.45));
-      }
-    }
-    ctx.putImageData(data, 0, 0);
-    return c;
-  }
 
   async function loadHudPack() {
     // The score table (`extract_score_settings.py`), on its own request: a

@@ -93,6 +93,46 @@ results.key = {
   followChanges: M.minimapMarksKey(at(5, null)) !== M.minimapMarksKey(at(5, 1)),
 };
 
+// Paint the followed mark alone through the page's actual map surface. A
+// one-pixel white sample exposes the tint applied by the sprite painter.
+const { createMapSurfaces } = await imp('map-surfaces.js');
+function paintFocus(pid) {
+  const marks = at(5, pid);
+  const draws = [];
+  let angle, x, y;
+  const ctx = {
+    setTransform() {}, clearRect() {}, fillRect() {}, save() {}, restore() {},
+    translate(u, v) { x = u; y = v; angle = 0; },
+    rotate(a) { angle = a; },
+    drawImage(img, _x, _y, w) { draws.push({ name: img.name, colour: img.colour, x, y, w, angle: round(angle) }); },
+  };
+  const canvas = { width: 610, height: 610, getContext: () => ctx, addEventListener() {},
+                   getBoundingClientRect: () => ({ width: 610 }) };
+  ctx.canvas = canvas;
+  globalThis.window = { devicePixelRatio: 1 };
+  globalThis.ResizeObserver = class { observe() {} };
+  globalThis.document = {
+    getElementById: () => canvas,
+    createElement() {
+      const copy = { getContext: () => ({
+        drawImage(img) { copy.name = img.name; },
+        getImageData() { return { data: [255, 255, 255, 255] }; },
+        putImageData({ data }) { copy.colour = data.slice(0, 3); },
+      }) };
+      return copy;
+    },
+  };
+  const page = {
+    extras: { minimap: { worldToImage: [0.001, 0, 0.5, 0, 0.001, 0.5] } },
+    hudPack: { sprites: new Map() }, spawnFlagSelect: {}, flags: [], deployActive: () => false,
+    replayMinimap: () => ({ focus: marks.focus, soldiers: [], hulls: [] }),
+    sprite: name => ({ name, width: name.includes('32x32') ? 32 : 16, height: name.includes('32x32') ? 32 : 16 }),
+  };
+  createMapSurfaces(page).drawFullMap();
+  return draws;
+}
+results.painted = { axis: paintFocus(1), allied: paintFocus(2), driver: paintFocus(3) };
+
 // --- a real round, when the owner's are on disk -------------------------------------------
 
 results.rounds = {};

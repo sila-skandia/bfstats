@@ -442,14 +442,19 @@ export function createMapSurfaces(page) {
     return has('rus') ? 'rus' : has('brit') ? 'brit' : null;
   }
 
-  function drawPlayer(ctx, px, py, sc, heading, rot = 0) {
-    // On the rotating minimap `rot` is minus the heading, so the arrow reads
-    // straight up and the world turns under it.
-    if (drawSprite(ctx, 'minimap_icon_ring_32x32', px, py, sc * 0.8,
-                   { angle: heading + rot })) return;
-    ctx.fillStyle = '#76d65c';
+  // MMAP-10: the local soldier's arrow is a separate mark over the ring.
+  // Only the arrow is pinned at the edge (MMAP-7). The camera and seated
+  // players still get a heading ring without a soldier inside it.
+  function drawPlayer(ctx, point, pinned, sc, angle, soldierTeam) {
+    const tint = MINIMAP_TEAM_TINT[soldierTeam];
+    const ring = tint ? point : pinned;
+    const drawn = drawSprite(ctx, 'minimap_icon_ring_32x32', ring.x, ring.y, sc, { angle, size: 32 });
+    if (tint && drawSprite(ctx, 'minimap_icon_soldier_16x16', pinned.x, pinned.y, sc,
+                           { angle, tint, size: 16 })) return;
+    if (drawn) return;
+    ctx.fillStyle = tint ? `rgb(${tint.join(',')})` : '#76d65c';
     ctx.beginPath();
-    ctx.arc(px, py, 4 * sc, 0, Math.PI * 2);
+    ctx.arc(pinned.x, pinned.y, 4 * sc, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -691,8 +696,12 @@ export function createMapSurfaces(page) {
         // The HUD widget holds the player's own arrow within `pin` of the
         // window's centre (BfMap 0x00468040, icon kind 0xb), so at the edge or
         // off the map it rides the widget's inner border.
-        const q = toPx(opts.pin ? pinPlayerMarker(opts.pin.level, here, opts.pin.centre) : here);
-        drawPlayer(ctx, q.x, q.y, sc, focus.heading, rot);
+        const point = toPx(here);
+        const pinned = opts.pin ? toPx(pinPlayerMarker(opts.pin.level, here, opts.pin.centre)) : point;
+        const local = replay ? null : page.world?.player(page.LOCAL_PLAYER);
+        const soldierTeam = replay ? replay.focus?.soldierTeam
+          : local?.soldier && !local.armor?.destroyed && !page.occupancy?.root ? local.team : null;
+        drawPlayer(ctx, point, pinned, sc, focus.heading + rot, soldierTeam);
       }
     }
     ctx.imageSmoothingEnabled = true;
