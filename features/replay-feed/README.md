@@ -444,7 +444,7 @@ origin, whatever got past the checks above.
 
 | Limit | |
 |---|---|
-| All recordings | 20 GiB, gzipped, covers and server logs included (`Recordings__QuotaBytes`) |
+| All recordings | 25 GiB, gzipped, covers and server logs included (`Recordings__QuotaBytes`; 20 GiB until 2026-12-14) |
 | The disk | never below max(8 GiB, 15%) free (`MinFreeBytes`, `MinFreeFraction`): it is the node's root disk, where the kubelet garbage-collects images at 85% and evicts pods at 90% |
 | One recording | 95 MB gzipped (Cloudflare refuses a request body over 100 MB), 512 MB unpacked and past 64 MB no more than 32 times its gzipped size, 1 MB a line |
 | One server log | 20 MB gzipped, 256 MB unpacked and past 64 MB no more than 64 times its gzipped size, 64 KB without markup |
@@ -930,7 +930,9 @@ fill.
 `deploy/app/recordings-storage.yaml`: a 20Gi hostPath PV at
 `/var/lib/bfstats/recordings` on the node's root disk, and its claim, bound
 statically (`storageClassName: ""`, so the default local-path class on /mnt
-does not provision one instead), reclaim Retain. The API mounts it at
+does not provision one instead), reclaim Retain. The 20Gi limits nothing (a
+hostPath volume has no size): the quota is the API's, 25 GiB, and raising it
+is a change to `RecordingsOptions.QuotaBytes` alone. The API mounts it at
 `/mnt/recordings`; an init container hands the directory to uid 1000, since
 the kubelet makes a hostPath directory root-owned and fsGroup does not reach
 one. Recordings are served by the API, not the mesh nginx: one pod owns the
@@ -938,7 +940,7 @@ volume, and a recording is a few MB gzipped.
 
 ### Support
 
-Beside the bar's storage line ("17 GB of 20 GB used") is a heart. It beats on
+Beside the bar's storage line ("17 GB of 25 GB used") is a heart. It beats on
 hover and opens a note, in skandia's words, on what the site costs to host
 (about $360 a year) and that a one-time donation is welcome, with a "Support on
 Ko-fi" button to `https://ko-fi.com/skandiabfstats` in a new tab. The note
@@ -953,7 +955,7 @@ Every step touches production; each one is confirmed before it runs.
 
 1. **Room on the root disk.** `ssh -i ~/.ssh/hetzner root@77.42.38.148 df -h /`
    (or `kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary`). The
-   quota is 20 GiB and the API keeps max(8 GiB, 15%) free on top.
+   quota is 25 GiB and the API keeps max(8 GiB, 15%) free on top.
 2. **The volume.** `kubectl --context hetzner apply -f deploy/app/recordings-storage.yaml`;
    `kubectl -n bf42-stats get pvc bfstats-recordings` shows Bound.
 3. **HAProxy.** `kubectl --context hetzner apply -f deploy/app/ingress/deployment.yaml`

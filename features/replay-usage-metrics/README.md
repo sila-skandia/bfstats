@@ -127,7 +127,7 @@ Three things share `/dev/sda1`, and none is backed up:
 | | now | bound |
 | --- | --- | --- |
 | Seq `/opt/seq` | 776 MB | none of its own: Seq's retention policies (Settings, Retention) are the only cap |
-| Recordings `/var/lib/bfstats/recordings` | 11 GB | 20 GiB quota, enforced by the API |
+| Recordings `/var/lib/bfstats/recordings` | 11 GB | 25 GiB quota, enforced by the API (20 GiB until 2026-12-14) |
 | The API's free-space floor | | max(8 GiB, 15%) free, refused uploads beyond it |
 
 Seq has averaged about 8 MB a day (776 MB over 96 days, under whatever

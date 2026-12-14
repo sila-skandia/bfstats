@@ -16,7 +16,7 @@ public record RecordingsOptions
     public string Path { get; init; } = "";
 
     /// <summary>Every shared file together, gzipped, may take no more than this.</summary>
-    public long QuotaBytes { get; init; } = 20 * GiB;
+    public long QuotaBytes { get; init; } = 25 * GiB;
 
     /// <summary>One recording as stored (gzipped). Cloudflare refuses a request body over
     /// 100 MB, which caps what a browser can send in any case.</summary>

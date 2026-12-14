@@ -10,8 +10,10 @@
 # file has gone as missing, which takes it out of the feed, and sharing the
 # same file again puts it back under its old link with its views and comments.
 #
-# 20Gi is the feed's quota, which the API enforces itself
-# (RecordingsOptions.QuotaBytes): a hostPath volume has no size of its own.
+# The feed's quota is the API's own (RecordingsOptions.QuotaBytes, 25 GiB):
+# a hostPath volume has no size of its own, so the 20Gi below limits nothing.
+# It is the quota the feed started with, and it stays: a claim bound
+# statically, with no storage class, refuses a change to its request.
 # The API also refuses a file that would leave the disk with less than
 # max(8 GiB, 15%) free, ahead of the kubelet's image GC (85%) and eviction
 # (90%) thresholds.

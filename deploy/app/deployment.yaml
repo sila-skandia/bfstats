@@ -71,7 +71,7 @@ spec:
             - name: ASSETS_STORAGE_PATH
               value: "/mnt/data/assets"
             # The REPLAY feed's files (features/replay-feed, recordings-storage.yaml).
-            # The quota and the disk margin are RecordingsOptions' defaults: 20 GiB,
+            # The quota and the disk margin are RecordingsOptions' defaults: 25 GiB,
             # and never below max(8 GiB, 15%) free on the node's root disk.
             - name: Recordings__Path
               value: "/mnt/recordings"
