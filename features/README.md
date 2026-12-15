@@ -396,6 +396,7 @@ folder answers.
 - [seq-exception-api-recreate-connection-refused](seq-exception-api-recreate-connection-refused/README.md): Seq Exceptions: notifications connection refused during API Recreate
 - [seq-exception-bflist-404-banner](seq-exception-bflist-404-banner/README.md): Seq Exceptions page from banner BFList 404s
 - [seq-exception-collection-shutdown](seq-exception-collection-shutdown/README.md): Seq Exceptions: stats collection MemoryCache dispose on Recreate
+- [seq-exception-mp4-flattener-plain](seq-exception-mp4-flattener-plain/README.md): Seq Exceptions: Mp4Flattener Warning on a progressive Shorts link copy
 - [seq-exception-ranking-shutdown](seq-exception-ranking-shutdown/README.md): Seq `bfstats/Exceptions` — ranking shutdown cancellation
 - [seq-exception-signal-noise](seq-exception-signal-noise/README.md): Seq `bfstats/Exceptions` signal noise
 - [seq-exception-signalr-idle-timeout](seq-exception-signalr-idle-timeout/README.md): Seq exception: SignalR idle timeout
