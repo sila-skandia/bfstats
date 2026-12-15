@@ -1008,6 +1008,13 @@ try
     // per player (which is what made a single Wrapped calculation take ~20s).
     builder.Services.AddSingleton<api.Wrapped.IWrappedPopulationStatsProvider, api.Wrapped.WrappedPopulationStatsProvider>();
 
+    // Keeps that snapshot built so the first Wrapped visitor after a rollout or a quiet hour
+    // does not absorb the ~28s whole-table build. Gated with the other background work.
+    if (!disableBackgroundProcessing)
+    {
+        builder.Services.AddHostedService<api.Wrapped.WrappedPopulationWarmupBackgroundService>();
+    }
+
     // Register Neo4j Player Relationships services (optional, only if configured)
     var neo4jConfig = builder.Configuration.GetSection("Neo4j").Get<api.PlayerRelationships.Neo4jConfiguration>();
     if (neo4jConfig != null && !string.IsNullOrEmpty(neo4jConfig.Uri))

@@ -190,6 +190,20 @@ Server Rankings measured 199ms but only 63ms of it was queries. Split into `Play
 Projected: ~1,456ms → **~724ms** per player, so 30k players goes from ~12.1h to ~6.0h
 single-threaded, ~1.5h at parallelism 4.
 
+## Round three (2026-12-05) — take the snapshot off the request path
+
+The snapshot build is now ~28s in production (50k players, 174k kill streaks, network volume,
+mmap/`cache_size` reverted). Five Seq Slow pages in three days were a `PlayerWrappedCaches`
+miss whose year had no in-memory snapshot: the provider **evicted after 1 hour** and rebuilt
+synchronously for whoever arrived next.
+
+That is the same bug arcade trivia had. The snapshot now serves stale for 12 hours and
+refreshes behind, and `WrappedPopulationWarmupBackgroundService` builds the current year at
+startup so a cold pod is not the next visitor's problem. Per-player work is unchanged.
+See `features/slow-api-wrapped-population`.
+
+Do not put the mmap/`cache_size` pragmas back.
+
 ## Not done
 
 - **Squad and Relations are duplicated between the two variants.** `CrunchAllPlayersWrappedAsync`
