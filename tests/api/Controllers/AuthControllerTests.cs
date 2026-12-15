@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using api.Caching;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace api.tests.Controllers;
 
@@ -415,6 +416,32 @@ public class AuthControllerTests
         var okResult = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<LoginResponse>(okResult.Value);
         Assert.Equal("admin@bfstats.io", response.User.Email);
+    }
+
+    [Fact]
+    public async Task Login_DiscordInvalidGrant_ReturnsUnauthorized()
+    {
+        var config = Substitute.For<IConfiguration>();
+        var tokenService = Substitute.For<ITokenService>();
+        var refreshTokenService = Substitute.For<IRefreshTokenService>();
+        var logger = Substitute.For<ILogger<AuthController>>();
+        var discordAuth = Substitute.For<IDiscordAuthService>();
+        discordAuth.ExchangeCodeForUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>())
+            .Throws(new UnauthorizedAccessException(
+                "Failed to exchange Discord authorization code: BadRequest - {\"error\": \"invalid_grant\"}"));
+
+        var controller = new AuthController(_dbContext, discordAuth, logger, tokenService, refreshTokenService, Substitute.For<IAccountService>(), Substitute.For<IPasswordHashService>(), Substitute.For<IEmailHashService>(), Substitute.For<IPasswordResetService>(), Substitute.For<ICacheService>(), config)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+
+        var result = await controller.Login(new LoginRequest
+        {
+            DiscordCode = "spent-code",
+            RedirectUri = "https://bfstats.io/auth/discord/callback"
+        });
+
+        Assert.IsType<UnauthorizedObjectResult>(result);
     }
 
     [Fact]

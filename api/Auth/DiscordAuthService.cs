@@ -91,8 +91,19 @@ public class DiscordAuthService(
         if (!response.IsSuccessStatusCode)
         {
             var errorContent = await response.Content.ReadAsStringAsync();
-            logger.LogError("Discord token exchange failed: {StatusCode} - {Error} - RedirectUri: {RedirectUri}",
-                response.StatusCode, errorContent, redirectUri);
+            // Discord 400 invalid_grant is a spent, expired, or replayed one-time
+            // code — the caller gets 401. Error would page Seq; Warning matches
+            // GetDiscordUserAsync's 4xx path. 5xx is Discord itself.
+            if ((int)response.StatusCode >= 500)
+            {
+                logger.LogError("Discord token exchange failed: {StatusCode} - {Error} - RedirectUri: {RedirectUri}",
+                    response.StatusCode, errorContent, redirectUri);
+            }
+            else
+            {
+                logger.LogWarning("Discord token exchange failed: {StatusCode} - {Error} - RedirectUri: {RedirectUri}",
+                    response.StatusCode, errorContent, redirectUri);
+            }
             throw new UnauthorizedAccessException($"Failed to exchange Discord authorization code: {response.StatusCode} - {errorContent}");
         }
 

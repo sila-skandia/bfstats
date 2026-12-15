@@ -98,7 +98,9 @@ public class AuthController(
         }
         catch (UnauthorizedAccessException ex)
         {
-            logger.LogWarning(ex, "Authentication failed");
+            // Do not attach `ex`: Seq bfstats/Exceptions matches `@Exception is not null`,
+            // and a spent Discord code is an expected 401, not an application failure.
+            logger.LogWarning("Authentication failed: {Message}", ex.Message);
             return Unauthorized(new { message = "Invalid authentication credentials" });
         }
         catch (Exception ex)
