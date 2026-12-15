@@ -59,3 +59,13 @@ On a well-connected soldier that is tens of thousands of relationships. Neo4j on
 - Third query: edges among the discovered names only, via pairwise `Player.name` seeks (`UNWIND` × `UNWIND` + `MATCH (p1 {name: a})-[r]-(p2 {name: b})`). That restores ally cliques and hover edges in `MmPlayerNetworkVisualizer` without expanding every `PLAYED_WITH` neighbour and filtering with `IN`.
 
 Cache remains 15 minutes (`CachedPlayerRelationshipService`).
+
+## Inner-ring pairwise (follow-up, 2026-12-07)
+
+Seq Slow **09:52Z 12-07**. Chrome `GET /stats/relationships/players/watchcollector/network-graph?depth=2&maxNodes=120` **27.5s / HTTP 200** TraceId `5979f77a9bbbe2747a6f467faa58ff31`. Same-second depth=1 for the same player was **663ms**. The September rewrite above is live; the remaining cost is C(n,2) PLAYED_WITH seeks over center + 15 allies + up to 75 FoF (~91 names, 4095 pairs) on Neo4j's 512Mi pagecache.
+
+Change: keep FoF as hop edges from the CALL subquery, and run the pairwise clique query only on the inner ring (center + top allies, 16 names, 120 pairs). Information hop log:
+
+`Network graph hops for {PlayerName}: allies={AlliesMs}ms/{AllyCount}, fof={FofMs}ms/{FofCount}, edges={EdgesMs}ms/{EdgeCount} innerRing={InnerRingCount}, total={TotalMs}ms/{NodeCount} nodes`
+
+A still >=10s page whose new log shows `edges` still >=10s on the inner ring is a new bug — do not put FoF names back into the pairwise list. Do not raise Neo4j pagecache/heap from this page. Do not reopen closed **#67**.
