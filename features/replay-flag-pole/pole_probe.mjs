@@ -1,35 +1,59 @@
-// Run from the repo root: node features/replay-flag-pole/pole_probe.mjs <base url> <tag>
-// with the recording at <viewer>/replays/h.ndjson (5txd9vj8ap). Frames go to $OUT (default: cwd).
+// From the repo root, with the Hellendoorn recording in the viewer's replays/:
+// OUT=/tmp node features/replay-flag-pole/pole_probe.mjs http://localhost:5273 [webgl|remaster]
+import assert from 'node:assert/strict';
 import { chromium } from '../../ui/node_modules/playwright/index.mjs';
 import { GPU_ARGS } from '../../tools/bf1942-models/gpu_args.mjs';
+
 const OUT = process.env.OUT || '.';
-const [BASE, TAG] = process.argv.slice(2);
+const [base, tag = 'webgl'] = process.argv.slice(2);
+const remaster = tag === 'remaster';
 const browser = await chromium.launch({ args: GPU_ARGS });
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-page.on('pageerror', e => console.log('pageerror', e.message));
-page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load|ERR_CONN/.test(m.text())) console.log('console', m.text().slice(0, 200)); });
-await page.goto(`${BASE}/map.html?mod=xpack2&map=Hellendoorn&replay=replays/h.ndjson&shots&mute`, { waitUntil: 'load', timeout: 600000 });
-await page.waitForFunction(() => window.replay?.statusLine, null, { timeout: 600000, polling: 500 });
-const name = await page.evaluate(() => { const r = window.replay; r.playing = false;
-  const by = r.captureByName?.byName; return null; });
-const pole = await page.evaluate(() => {
-  const flags = window.__captureRings ? null : null;
-  const sc = window.__scene; let hit = null;
-  sc.traverse(o => { if (!hit && o.userData?.kind === 'flagAnchor' && /hellendoorn/i.test(o.parent?.name || '')) hit = o.parent; });
-  if (!hit) { const names = []; sc.traverse(o => { if (o.userData?.kind === 'flagAnchor') names.push(o.parent?.name); }); return { names }; }
-  hit.updateWorldMatrix(true, false); const p = hit.getWorldPosition(new window.__THREE.Vector3());
-  return { name: hit.name, p: [p.x, p.y, p.z] };
-});
-console.log('pole', JSON.stringify(pole));
-for (const at of [105, 112.5, 116, 119.5, 125]) {
-  await page.evaluate(([at, p]) => { const r = window.replay; r.playing = false; r.seek(at);
-    const cam = r.camera; cam.setMode?.('free');
-    cam.free.pos.set(p[0] + 14, p[1] + 5, p[2] + 14); cam.free.yaw = Math.atan2(14, 14); cam.free.pitch = -0.08; }, [at, pole.p]);
-  await page.waitForTimeout(2500);
-  await page.evaluate(([p]) => { const cam = window.replay.camera; cam.free.pos.set(p[0] + 14, p[1] + 5, p[2] + 14); cam.free.yaw = Math.atan2(14, 14); cam.free.pitch = -0.08; }, [pole.p]);
-  await page.waitForTimeout(800);
-  const st = await page.evaluate(() => ({ t: +window.replay.time.toFixed(2), slide: window.__flagPoleSlide?.state?.() ?? 'no hook', mode: window.replay.camera.mode }));
-  console.log(at, JSON.stringify(st));
-  await page.screenshot({ path: `${OUT}/pole_${TAG}_${at}.png` });
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  page.on('pageerror', e => console.error(e.message));
+  const recording = 'replays/hellendoorn-5txd9vj8ap.ndjson';
+  await page.goto(`${base}/map.html?mod=xpack2&map=Hellendoorn&replay=${recording}&shots&mute&remaster=${+remaster}`);
+  await page.waitForFunction(() => window.replay?.statusLine, null, { timeout: 120000 });
+  assert.equal(await page.evaluate(() => !!window.__renderer.isWebGPURenderer), remaster);
+
+  // A cancelled take, a neutral point taken, then a held point lost and retaken.
+  for (const [name, at, team, label] of [
+    ['Hellendoorn', 96, 0, '9s'],
+    ['Hellendoorn', 105, 0, null],
+    ['Hellendoorn', 112.5, 0, '9s'],
+    ['Hellendoorn', 116, 0, '5s'],
+    ['Hellendoorn', 119.5, 0, '2s'],
+    ['Hellendoorn', 125, 1, null],
+    ['AxisBase', 659.5, 1, '5s'],
+    ['AxisBase', 669.5, 0, '5s'],
+    ['AxisBase', 675, 2, null],
+  ]) {
+    await page.evaluate(({ name, at }) => {
+      const r = window.replay;
+      r.playing = false;
+      r.seek(at);
+      const p = window.__scene.getObjectByName(name).getWorldPosition(new window.__THREE.Vector3());
+      r.camera.setMode('free');
+      const cam = r.camera.free;
+      cam.pos.set(p.x + 14, p.y + 5, p.z + 14);
+      cam.yaw = Math.PI / 4;
+      cam.pitch = -0.08;
+    }, { name, at });
+    await page.waitForTimeout(1000);
+    const actual = await page.evaluate(name => {
+      const pole = window.__scene.getObjectByName(name);
+      const anchor = pole.getObjectByProperty('name', name + '_flag');
+      const teams = [];
+      window.__scene.traverseVisible(o => {
+        if (o.isSkinnedMesh && o.userData.point === name) teams.push(...o.userData.teams);
+      });
+      const timer = window.__flagPoleTimer.state().find(t => t.name === name);
+      return { height: anchor.position.y, teams, label: timer?.label ?? null };
+    }, name);
+    console.log(name, at, actual);
+    await page.screenshot({ path: `${OUT}/pole_${tag}_${at}.png` });
+    assert.deepEqual(actual, { height: 8.2, teams: team ? [team] : [], label });
+  }
+} finally {
+  await browser.close();
 }
-await browser.close();

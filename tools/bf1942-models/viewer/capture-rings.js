@@ -347,8 +347,8 @@ export function createCaptureRings(page) {
 
   /** A control point's capture progress, whatever the mode draws of it:
    *  `{ kind, team, fraction }` or null. The rings show it only in
-   *  ObjectiveMode (`shown`); the replay's flag pole shows it in every mode
-   *  (flag-pole-slide.js). */
+   *  ObjectiveMode (`shown`). The replay timer uses it in every mode
+   *  (flag-pole-timer.js). */
   function progressFor(name) {
     let p = null;
     if (source === 'solo') {
