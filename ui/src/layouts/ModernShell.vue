@@ -7,7 +7,6 @@ import MmOmnisearchModal from '@/components/v4/MmOmnisearchModal.vue'
 import { useAuth } from '@/composables/useAuth'
 import { isNavigating } from '@/composables/useNavProgress'
 import '../styles/modern-minimal.css'
-import radioHudIcon from '@/assets/radio-hud.webp'
 import arcadeHudIcon from '@/assets/arcade-hud-icon.webp'
 
 const MmRadioCommoRose = defineAsyncComponent(() => import('@/components/v4/MmRadioCommoRose.vue'))
@@ -264,23 +263,9 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
         </svg>
       </button>
 
-      <button
-        type="button"
-        class="mm-radio-trigger-btn"
-        title="BF1942 Radio Comms (Press R or F8)"
-        aria-label="Open BF1942 Radio"
-        @click="showRadio = !showRadio"
-      >
-        <img
-          :src="radioHudIcon"
-          alt="BF1942 Radio"
-          class="mm-radio-trigger-btn__icon"
-          width="75"
-          height="21"
-          draggable="false"
-        />
-        <span class="mm-radio-trigger-btn__hint">R</span>
-      </button>
+      <a class="mm-remaster-link" href="https://bf42remastered.com/">
+        BF42 remastered
+      </a>
 
       <MmHeaderAuth />
     </header>
@@ -450,57 +435,28 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
   filter: brightness(1.12);
 }
 
-.mm-radio-trigger-btn {
+.mm-remaster-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid transparent;
-  padding: 2px 4px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
-  flex-shrink: 0;
-}
-
-.mm-radio-trigger-btn:hover {
-  background: var(--mm-bg-soft);
-  border-color: var(--mm-rule);
-}
-
-.mm-radio-trigger-btn__icon {
-  display: block;
-  height: 21px;
-  width: auto;
-  image-rendering: pixelated;
-  vertical-align: middle;
-  border-radius: 3px;
-  pointer-events: none;
-  transition: filter 0.12s ease, transform 0.12s ease;
-}
-
-.mm-radio-trigger-btn:hover .mm-radio-trigger-btn__icon {
-  filter: brightness(1.2) drop-shadow(0 0 5px rgba(125, 163, 76, 0.45));
-}
-
-.mm-radio-trigger-btn:active .mm-radio-trigger-btn__icon {
-  transform: translateY(1px);
-  filter: brightness(0.95);
-}
-
-.mm-radio-trigger-btn__hint {
-  font-family: var(--mm-font-mono);
-  font-size: 9px;
-  color: var(--mm-ink-muted);
-  border: 1px solid var(--mm-rule);
-  padding: 1px 4px;
+  justify-content: center;
+  min-height: 32px;
+  padding: 2px 10px;
+  border: 1px solid var(--mm-accent);
   border-radius: 2px;
-  line-height: 1.2;
+  color: var(--mm-accent-soft);
+  font-family: var(--mm-font-display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.mm-radio-trigger-btn:hover .mm-radio-trigger-btn__hint {
-  color: var(--mm-ink);
-  border-color: var(--mm-ink-muted);
+.mm-remaster-link:hover,
+.mm-remaster-link:focus-visible {
+  background: var(--mm-accent);
+  color: var(--mm-highlight-ink);
 }
 
 .mm-foot__link-btn {
@@ -519,12 +475,22 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
   color: var(--mm-ink);
 }
 
-@media (max-width: 640px) {
-  .mm-radio-trigger-btn {
-    padding: 2px;
+@media (min-width: 881px) and (max-width: 1024px) {
+  .mm-topbar { column-gap: 12px; }
+  .mm-nav { gap: 20px; }
+  .mm-topbar .mm-search { min-width: 180px; }
+}
+
+@media (max-width: 460px) {
+  .mm-topbar { column-gap: 8px; }
+  .mm-remaster-link {
+    max-width: 88px;
+    padding-inline: 7px;
+    white-space: normal;
   }
-  .mm-radio-trigger-btn__hint {
-    display: none;
-  }
+}
+
+@media (max-width: 360px) {
+  .mm-brand__mark { display: none; }
 }
 </style>
