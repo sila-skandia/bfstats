@@ -48,4 +48,61 @@ results.joined = summary(parseRecording(text([status(0, 1), kill(30, 0, 1), stat
 // Two rounds, no kills in either: the first, as before.
 results.quiet = summary(parseRecording(text([status(0, 3), status(5, 1), status(100, 2), status(110, 3), status(130, 1)])));
 
+// Arnhem 93kmkqhqzc. The camera used to stare at the empty room while
+// loading, then seek to three seconds before play and stare at it again.
+const imp = name => import(pathToFileURL(path.join(viewer, name)).href);
+const [THREE, { ReplayCamera }, { ReplaySoldiers }, { ReplayPlayer }] = await Promise.all([
+  imp('vendor/three.module.js'), imp('replay-camera.js'), imp('replay-bodies.js'), imp('replay.js'),
+]);
+const rec = parseRecording(text([
+  { k: 'roster', t: 0, p: [[5, 2, 0, 'rec', 1]] },
+  status(1.51, 3), status(66.241, 1),
+  ev(66.636, 'control', { pid: 5, netId: 868 }),
+  { k: 'o', t: 66.636, id: 868, gid: 1, tmpl: 'BritishSoldier', tid: 1, team: 2 },
+  { k: 's', t: 66.721, o: [[868, 767, 16, 642, 0, 0, 0, 1]] },
+  { k: 's', t: 67.721, o: [[868, 767, 16, 644, 0, 0, 0, 1]] },
+  { k: 'end', t: 120 },
+]));
+const camera = new THREE.PerspectiveCamera();
+let covered = true;
+const player = Object.assign(Object.create(ReplayPlayer.prototype), {
+  ctx: { camera, waitingToShow: () => covered, hideBakedVehicles() {} },
+  rec, followPid: 5, recordingPids: [5], kills: [], assets: {},
+  time: 0, lastFiredTime: 0, speed: 1, playing: true, hulls: new Map(), entities: [], markers: [],
+  props: { load() {}, update() {} }, flights: { async load() {}, update() {} }, feed: { update() {} },
+  ui: { timeline: { takeScrub: () => null, plan() {} }, update() {}, status() {}, renderFeed() {}, activity() {} },
+});
+player.camera = new ReplayCamera(player);
+// Capture what the real loader warms. Its network timeouts need not
+// keep node running after these immediately resolved loads.
+let warmed;
+player.soldiers = { available: true, async warmAt(_, t) { warmed = t; } };
+const timeout = globalThis.setTimeout;
+globalThis.setTimeout = (...args) => timeout(...args).unref();
+try {
+  results.link = [];
+  for (const t of [0, 45, 75]) {
+    globalThis.location = { search: '?t=' + t };
+    await player.load();
+    results.link.push([player.time, warmed]);
+  }
+  delete globalThis.location;
+  await player.load();
+} finally {
+  globalThis.setTimeout = timeout;
+}
+const from = player.time;
+player.soldiers = new ReplaySoldiers(player);
+player.update(0.1);
+const eye = camera.position.clone();
+results.arnhem = {
+  from, warmed, covered: player.time, rate: player.feedRate(), target: player.camera.target?.kind,
+  drawn: player.soldiers.drawn.map(a => a.pid), unknown: playFromOf(rec, 6),
+  late: playFromOf({ ...rec, roundStarted: 61 }, 5),
+};
+covered = false;
+for (let i = 0; i < 10; i++) player.update(0.1);
+results.arnhem.moved = eye.distanceTo(camera.position);
+results.arnhem.errors = player.guard.report();
+
 console.log(JSON.stringify(results));

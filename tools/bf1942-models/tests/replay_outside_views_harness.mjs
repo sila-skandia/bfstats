@@ -190,6 +190,49 @@ play(7.1, 9);
 results.foot = { ...shot(), mode: camera.mode, aim: camera.footChase.aim, hidePid: camera.hidePid,
                  lookAt: r3(camera.footChase.aimAt.toArray()), offAxis: offAxis(camera.footChase.aimAt) };
 
+// Arnhem 93kmkqhqzc at 2:55: a wall 1.49 m along the orbit hid the
+// followed soldier, though his name tag was drawn over it.
+{
+  camera.setMode('orbit');
+  camera.snap();
+  play(9, 9);
+  const at = camera.target.point;
+  const back = cam.position.clone().sub(at).setY(0).normalize();
+  const view = () => ({
+    back: +cam.position.clone().sub(at).dot(back).toFixed(3),
+    range: +cam.position.distanceTo(at).toFixed(3),
+    offAxis: offAxis(at),
+  });
+  const clear = view();
+  let wall = 1.4;
+  let ceiling = Infinity;
+  player.ctx.guns = { collider: {
+    cast(x, y, z, dx, dy, dz, reach) {
+      const side = (wall - (x - at.x) * back.x - (z - at.z) * back.z) / (dx * back.x + dz * back.z);
+      const t = Math.min(side, (ceiling - y + at.y) / dy);
+      return t > 0 && t < reach ? { t } : null;
+    },
+  } };
+  play(9.1, 9.1);
+  const blocked = view();
+  wall = Infinity;
+  play(9.2, 9.2);
+  const leaving = view();
+  play(9.3, 10);
+  const clearAgain = view();
+  wall = 0.25;
+  play(10.1, 10.1);
+  const tight = view();
+  ceiling = 1.2;
+  play(10.2, 10.2);
+  const underRoof = view();
+  camera.snap();
+  wall = ceiling = Infinity;
+  play(8, 8);
+  results.orbitWall = { clear, blocked, leaving, clearAgain, tight, underRoof, afterSeek: view() };
+  delete player.ctx.guns;
+}
+
 // --- the server's temporary camera behind the rocket (CAM-4) -----------------------------
 player.followPid = 4;
 camera.followChanged();

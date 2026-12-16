@@ -6,8 +6,8 @@ that hold every round a one-level server played: owlserver's q8uwcxrjcg is two
 empty rounds, a round heph waited out alone, then the 1v1 that began when the
 second player joined and the server reset the round. Read as its first round
 it "ended" at 1220 s and every kill after was dropped (no kill feed, no body
-fell). The viewer takes the round with the most score events, and opens
-playback a few seconds before its play when other rounds come first
+fell). The viewer takes the round with the most score events. After a long
+wait it starts on the opening spawn or just before play if none was seen
 (features/server-replay-recorder/README.md, "One file a round").
 
 Run under node through `replay_played_round_harness.mjs`.
@@ -59,6 +59,26 @@ class ReplayPlayedRoundTests(unittest.TestCase):
     def test_rounds_with_no_score_take_the_first(self) -> None:
         quiet = self.results["quiet"]
         self.assertEqual((quiet["started"], quiet["ended"], quiet["playFrom"]), (5, 100, 0))
+
+    def test_long_pregame_opens_on_the_followed_soldier(self) -> None:
+        opening = self.results["arnhem"]
+        self.assertEqual(opening["from"], 66.721)
+        self.assertEqual(opening["warmed"], opening["from"])
+        self.assertEqual((opening["target"], opening["drawn"]), ("soldier", [5]))
+        self.assertGreater(opening["moved"], 1)
+        self.assertFalse(opening["errors"])
+
+    def test_a_link_chooses_both_the_time_and_the_bodies_to_load(self) -> None:
+        self.assertEqual(self.results["link"], [[0, 0], [45, 45], [75, 75]])
+
+    def test_loading_screen_holds_the_replay_clock(self) -> None:
+        opening = self.results["arnhem"]
+        self.assertEqual((opening["covered"], opening["rate"]), (opening["from"], 0))
+
+    def test_no_opening_soldier_keeps_the_round_lead_in(self) -> None:
+        opening = self.results["arnhem"]
+        self.assertAlmostEqual(opening["unknown"], 63.241)
+        self.assertEqual(opening["late"], 58)
 
 
 if __name__ == "__main__":

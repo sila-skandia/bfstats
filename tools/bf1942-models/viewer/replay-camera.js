@@ -448,6 +448,7 @@ export class ReplayCamera {
     this.lastPos = new THREE.Vector3();
     this.lastLook = new THREE.Vector3();
     this.lastLife = null;
+    this.orbitLimit = Infinity;  // metres while pulled in by a wall
     this.valid = false;
     // Free.
     this.free = { pos: new THREE.Vector3(), yaw: 0, pitch: 0 };
@@ -1180,7 +1181,12 @@ export class ReplayCamera {
     // A new target (another player, his seat, his death) or a new mode:
     // carry the last view and let it ease out, unless the new one is far.
     const key = target.key ?? target.life;
-    if (key !== this.lastLife) {
+    const changed = key !== this.lastLife || !this.valid;
+    if (changed) this.orbitLimit = Infinity;
+    // Correct the destination before measuring the glide. Its look point
+    // can still be in the previous room while moving to another player.
+    if (target.life?.soldier) this.clearFootOrbit(target.point, desired, dt);
+    if (changed) {
       if (this.valid && this.lastLook.distanceTo(target.point) < CUT) {
         this.carryPos.copy(this.lastPos).sub(desired);
         this.carryLook.copy(this.lastLook).sub(target.point);
@@ -1200,6 +1206,38 @@ export class ReplayCamera {
     cam.lookAt(this.lastLook);
     this.lastPos.copy(cam.position);
     this.valid = true;
+  }
+
+  /** Keep a wall between the camera and a soldier out of the shot (Arnhem
+   *  93kmkqhqzc, 2:55). Pull in immediately, then ease back out to the
+   *  viewer's own zoom when clear. Never change the requested angles. */
+  clearFootOrbit(point, eye, dt) {
+    const collider = this.player.ctx.guns?.collider;
+    if (typeof collider?.cast !== 'function') return;
+    this.keepAbove(eye);
+    const ray = _v2.subVectors(eye, point);
+    const reach = ray.length();
+    if (!(reach > 0)) return;
+    ray.divideScalar(reach);
+    const hit = collider.cast(point.x, point.y, point.z, ray.x, ray.y, ray.z, reach, -1);
+    // Leave a centimetre along the orbit even when touching the wall:
+    // looking straight down loses the heading.
+    let limit = Number.isFinite(hit?.t) && hit.t < reach ? Math.max(0.01, hit.t - FOOT_WALL_MARGIN) : reach;
+    if (limit > this.orbitLimit) limit += (this.orbitLimit - limit) * Math.exp(-dt / SMOOTH);
+    this.orbitLimit = limit < reach - 0.001 ? limit : Infinity;
+    if (limit >= reach) return;
+
+    // With his back against a wall, lift the eye along it instead of
+    // pushing the lens inside his body. Check the ceiling on the way up.
+    if (limit < DIST_MIN) {
+      ray.multiplyScalar(limit);
+      ray.y += DIST_MIN - limit;
+      const raised = ray.length();
+      ray.divideScalar(raised);
+      const roof = collider.cast(point.x, point.y, point.z, ray.x, ray.y, ray.z, raised, -1);
+      limit = Number.isFinite(roof?.t) && roof.t < raised ? Math.max(FOOT_WALL_MIN, roof.t - FOOT_WALL_MARGIN) : raised;
+    }
+    eye.copy(point).addScaledVector(ray, limit);
   }
 
   /**

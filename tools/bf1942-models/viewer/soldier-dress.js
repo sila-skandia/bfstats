@@ -138,7 +138,8 @@ export function createSoldierDress(ctx) {
     return null;
   }
 
-  function loadPart(glb, bases) {
+  function loadPart(glb, first) {
+    const bases = [first, ...ctx.bases().filter(base => base !== first)];
     const key = `${bases.join('|')}|${glb}`;
     if (!parts.has(key)) {
       parts.set(key, (async () => {
@@ -154,6 +155,13 @@ export function createSoldierDress(ctx) {
     return parts.get(key);
   }
 
+  /** Fetch a kit's worn parts into the same cache dress() reads, without
+   *  building or cloning a figure. */
+  async function warm(kitName) {
+    const found = await kitRow(kitName);
+    if (found) await Promise.all(wornGrafts(found.row).map(g => loadPart(g.glb, found.base)));
+  }
+
   /**
    * Hang `kitName`'s worn parts on `root`'s bones. `still()` is asked after
    * every await, so a figure disposed while its parts were in flight is not
@@ -162,10 +170,9 @@ export function createSoldierDress(ctx) {
   async function dress(root, kitName, still = () => true) {
     const found = await kitRow(kitName);
     if (!found || !root || !still()) return 0;
-    const bases = [found.base, ...ctx.bases().filter(b => b !== found.base)];
     let hung = 0;
     for (const graft of wornGrafts(found.row)) {
-      const source = await loadPart(graft.glb, bases);
+      const source = await loadPart(graft.glb, found.base);
       // The level's paint over the part (`level-skin.js`: a winter level's
       // white helmet), on the cached part every wearer copies.
       if (source) await wearPagePaint(source);
@@ -197,5 +204,5 @@ export function createSoldierDress(ctx) {
     return hung;
   }
 
-  return { dress, kitRow, undress };
+  return { dress, warm, kitRow, undress };
 }

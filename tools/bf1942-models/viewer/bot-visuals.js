@@ -618,6 +618,9 @@ export function createBotVisuals(page) {
     return null;
   };
 
+  // buildHeld also waits for the kit before putting the body on stage.
+  botBodies.warmKit = kit => page.soldierDress?.warm?.(kit);
+
   /** Put a built body on `vis`, in place of the one it wore. */
   function wear(vis, bot, built) {
     const old = vis.rig?.scene ?? null;

@@ -316,10 +316,16 @@ class ReplayPlayer {
   // it to switch unless I tell it to"). Going on to the killer is the Auto
   // camera's (replay-director.js), which is the opt-in.
 
+  /** Keep drawing the opening frame under the loading picture so the
+   *  models can finish building without the round running ahead. */
+  clockHeld() {
+    return this.ui.scrubbing || this.ctx.waitingToShow?.();
+  }
+
   /** How fast the game's message log runs against the page's clock: the
    *  replay's speed while it plays, still while it is paused or dragged. */
   feedRate() {
-    if (this.ui.scrubbing) return 0;
+    if (this.clockHeld()) return 0;
     // Driven by another clock (`drive`): its rate, so the smoke, the fires,
     // the explosions and the rounds in the air run as its picture does.
     if (this.drivenRate !== null && this.drivenRate !== undefined) return this.drivenRate;
@@ -619,15 +625,19 @@ class ReplayPlayer {
     // A soldier alive before the recording began took no kit it saw: his kit
     // from his own recorded states (`inferKits`), before any body is built.
     extra('the inferred kits', () => inferKits(this.rec, loadouts));
-    // Every soldier's body, those alive where the replay opens first (a shared
-    // link's `?t=`, else the start), loading alongside the models and waited
-    // for below (replay-bodies.js `warmAt`): a first seek drew no soldier for
-    // seconds while they came in.
-    const opensAt = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('t')) : NaN;
-    let bodiesStatus = '';
+    // Frames already run during load. Start building the opening bodies
+    // and place the camera at the same instant. A link can name a moment
+    // explicitly, and a paused clip or school has its own clock.
+    const params = new URLSearchParams(globalThis.location?.search);
+    const at = params.has('t') ? Number(params.get('t')) : NaN;
+    const opening = Number.isFinite(at) && at >= 0 ? Math.min(at, this.rec.duration)
+      : this.playing ? playFromOf(this.rec, this.followPid) : this.time;
+    this.time = this.lastFiredTime = opening;
+    // Warm the opening soldiers first, alongside the vehicle models.
+    let bodiesDone = 0, bodiesTotal = 0;
     const openingBodies = this.soldiers?.available
-      ? this.soldiers.warmAt(loadouts, Number.isFinite(opensAt) && opensAt > 0 ? opensAt : 0,
-        (done, total) => { bodiesStatus = total ? `loading soldiers ${done}/${total}` : ''; })
+      ? this.soldiers.warmAt(loadouts, opening,
+        (done, total) => { bodiesDone = done; bodiesTotal = total; })
       : null;
     // A kit nobody picked up all round has no pickup (0x23) to mark it — a
     // cola machine's standing bottles — and read as a hull it 404'd a model
@@ -665,7 +675,6 @@ class ReplayPlayer {
     const templates = [...new Set(hullLives.map(l => l.tmpl))];
     const models = new Map();
     let done = 0;
-    this.ui.status(`loading ${templates.length} models`);
     // The plain soldier fallback: one (soldier, weapon) pose pair per pair
     // present, plus its gait clips, cached per pair in replay-assets.js.
     const soldierPairs = [...new Set(
@@ -673,17 +682,23 @@ class ReplayPlayer {
     )];
     let poseDone = 0;
     const poses = new Map();
+    const progress = text => {
+      this.ui.status(text);
+      const total = templates.length + soldierPairs.length + bodiesTotal;
+      this.loadingProgress = { text, fraction: total ? (done + poseDone + bodiesDone) / total : 0 };
+    };
+    progress(`loading ${templates.length} models`);
     await Promise.all([
       ...templates.map(async name => {
         const [normal, wreck] = await Promise.all([this.assets.model(name), this.assets.model(`${name}.wreck`)]);
         models.set(name, { normal, wreck });
-        this.ui.status(`loading models ${++done}/${templates.length}`);
+        progress(`loading models ${++done}/${templates.length}`);
       }),
       ...soldierPairs.map(async key => {
         const [soldier, weapon] = key.split('|');
         const [pose, gaitClips] = await Promise.all([this.assets.posePair(soldier, weapon), this.assets.gaitClipsFor(weapon)]);
         poses.set(key, pose ? { pose, gaitClips } : null);
-        this.ui.status(`loading gaits ${++poseDone}/${soldierPairs.length}`);
+        progress(`loading gaits ${++poseDone}/${soldierPairs.length}`);
       }),
     ]);
 
@@ -700,7 +715,7 @@ class ReplayPlayer {
     // slow network's late ones then come in as they land.
     if (openingBodies) {
       let waited = false;
-      const tick = setInterval(() => { if (bodiesStatus) this.ui.status(bodiesStatus); }, 250);
+      const tick = setInterval(() => { if (bodiesTotal) progress(`loading soldiers ${bodiesDone}/${bodiesTotal}`); }, 250);
       await Promise.race([openingBodies.catch(() => 0), new Promise(resolve => setTimeout(() => { waited = true; resolve(); }, BODY_WAIT_MS))]);
       clearInterval(tick);
       if (waited) console.warn(`replay: the soldiers' bodies took over ${BODY_WAIT_MS / 1000} s; the rest come in as they load`);
@@ -708,6 +723,7 @@ class ReplayPlayer {
 
     // Each hull is built when the round first has it (`buildHulls`), not all
     // of them before it shows: a 45-minute round has 562, 0.4 s of building.
+    progress('preparing the replay');
     // Which board each template is on (models.json's category), for the
     // Accuracy board's vehicles whose guns the weapon table files elsewhere.
     const catalogue = await this.assets.catalogue?.();
@@ -1167,7 +1183,7 @@ class ReplayPlayer {
     const scrub = guard.run('the timeline', () => this.ui.timeline.takeScrub(), null);
     if (scrub !== null) this.seek(scrub);
     const prevT = this.lastFiredTime;
-    if (this.playing && !this.ui.scrubbing) {
+    if (this.playing && !this.clockHeld()) {
       this.time = Math.min(this.rec.duration, this.time + dt * this.speed);
       if (this.time >= this.rec.duration) this.playing = false;
     }
@@ -1520,12 +1536,6 @@ export function createReplayController(ctx) {
     if (typeof window !== 'undefined') window.replay = player;
     extra("the page's additions to the replay bar", () => ctx.opened?.(player));
     await player.load();
-    // A file that holds rounds before the one it was recorded for (a server
-    // on one level writes them all into one file, replay-recording.js
-    // `playedRound`) opens where that round's play begins, not on the empty
-    // server before it. A link's own moment (`?t=`) still wins.
-    const from = playFromOf(rec);
-    if (from > 0) player.seek(from);
     return player;
   }
 

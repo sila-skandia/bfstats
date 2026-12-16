@@ -221,14 +221,24 @@ export function playedRound(lines) {
 
 /** Dead air longer than this before the recorded round is skipped. */
 const DEAD_AIR = 60;
+/** Seconds either side of the round start to frame its opening. */
+const OPENING_WINDOW = 3;
 
-/** Where playback opens: a few seconds before the recorded round's play
- *  begins when more than `DEAD_AIR` of other rounds or an empty server come
- *  before it, else 0. */
-export function playFromOf(rec) {
+/** Skip a long pregame or earlier rounds. When the followed player spawns
+ *  as play begins, open on his first recorded position. Otherwise keep the
+ *  round's lead-in, even if he joins much later. */
+export function playFromOf(rec, followPid = null) {
   const start = rec.roundStarted;
   if (!Number.isFinite(start) || start <= DEAD_AIR) return 0;
-  return Math.max(0, Math.min(start - 3, rec.duration));
+  if (followPid !== null) {
+    for (const life of soldierLivesOf(rec, followPid)) {
+      if (!life.keys.length || life.created < start) continue;
+      const t = sampleTime(life.keys, 0);
+      if (t >= start && t <= start + OPENING_WINDOW && t < rec.duration && t < life.destroyed
+          && controlledAt(rec, followPid, t) === life.nid && isReplicated(life, t)) return t;
+    }
+  }
+  return Math.max(0, Math.min(start - OPENING_WINDOW, rec.duration));
 }
 
 function qmul(a, b) {

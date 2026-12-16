@@ -56,6 +56,19 @@ class ReplayBodyWarmTests(unittest.TestCase):
     def test_without_bodies_nothing_loads(self) -> None:
         self.assertEqual(self.results["noBodies"], 0)
 
+    def test_the_followed_players_current_pose_is_requested_first(self) -> None:
+        poses = [s for s in self.results["opening"]["primed"] if s.endswith(".pose.glb")]
+        self.assertEqual(poses[0], "BritishSoldier__StenMK5.pose.glb")
+
+    def test_only_the_kits_worn_at_the_opening_are_fetched_once(self) -> None:
+        self.assertEqual(self.results["at0"]["kits"], [])
+        self.assertEqual(self.results["at350"]["kits"], ["GB_Medic", "GB_Assault"])
+
+    def test_the_opening_body_needs_no_more_downloads_to_appear_dressed(self) -> None:
+        opening = self.results["opening"]
+        self.assertEqual(opening["worn"], {"head": 1, "hip": 1})
+        self.assertEqual(opening["late"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

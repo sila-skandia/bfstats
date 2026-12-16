@@ -448,6 +448,7 @@ export function createLevel(page) {
     // is usually the last share of the bar to fill.
     const serverWait = page.params.has('relay') ? page.serverPlayWait : null;
     if (serverWait) load.step('server', { label: "the server's world", weight: 20 });
+    page.holdForReplay?.(load);
     // The last level's briefing must not survive into this one's load screen;
     // the report below puts this level's own text up when it lands.
     load.briefing(null);

@@ -667,9 +667,10 @@ export class ReplaySoldiers {
   /**
    * Every item each soldier life of the file carries, in every kit it holds
    * (`life.kits`, `kitAt`), as `[soldier template, team, weapon]`, once per
-   * pair, in the order the lives were created.
+   * pair, in the order the lives were created. At the opening, prioritise
+   * the item in hand and the kit actually worn, followed player first.
    */
-  kitItems(loadouts, at = null) {
+  kitItems(loadouts, at = null, worn = null) {
     const { rec } = this.player;
     const kits = loadouts?.kits ?? {};
     const byLower = new Map(Object.entries(kits).map(([name, entry]) => [name.toLowerCase(), entry]));
@@ -677,14 +678,20 @@ export class ReplaySoldiers {
     const out = [];
     // `at`: only the men alive then (`warmAt`).
     const alive = life => at === null || (!(life.created > at) && !(at >= life.destroyed));
+    const followed = life => at !== null && Number.isInteger(life.pid) && life.pid === this.player.followPid;
     const lives = (rec.lives ?? []).filter(life => life.soldier && alive(life))
-      .sort((a, b) => (a.created ?? 0) - (b.created ?? 0));
+      .sort((a, b) => Number(followed(b)) - Number(followed(a)) || (a.created ?? 0) - (b.created ?? 0));
     for (const life of lives) {
       const team = life.team || teamAt(rec, life.pid, life.created) || 2;
-      const names = life.kits?.length ? life.kits.map(k => k.tmpl) : [life.kitTemplate];
+      const slot = at !== null ? bodyAt(rec, life.nid, at)?.item : null;
+      const names = at !== null ? [kitAt(life, at)]
+        : life.kits?.length ? life.kits.map(k => k.tmpl) : [life.kitTemplate];
       for (const name of names) {
+        if (name) worn?.add(name);
         const entry = name ? (kits[name] ?? byLower.get(name.toLowerCase())) : null;
-        for (const w of entry?.weapons ?? []) {
+        const items = entry?.weapons ?? [];
+        const held = Number.isInteger(slot) ? items.find(w => w?.slot === slot) : null;
+        for (const w of held ? [held] : items) {
           if (!w?.weapon) continue;
           const key = `${life.tmpl ?? ''}|${team}|${w.weapon}`.toLowerCase();
           if (seen.has(key)) continue;
@@ -723,7 +730,8 @@ export class ReplaySoldiers {
     const warm = this.bodies?.warmHeld;
     const off = typeof location !== 'undefined' && /[?&]nowarm\b/.test(location.search ?? '');
     if (!warm || off || !loadouts) return 0;
-    const first = this.kitItems(loadouts, t);
+    const worn = new Set();
+    const first = this.kitItems(loadouts, t, worn);
     const key = item => item.join('|').toLowerCase();
     const seen = new Set(first.map(key));
     const queue = [...first, ...this.kitItems(loadouts).filter(item => !seen.has(key(item)))];
@@ -737,7 +745,15 @@ export class ReplaySoldiers {
         onProgress(++done, total);
       }
     };
-    await Promise.all(Array.from({ length: WARM_AT_ONCE }, worker));
+    // buildHeld waits for every worn part. On Arnhem (93kmkqhqzc) all 91
+    // poses were warm, yet no body could appear for two more seconds.
+    // Only the opening kits, one at a time alongside the poses.
+    const dress = async () => {
+      for (const kit of worn) {
+        try { await this.bodies.warmKit?.(kit); } catch { /* optional */ }
+      }
+    };
+    await Promise.all([dress(), ...Array.from({ length: WARM_AT_ONCE }, worker)]);
     return done;
   }
 

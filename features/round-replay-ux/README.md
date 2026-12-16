@@ -898,3 +898,29 @@ frame ease and the early end on input channel 9 or 10.
   F10 after it started 96 m out, from the tripod. Screenshots looked at: the
   plane centred in both views.
 
+## Opening a replay indoors (2026-12-16)
+
+On Arnhem recording `93kmkqhqzc`, the map finished loading while the replay
+was still fetching models. The viewer showed an empty room with the clock
+running from zero. Once the downloads finished it jumped to 63.241 s, still
+in that room. The followed player first appears at 66.721 s.
+
+The level loading screen now shows replay progress and keeps its existing
+timeout and Escape action. The viewer draws the opening frame underneath
+while the clock waits. After more than a minute of pregame or previous
+rounds, a followed soldier who appears within three seconds of the round
+start gets the first frame at his first recorded position. Otherwise the
+three-second lead-in stays. A link's `t` still takes precedence. The loader
+prioritises the opening players' current poses and worn kit parts, starting
+with the followed player.
+
+In the on-foot orbit, a wall between the player and the requested camera
+position pulls the camera in. In tight spaces it also rises as far as the
+ceiling permits. It eases back to the selected zoom once clear.
+
+Checked with `test_replay_played_round`, `test_replay_body_warm` and
+`test_replay_outside_views`. In Chromium with the published Arnhem recording,
+the soldier was visible on opening and the camera followed him outside.
+At 2:55, 4:00 and 16:28 the orbit showed the player where a wall previously
+filled the centre of the frame.
+

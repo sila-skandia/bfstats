@@ -1008,6 +1008,14 @@ const level = createLevel(bag(
     releaseParkedAtLoad: () => {
       if (replayLevel) letParkedVehiclesGo(levelSkins(level.currentRoot));
     },
+    // The map can finish before the recording's models. Keep the same
+    // cancellable loading picture and its normal timeout through both.
+    holdForReplay: load => {
+      if (!replayLevel || replayController) return;
+      load.step('replay', { label: 'preparing the replay', weight: 10 });
+      const ready = new Promise(resolve => { finishReplayLoad = resolve; });
+      load.hold(ready, { step: 'replay', status: () => window.replay?.loadingProgress });
+    },
   },
 ));
 // The control map: the player's own bindings, defaults first (the game's
@@ -3590,6 +3598,7 @@ let replayRoundTime = null;
 /** Set when the recording's level is not in the viewer (`unplayableReason`). */
 let replayRefused = false;
 let replayController = null;
+let finishReplayLoad = null;
 /** The dogfight school over a replayed clip (`?school`), once built. */
 let replaySchool = null;
 /** The camera the school draws the level with, while it is up: the page's
@@ -4248,6 +4257,7 @@ level.warmups.level.finally(() => { pageConsole.escMenuScreen(); });
 replayController = createReplayController({
   scene, camera, loader, bust, renderer,
   stage: document.getElementById('stage'),
+  waitingToShow: () => overlay.loadingCaptures() || overlay.briefingCaptures(),
   // The bar's date and Open button, once the replay's chrome is built, and a
   // shared recording's comments.
   opened: player => {
@@ -4562,7 +4572,8 @@ replayController = createReplayController({
 });
 if (replayUrl && !replayRefused) {
   replayController.openFromUrl(params.getAll('replay'), params.get('serverlog'))
-    .catch(error => console.warn('replay unavailable', error));
+    .catch(error => console.warn('replay unavailable', error))
+    .finally(() => finishReplayLoad?.());
   // The briefing screen gates a join, and a replay joins nothing: it goes as
   // soon as it comes up (its READY opens no spawn screen for a replay,
   // level-load.js), whenever the level's last textures let it.

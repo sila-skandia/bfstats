@@ -138,6 +138,21 @@ class ReplayOutsideViewTests(unittest.TestCase):
         self.assertEqual(f["offAxis"], 0)
         self.assertIsNone(f["hidePid"])
 
+    def test_foot_orbit_stays_on_the_soldiers_side_of_a_wall(self) -> None:
+        shot = self.results["orbitWall"]
+        self.assertEqual(shot["clear"]["range"], 6)
+        self.assertLess(shot["blocked"]["back"], 1.4)
+        self.assertLess(shot["tight"]["back"], 0.25)
+        self.assertGreater(shot["tight"]["back"], 0, "keep the orbit's heading even against the wall")
+        self.assertLess(shot["underRoof"]["range"], 1.2)
+        for view in ("blocked", "tight"):
+            self.assertGreater(shot[view]["range"], 1, "leave room to see the soldier")
+            self.assertEqual(shot[view]["offAxis"], 0)
+        self.assertLess(shot["blocked"]["range"], shot["leaving"]["range"])
+        self.assertLess(shot["leaving"]["range"], 6, "ease back out when clear")
+        self.assertAlmostEqual(shot["clearAgain"]["range"], 6, delta=0.05)
+        self.assertEqual(shot["afterSeek"], shot["clear"])
+
     def test_the_creator_offers_the_games_cameras(self) -> None:
         c = self.results["creator"]
         # The replay's camera films them, as it films his eyes, in the mode
