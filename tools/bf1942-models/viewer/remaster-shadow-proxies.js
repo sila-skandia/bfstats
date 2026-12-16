@@ -264,6 +264,9 @@ export function createShadowProxies(scene) {
         }
       }
     },
+    /** `o` out of its tile's proxy: it has left, or is no longer the shape
+     *  that was merged (the renderer's `dropCaster`). */
+    release,
     taken: o => taken.has(o),
     get count() { return root.children.length; },
   };

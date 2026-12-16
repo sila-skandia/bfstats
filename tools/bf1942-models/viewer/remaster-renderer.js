@@ -577,8 +577,12 @@ export async function createRemasterScene({ renderer, scene, camera, sun, hemi }
       quietShadowMaterial(scene.overrideMaterial, tune.quietShadowMaterial);
       // The batch's instances at this frame's matrices, which the main pass
       // has just brought up to date: once, before the frame's first cascade.
-      if (!batchSynced) { batchSynced = true; shadowBatch.sync(scene); }
-      try { return render(s, c); } finally { scene.matrixWorldAutoUpdate = true; cascadeWalk = false; }
+      // Inside the guard: a throw here once left the scene's matrices
+      // switched off for good, and nothing in the picture moved again.
+      try {
+        if (!batchSynced) { batchSynced = true; shadowBatch.sync(scene); }
+        return render(s, c);
+      } finally { scene.matrixWorldAutoUpdate = true; cascadeWalk = false; }
     }
     return render(s, c);
   };
@@ -661,9 +665,35 @@ export async function createRemasterScene({ renderer, scene, camera, sun, hemi }
       // a hand or a wheel is under a shadow texel long before SOLID_REACH,
       // and a soldier is thirteen such parts, each a draw in every cascade.
       const r = obj.geometry.boundingSphere?.radius ?? 1;
-      casters.push({ obj, reach: leafy ? FOLIAGE_REACH : SOLID_REACH, r });
+      casters.push({ obj, geometry: obj.geometry, reach: leafy ? FOLIAGE_REACH : SOLID_REACH, r });
       obj.castShadow = false;
     });
+  }
+  /** True when `k` is no longer the caster that was flagged: its mesh left
+   *  the scene, or holds another geometry. A replay lets the level's parked
+   *  vehicles go that way (release-geometry.js): each mesh keeps its node and
+   *  is given an empty geometry and a material that draws nothing. */
+  const gone = k => !k.obj.parent || k.obj.geometry !== k.geometry;
+  /** `casters[i]` out of the list, the batch and its proxy. A mesh still in
+   *  the scene stops casting as what it was and is flagged afresh, as what
+   *  it is now, at the next look. */
+  function dropCaster(i) {
+    const k = casters[i];
+    shadowBatch.remove(k);
+    if (k.proxied) proxies.release(k.obj);
+    if (k.obj.parent) {
+      k.obj.castShadow = false;
+      if (k.layered) k.obj.layers.disable(SHADOW_LAYER);
+      k.obj.userData.rmShadow = false;
+    }
+    casters.splice(i, 1);
+  }
+  /** Every gone caster dropped, before anything is batched or merged from
+   *  the list. Returns how many. */
+  function dropGone() {
+    let n = 0;
+    for (let i = casters.length - 1; i >= 0; i--) if (gone(casters[i])) { dropCaster(i); n++; }
+    return n;
   }
   const _p = new THREE.Vector3();
   const _lastEye = new THREE.Vector3(1e9, 0, 0);
@@ -672,7 +702,7 @@ export async function createRemasterScene({ renderer, scene, camera, sun, hemi }
     let n = 0;
     for (let i = casters.length - 1; i >= 0; i--) {
       const k = casters[i];
-      if (!k.obj.parent) { shadowBatch.remove(k); casters.splice(i, 1); continue; }
+      if (gone(k)) { dropCaster(i); continue; }
       if (k.proxied) continue;
       // The sun's shadow cameras see only SHADOW_LAYER (remaster-sky.js), so
       // a mesh casting for itself is on that layer as well as its own.
@@ -715,6 +745,39 @@ export async function createRemasterScene({ renderer, scene, camera, sun, hemi }
   let lastFlag = 0;
   let lastJudge = 0;
   let lastNodeFrame = -1;
+  // three sets itself up for each pass and puts itself back after it, with
+  // nothing to do so when the pass throws. One throw inside a shadow cascade
+  // left the renderer aimed at that cascade's map, the scene under the
+  // shadow material and its matrices switched off: every frame after it was
+  // drawn there, and the picture on screen never changed again
+  // (features/remaster-browser, "A replay that never moved"). So `render`
+  // holds three's state as the frame found it and, when the frame throws,
+  // puts it back: a throw costs that one frame.
+  const frameState = {};
+  /** What a scene pass sets on the renderer beside what `RendererUtils` saves. */
+  const PASS_STATE = ['autoClearColor', 'autoClearDepth', 'autoClearStencil', 'transparent', 'opaque', 'lighting', 'contextNode'];
+  function holdFrame() {
+    const held = THREE.RendererUtils.saveRendererAndSceneState(renderer, scene, frameState);
+    for (const key of PASS_STATE) held[key] = renderer[key];
+    held.context = renderer._currentRenderContext;
+    held.objectFunction = renderer._currentRenderObjectFunction;
+    held.xr = renderer.xr.enabled;
+    held.layers = camera.layers.mask;
+    held.sceneName = scene.name;
+    return held;
+  }
+  function restoreFrame(held) {
+    THREE.RendererUtils.restoreRendererAndSceneState(renderer, scene, held);
+    for (const key of PASS_STATE) renderer[key] = held[key];
+    renderer._currentRenderContext = held.context;
+    renderer._currentRenderObjectFunction = held.objectFunction;
+    renderer.xr.enabled = held.xr;
+    camera.layers.mask = held.layers;
+    scene.name = held.sceneName;
+    // The cascades' own switches (`renderer.render` above).
+    scene.matrixWorldAutoUpdate = true;
+    cascadeWalk = false;
+  }
   let earlyFrames = 0;
 
   // The level's frozen statics as three's `static` objects. For every object
@@ -1015,6 +1078,10 @@ export async function createRemasterScene({ renderer, scene, camera, sun, hemi }
         casters[i].obj.userData.rmShadow = false;
         casters.splice(i, 1);
       }
+      // A replay's parked vehicles were let go just before this
+      // (level-load.js): flagged while the level loaded, they are no shape
+      // to merge into a proxy or to hold an instance for.
+      dropGone();
       shadowBatch.reset();
       for (const k of casters) k.batchId = null;
       const r = proxies.build(casters, atmosphere.sunDir);
@@ -1091,7 +1158,14 @@ export async function createRemasterScene({ renderer, scene, camera, sun, hemi }
       // before then), then once a second.
       earlyFrames++;
       if (earlyFrames < 600) flagShadows(scene);
-      if (now - lastFlag > 1000) { lastFlag = now; flagShadows(scene); proxies.refresh(casters); batchCasters(); }
+      if (now - lastFlag > 1000) {
+        lastFlag = now;
+        dropGone();
+        flagShadows(scene);
+        proxies.refresh(casters);
+        batchCasters();
+        shadowBatch.compact();
+      }
       batchSynced = false;
       holdStatics(shadows, now);
       if (now - lastJudge > 200 || camera.position.distanceToSquared(_lastEye) > 400) {
@@ -1099,12 +1173,18 @@ export async function createRemasterScene({ renderer, scene, camera, sun, hemi }
         _lastEye.copy(camera.position);
         judgeCasters();
       }
-      const autoClear = renderer.autoClear;
+      // A frame that throws leaves three as it found it (`holdFrame`).
+      const held = holdFrame();
       renderer.autoClear = true;
-      if (pipeline && builtFor !== postKey()) { pipeline.material.dispose(); pipeline = null; }
-      sizePost();
-      (pipeline ?? buildPipeline()).render(renderer);
-      renderer.autoClear = autoClear;
+      try {
+        if (pipeline && builtFor !== postKey()) { pipeline.material.dispose(); pipeline = null; }
+        sizePost();
+        (pipeline ?? buildPipeline()).render(renderer);
+      } catch (error) {
+        restoreFrame(held);
+        throw error;
+      }
+      renderer.autoClear = held.autoClear;
       for (let i = warmAt.length - 1; i >= 0; i--) {
         const w = warmAt[i];
         if ((w.frame != null && earlyFrames >= w.frame) || (w.at != null && now >= w.at)) {

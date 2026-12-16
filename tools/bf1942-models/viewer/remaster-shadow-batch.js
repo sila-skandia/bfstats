@@ -60,25 +60,39 @@ function shadowGeometry(THREE, geometry) {
  * The batch for one scene. `addAll(records)` takes caster records (`{ obj }`,
  * the renderer's own; `record.on` is its reach judgement, `record.proxied`
  * the proxies' claim on it), `sync(scene)` once a frame before the first
- * cascade, `remove(record)` when its mesh has gone.
+ * cascade, `remove(record)` when its mesh has gone or been given another
+ * geometry, `compact()` now and then.
+ *
+ * An instance is of the geometry its mesh had when it was taken
+ * (`record.batchGeometry`), never of the one the mesh holds now: a replay
+ * lets the level's parked vehicles go by giving each mesh an empty geometry
+ * (release-geometry.js), and a batch that read the mesh again when it grew
+ * found a geometry it had never been given, threw half built, and left every
+ * frame after it drawn into a shadow map (features/remaster-browser, "A
+ * replay that never moved").
  *
  * The batch never grows in place. `BatchedMesh.setInstanceCount` and
  * `setGeometrySize` replace the instance textures and the geometry, and a
  * cascade's draw record, compiled against the old ones, is not rebuilt for
  * it: the shadow pass went on reading matrices nobody wrote any more, and
  * every moving caster lost its shadow. Out of room, a new batch is built at
- * twice the need and the old one let go.
+ * twice the need and the old one let go, and only once the new one is whole:
+ * a batch that cannot be built leaves the one in use as it was.
  */
 export function createShadowBatch(THREE, root, { layer = 1, instances = 256, vertices = 32768, indices = 98304 } = {}) {
   const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   material.name = 'shadow batch';
   let batch = null;
   let capInstances = 0, capVertices = 0, capIndices = 0;
-  let usedVertices = 0, usedIndices = 0;
+  /** The batch's geometry space given out, and the part of it whose parts
+   *  have all left: that space comes back with the next batch. */
+  let usedVertices = 0, usedIndices = 0, idleVertices = 0;
   let builds = 0;
-  /** geometry -> { id, vertices, indices } in the batch. */
+  /** geometry -> { id, vertices, indices, refs } in the batch. One no part
+   *  uses any more (`refs` 0) keeps its place until the next batch, so the
+   *  next part of that shape costs nothing. */
   const geometries = new Map();
-  /** The records batched, in no order. */
+  /** The records batched, in no order: each has an instance. */
   const records = new Set();
 
   const sizeOf = geometry => {
@@ -86,44 +100,75 @@ export function createShadowBatch(THREE, root, { layer = 1, instances = 256, ver
     return { vertices: n, indices: geometry.getIndex()?.count ?? n };
   };
 
-  function addGeometry(geometry, entry) {
+  function addGeometry(into, geometry) {
     const g = shadowGeometry(THREE, geometry);
-    entry.id = batch.addGeometry(g);
-    g.dispose();
+    try { return into.addGeometry(g); } finally { g.dispose(); }
   }
 
-  /** A batch with room for `need`, holding everything the last one held. */
-  function build(need) {
-    if (batch) { batch.removeFromParent(); batch.dispose(); }
-    capInstances = Math.max(instances, need.instances * 2);
-    capVertices = Math.max(vertices, need.vertices * 2);
-    capIndices = Math.max(indices, need.indices * 2);
-    batch = new THREE.BatchedMesh(capInstances, capVertices, capIndices, material);
-    batch.name = SHADOW_BATCH_NAME;
-    batch.castShadow = true;
-    batch.receiveShadow = false;
-    batch.frustumCulled = false;
+  function place(record) {
+    record.batchId = batch.addInstance(geometries.get(record.batchGeometry).id);
+    record.batchShown = true;
+  }
+
+  /** A batch with room to spare for everything batched, in place of the last
+   *  one. The geometries no part uses stay behind. */
+  function build() {
+    let nv = 0, ni = 0;
+    for (const entry of geometries.values()) if (entry.refs > 0) { nv += entry.vertices; ni += entry.indices; }
+    const cap = [Math.max(instances, records.size * 2), Math.max(vertices, nv * 2), Math.max(indices, ni * 2)];
+    const next = new THREE.BatchedMesh(...cap, material);
+    const ids = new Map();
+    const placed = [];
+    try {
+      for (const [geometry, entry] of geometries) if (entry.refs > 0) ids.set(geometry, addGeometry(next, geometry));
+      for (const record of records) placed.push(next.addInstance(ids.get(record.batchGeometry)));
+    } catch (error) {
+      next.dispose();
+      throw error;
+    }
+    // Whole: from here it is the batch, and nothing below can fail.
+    next.name = SHADOW_BATCH_NAME;
+    next.castShadow = true;
+    next.receiveShadow = false;
+    next.frustumCulled = false;
     // Each cascade draws the instances inside its own box.
-    batch.perObjectFrustumCulled = true;
-    batch.sortObjects = false;
-    batch.matrixAutoUpdate = false;
-    batch.layers.set(layer);
-    batch.userData.rmShadow = true;
-    batch.userData.shadowProxy = true;
+    next.perObjectFrustumCulled = true;
+    next.sortObjects = false;
+    next.matrixAutoUpdate = false;
+    next.layers.set(layer);
+    next.userData.rmShadow = true;
+    next.userData.shadowProxy = true;
+    if (batch) { batch.removeFromParent(); batch.dispose(); }
+    batch = next;
     root.add(batch);
     builds++;
-    for (const [geometry, entry] of geometries) addGeometry(geometry, entry);
-    for (const record of records) {
-      record.batchId = batch.addInstance(geometries.get(record.obj.geometry).id);
-      record.batchShown = true;
+    [capInstances, capVertices, capIndices] = cap;
+    usedVertices = nv; usedIndices = ni; idleVertices = 0;
+    for (const [geometry, entry] of geometries) {
+      if (entry.refs > 0) entry.id = ids.get(geometry);
+      else geometries.delete(geometry);
     }
+    let i = 0;
+    for (const record of records) { record.batchId = placed[i++]; record.batchShown = true; }
+  }
+
+  /** `record` out of the books: its geometry one part fewer. */
+  function forget(record) {
+    records.delete(record);
+    const entry = geometries.get(record.batchGeometry);
+    if (entry && --entry.refs === 0) {
+      // Never given a place (the batch it was meant for was not built).
+      if (entry.id < 0) geometries.delete(record.batchGeometry);
+      else idleVertices += entry.vertices;
+    }
+    record.batchGeometry = null;
   }
 
   return {
     get mesh() { return batch; },
     get count() { return records.size; },
     get capacity() {
-      return { instances: capInstances, vertices: capVertices, indices: capIndices, usedVertices, usedIndices, builds };
+      return { instances: capInstances, vertices: capVertices, indices: capIndices, usedVertices, usedIndices, idleVertices, builds };
     },
     /**
      * Take each record's mesh as an instance. A record that has to cast for
@@ -132,41 +177,78 @@ export function createShadowBatch(THREE, root, { layer = 1, instances = 256, ver
      */
     addAll(list) {
       const take = [];
-      const fresh = new Map();
+      const fresh = [];
       let nv = usedVertices, ni = usedIndices;
       for (const record of list) {
         if (record.batchId != null) continue;
         if (!batchable(record.obj)) { record.batchId = -1; continue; }
-        take.push(record);
         const geometry = record.obj.geometry;
-        if (geometries.has(geometry) || fresh.has(geometry)) continue;
-        const size = sizeOf(geometry);
-        fresh.set(geometry, { id: -1, ...size });
-        nv += size.vertices; ni += size.indices;
+        let entry = geometries.get(geometry);
+        if (!entry) {
+          entry = { id: -1, refs: 0, ...sizeOf(geometry) };
+          geometries.set(geometry, entry);
+          fresh.push(geometry);
+          nv += entry.vertices; ni += entry.indices;
+        } else if (entry.refs === 0 && entry.id >= 0) {
+          idleVertices -= entry.vertices;
+        }
+        entry.refs++;
+        record.batchGeometry = geometry;
+        records.add(record);
+        take.push(record);
       }
       if (!take.length) return 0;
-      const count = records.size + take.length;
-      const grow = !batch || count > capInstances || nv > capVertices || ni > capIndices;
-      for (const [geometry, entry] of fresh) geometries.set(geometry, entry);
-      for (const record of take) records.add(record);
-      usedVertices = nv; usedIndices = ni;
-      if (grow) {
-        build({ instances: count, vertices: nv, indices: ni });
-      } else {
-        for (const [geometry, entry] of fresh) addGeometry(geometry, entry);
-        for (const record of take) {
-          record.batchId = batch.addInstance(geometries.get(record.obj.geometry).id);
-          record.batchShown = true;
+      try {
+        if (!batch || records.size > capInstances || nv > capVertices || ni > capIndices) build();
+        else {
+          for (const geometry of fresh) {
+            const entry = geometries.get(geometry);
+            entry.id = addGeometry(batch, geometry);
+            usedVertices += entry.vertices; usedIndices += entry.indices;
+          }
+          for (const record of take) place(record);
         }
+      } catch (error) {
+        // No room made for them (no memory for a batch that size, on a
+        // phone): the batch in use keeps every part it had, and these cast
+        // for themselves, as every part did before there was a batch.
+        for (const record of take) {
+          if (Number.isInteger(record.batchId)) batch.deleteInstance(record.batchId);
+          forget(record);
+          record.batchId = -1;
+        }
+        console.error('[remaster] shadow batch: the new parts cast for themselves', error);
+        return 0;
       }
       // The mesh itself stops casting: its instance does.
       for (const record of take) record.obj.castShadow = false;
       return take.length;
     },
+    /** `record`'s instance let go: its mesh has left, or holds another
+     *  geometry than the one batched. */
     remove(record) {
-      if (!records.delete(record)) return;
+      if (!records.has(record)) return;
       batch.deleteInstance(record.batchId);
+      forget(record);
       record.batchId = null;
+    },
+    /**
+     * A new batch without the geometry nothing uses, once that is more than
+     * half of what the batch holds: after a replay let the level's parked
+     * vehicles go, the batch was still most of their shapes, and the map
+     * above the only thing keeping their arrays. Returns whether it built.
+     */
+    compact() {
+      if (!batch || idleVertices * 2 <= usedVertices) return false;
+      try {
+        build();
+      } catch (error) {
+        // The batch in use still draws every part; it holds what it held.
+        console.error('[remaster] shadow batch: not compacted', error);
+        idleVertices = 0;
+        return false;
+      }
+      return true;
     },
     /**
      * This frame's instances: each shown where its mesh would have cast
@@ -202,10 +284,10 @@ export function createShadowBatch(THREE, root, { layer = 1, instances = 256, ver
     },
     /** A new level: every instance and geometry let go. */
     reset() {
-      for (const record of records) record.batchId = null;
+      for (const record of records) { record.batchId = null; record.batchGeometry = null; }
       records.clear();
       geometries.clear();
-      usedVertices = 0; usedIndices = 0;
+      usedVertices = 0; usedIndices = 0; idleVertices = 0;
       if (batch) { batch.removeFromParent(); batch.dispose(); batch = null; }
       capInstances = 0; capVertices = 0; capIndices = 0;
     },

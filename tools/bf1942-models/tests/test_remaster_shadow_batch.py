@@ -107,6 +107,76 @@ class ShadowBatchTests(unittest.TestCase):
         self.assertEqual(2, g["geometries"])
         self.assertTrue(g["sameBatchWithRoom"])
 
+    def test_a_part_given_another_geometry_does_not_break_the_batch_that_grows(self) -> None:
+        # The regression (2026-12-17): a replay lets the level's parked
+        # vehicles go by giving each mesh an empty geometry. The batch read
+        # the mesh again when the recording's hulls made it grow, found a
+        # geometry it had never been given, and threw half built; the next
+        # frame's sync threw inside a shadow cascade and the picture never
+        # changed again. An instance is of the geometry it was taken with.
+        r = self.r["replaced"]
+        self.assertIsNone(r["growThrew"])
+        self.assertIsNone(r["syncThrew"])
+        self.assertTrue(r["newBatch"])
+        self.assertEqual(1, r["oneInRoot"])
+        self.assertEqual(5, r["count"])
+        self.assertEqual([0, 1, 2, 3, 4], r["ids"])
+        self.assertTrue(r["hullsWhereTheyAre"])
+        self.assertTrue(r["hullsShown"])
+        self.assertEqual(2, r["geometries"])
+        # Dropped by the renderer, their instances go and their shape idles.
+        d = r["dropped"]
+        self.assertIsNone(d["syncThrew"])
+        self.assertEqual(3, d["count"])
+        self.assertEqual([None, None], d["ids"])
+        self.assertEqual(24, d["idle"])
+        self.assertTrue(d["sameBatch"])
+        self.assertEqual(3, d["againIsNothing"])
+
+    def test_a_shape_nothing_uses_keeps_its_place_until_most_of_the_batch_is_idle(self) -> None:
+        c = self.r["compacted"]
+        self.assertFalse(c["early"])
+        # One shape of four idle: the next part of that shape takes its place.
+        self.assertEqual(35, c["idleOne"])
+        self.assertEqual({"sameBatch": True, "used": True, "idle": 0, "geometries": 4}, c["reused"])
+        # 83 of 87 vertices idle: a new batch of the one shape still used.
+        self.assertEqual([83, 87], [c["idleMost"], c["usedBefore"]])
+        self.assertTrue(c["built"])
+        self.assertTrue(c["newBatch"])
+        self.assertTrue(c["oldGone"])
+        self.assertEqual(1, c["oneInRoot"])
+        self.assertEqual(1, c["geometries"])
+        self.assertEqual([4, 0], [c["used"], c["idle"]])
+        self.assertEqual(1, c["count"])
+        self.assertTrue(c["keptWhereItIs"])
+        self.assertTrue(c["keptShown"])
+        self.assertFalse(c["againIsNothing"])
+
+    def test_a_batch_that_cannot_be_built_leaves_the_one_in_use_as_it_was(self) -> None:
+        n = self.r["notBuilt"]
+        self.assertIsNone(n["threw"])
+        self.assertIsNone(n["syncThrew"])
+        self.assertEqual(0, n["taken"])
+        self.assertEqual(1, n["said"])
+        self.assertTrue(n["sameBatch"])
+        self.assertTrue(n["stillInRoot"])
+        self.assertEqual(2, n["count"])
+        self.assertTrue(n["capacity"])
+        self.assertTrue(n["firstWhereTheyAre"])
+        # The new parts cast for themselves, and are not asked for again.
+        self.assertEqual([-1, -1], n["newIds"])
+        self.assertEqual([True, True], n["newCastThemselves"])
+        self.assertEqual(0, n["notAskedAgain"])
+        # With memory back, the next part is taken with what is in the books.
+        self.assertEqual([1, 3, 2], [n["laterTaken"], n["laterCount"], n["laterGeometries"]])
+        self.assertIsNone(n["laterSyncThrew"])
+        # The same when a part gets no instance in a batch with room: the
+        # parts taken with it give theirs back, and none is left half taken.
+        self.assertEqual(0, n["inPlaceTaken"])
+        self.assertEqual({"threw": None, "syncThrew": None, "sameBatch": True, "count": True, "instances": True,
+                          "ids": [-1, -1], "castThemselves": [True, True], "idle": 4, "next": 1, "idleAfter": 0},
+                         n["inPlace"])
+
 
 class WiringTests(unittest.TestCase):
     @classmethod
@@ -114,6 +184,8 @@ class WiringTests(unittest.TestCase):
         cls.batch = (VIEWER / "remaster-shadow-batch.js").read_text()
         cls.renderer = (VIEWER / "remaster-renderer.js").read_text()
         cls.foliage = (VIEWER / "remaster-foliage.js").read_text()
+        cls.proxies = (VIEWER / "remaster-shadow-proxies.js").read_text()
+        cls.load = (VIEWER / "level-load.js").read_text()
 
     def test_the_module_never_resizes_a_batch_in_place(self) -> None:
         # three's resize swaps the instance textures under a cascade's
@@ -144,6 +216,70 @@ class WiringTests(unittest.TestCase):
         self.assertLess(prune, loaded.index("proxies.build(casters"))
         self.assertLess(prune, loaded.index("shadowBatch.reset();"))
         self.assertIn("casters[i].obj.userData.rmShadow = false;", loaded)
+
+    def test_a_mesh_given_another_geometry_is_no_longer_the_caster_flagged(self) -> None:
+        r = self.renderer
+        self.assertIn("casters.push({ obj, geometry: obj.geometry,", r)
+        self.assertIn("const gone = k => !k.obj.parent || k.obj.geometry !== k.geometry;", r)
+        # Out of the batch and its proxy, and flagged afresh as what it is.
+        drop = r[r.index("function dropCaster(i) {"):]
+        drop = drop[:drop.index("\n  }\n")]
+        for line in ("shadowBatch.remove(k);", "if (k.proxied) proxies.release(k.obj);",
+                     "k.obj.userData.rmShadow = false;", "casters.splice(i, 1);"):
+            self.assertIn(line, drop)
+        self.assertIn("    release,\n", self.proxies)
+        self.assertIn("if (gone(k)) { dropCaster(i); continue; }", r)
+
+    def test_the_gone_are_dropped_before_anything_is_merged_or_batched(self) -> None:
+        r = self.renderer
+        # Once a second, in this order, and the idle geometry let go last.
+        look = r[r.index("if (now - lastFlag > 1000) {"):]
+        look = look[:look.index("batchSynced = false;")]
+        order = [look.index(step) for step in ("dropGone();", "flagShadows(scene);", "proxies.refresh(casters);",
+                                               "batchCasters();", "shadowBatch.compact();")]
+        self.assertEqual(sorted(order), order)
+        # A new level: before its proxies and its batch.
+        loaded = r[r.index("levelLoaded(extras, root) {"):]
+        self.assertLess(loaded.index("dropGone();"), loaded.index("proxies.build(casters"))
+        self.assertLess(loaded.index("dropGone();"), loaded.index("batchCasters();"))
+
+    def test_a_replays_parked_vehicles_go_before_the_shadows_are_set_up(self) -> None:
+        # Let go first, they are never merged into a proxy or batched.
+        self.assertLess(self.load.index("page.releaseParkedAtLoad?.();"),
+                        self.load.index("remasterHooks.scene?.levelLoaded("))
+
+    def test_a_throw_inside_a_cascade_leaves_the_scenes_matrices_on(self) -> None:
+        # The sync ran outside the guard: its throw left
+        # `matrixWorldAutoUpdate` false, and nothing moved again.
+        cascade = self.renderer[self.renderer.index("scene.matrixWorldAutoUpdate = false;"):]
+        guard = cascade.index("try {")
+        sync = cascade.index("shadowBatch.sync(scene);")
+        back = cascade.index("} finally { scene.matrixWorldAutoUpdate = true; cascadeWalk = false; }")
+        self.assertLess(guard, sync)
+        self.assertLess(sync, back)
+
+    def test_a_frame_that_throws_leaves_three_as_it_found_it(self) -> None:
+        r = self.renderer
+        frame = r[r.index("    render({ shadows = true } = {}) {"):]
+        held = frame.index("const held = holdFrame();")
+        drawn = frame.index("(pipeline ?? buildPipeline()).render(renderer);")
+        caught = frame.index("} catch (error) {", drawn)
+        self.assertLess(held, frame.index("try {", held))
+        self.assertLess(frame.index("try {", held), drawn)
+        self.assertEqual("restoreFrame(held);\n        throw error;",
+                         frame[caught:frame.index("}", caught + 1)].split("\n", 1)[1].strip())
+        # What a shadow cascade and a scene pass set and a throw left set.
+        hold = r[r.index("function holdFrame() {"):r.index("function restoreFrame(held) {")]
+        back = r[r.index("function restoreFrame(held) {"):]
+        back = back[:back.index("\n  }\n")]
+        self.assertIn("THREE.RendererUtils.saveRendererAndSceneState(renderer, scene, frameState)", hold)
+        for line in ("THREE.RendererUtils.restoreRendererAndSceneState(renderer, scene, held);",
+                     "for (const key of PASS_STATE) renderer[key] = held[key];",
+                     "renderer._currentRenderContext = held.context;",
+                     "renderer._currentRenderObjectFunction = held.objectFunction;",
+                     "renderer.xr.enabled = held.xr;", "camera.layers.mask = held.layers;",
+                     "scene.matrixWorldAutoUpdate = true;", "cascadeWalk = false;"):
+            self.assertIn(line, back)
 
     def test_a_tree_card_and_a_fading_tree_part_are_one_draw_each(self) -> None:
         # three draws a blended two-sided material twice, as two objects.

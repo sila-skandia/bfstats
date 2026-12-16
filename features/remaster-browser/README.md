@@ -569,6 +569,74 @@ re-recorded when the draw distance or a building's state changes; that
 moves every static's parent, which their collision, LODs and destruction
 all read. Not done here.
 
+## A replay that never moved (2026-12-17)
+
+The owner: every recording opens on its first picture and stays there. The
+sounds play and the minimap updates, but the camera never follows anyone. One
+error in the console: `Cannot read properties of undefined (reading 'id')` in
+`remaster-shadow-batch.js` `build`. Reproduced headless on `cdyr73p5ku`
+(Market Garden, 16 Dec): two screenshots 20 s apart with the same soldier in
+the same pose, the HUD over them different.
+
+Three things had to go wrong in a row.
+
+1. **The batch read a mesh's geometry again when it grew.** A page opened on
+   a recording lets the level's parked vehicles go
+   (`release-geometry.js`, 6 Dec): each mesh keeps its node and is given an
+   empty geometry. The load did that right after the remaster had set its
+   shadows up over the level, so Market Garden's 2,086 parked parts were
+   already in the shadow batch. When the recording's own hulls arrived and
+   the batch had to grow, `build` looked each part's geometry up again, found
+   one it had never been given, and threw with the old batch disposed and the
+   new one empty.
+2. **The next frame threw inside a shadow cascade.** The parts just taken had
+   no instance, and `sync` asked three to hide instance `undefined`. That
+   throw was the second in a row, so the page did not log it
+   (`map.html` logs the first of a run).
+3. **Nothing put three back.** three sets itself up for a pass and restores
+   itself after it, with no `finally`. The throw left the renderer aimed at
+   the cascade's shadow map, the scene under the shadow material and (ours)
+   `scene.matrixWorldAutoUpdate` off. Every frame after it was drawn into
+   the shadow map without a throw, so the loop looked healthy and the canvas
+   kept its last picture.
+
+Fixed at each step:
+
+- **An instance is of the geometry its mesh had when it was taken**
+  (`record.batchGeometry`), and a new batch replaces the old one only once it
+  is whole. One that cannot be built (no memory for it) leaves the batch in
+  use as it was, and the new parts cast for themselves.
+- **A mesh given another geometry is no longer the caster that was flagged**
+  (`remaster-renderer.js` `gone`, `dropCaster`). It leaves the batch and its
+  proxy and is flagged afresh as what it is now; what was let go draws
+  nothing, so it is not a caster again. The gone are dropped once a second
+  before anything is merged or batched, and at every judgement.
+- **The parked vehicles go before the shadows are set up** (`level-load.js`),
+  so a page opened on a recording never merges them into a proxy or holds an
+  instance for them. A recording dropped onto a page lets them go late: the
+  batch then gives their shapes up with `compact`, which builds a new batch
+  once over half of what it holds is geometry nothing uses. Market Garden
+  open for play, let go late: 1,261 parts and 67,517 vertices to 135 parts
+  and 5,327, in the second after.
+- **A frame that throws leaves three as it found it** (`holdFrame`,
+  `restoreFrame`): what `RendererUtils` saves, what a scene pass sets beside
+  it, the render context, and our two cascade switches. Checked by throwing
+  once from inside a cascade's render on the real page: at the throw three
+  was aimed at `ShadowMap` under a `NodeMaterial`; the frames after it drew
+  to the screen. The batch's `sync` now runs inside the guard that turns the
+  scene's matrices back on.
+
+On `cdyr73p5ku` after the fix: no throw in 1,546 frames, the renderer's target
+null between frames, the camera behind the followed soldier as they run, 51
+batch instances casting where there had been none. The replay's batch is also
+smaller, since the parked parts were never in it: room for 12,112 instances
+and 103,524 vertices where it had 30,232 and 227,904.
+
+Tests: `test_remaster_shadow_batch.py` (a part given another geometry while
+the batch grows, which throws both errors on the old code; the idle geometry
+and `compact`; a batch that cannot be built; the renderer's and the load's
+wiring) and `test_release_geometry.py` (the load's order).
+
 ## How it is built
 
 The page imports `'three'` everywhere. `map.html`'s static import map names the

@@ -867,16 +867,18 @@ export function createLevel(page) {
     stage('the sky and the fog');
     if (!sky.skyRoot) await sky.loadSky(entry);
     sky.applyFog();
+    // A page opened on a recording never draws the level's parked vehicles:
+    // they go now (map.html `releaseParkedAtLoad`), after the collider and the
+    // bodies have read them and before the warm-up compiles their materials
+    // and uploads their textures. Before remaster's shadows too: what is let
+    // go is then never merged into a shadow proxy or held as an instance of
+    // the shadow batch.
+    page.releaseParkedAtLoad?.();
     // Remaster mode (features/remaster-browser): its own sky, sun, fog and
     // shadows over the level just built.
     remasterHooks.scene?.levelLoaded(level.extras, level.currentRoot);
     page.placeCamera();
     wireframe(page.optWire.checked);
-    // A page opened on a recording never draws the level's parked vehicles:
-    // they go now (map.html `releaseParkedAtLoad`), after the collider and the
-    // bodies have read them and before the warm-up compiles their materials
-    // and uploads their textures.
-    page.releaseParkedAtLoad?.();
     statics.applyVisibility();
     // The fog is up, so the programs this links are the ones the frame wants.
     timing.warmStart = performance.now();

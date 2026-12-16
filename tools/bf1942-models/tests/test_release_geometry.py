@@ -147,16 +147,21 @@ class ReleaseGeometryTests(unittest.TestCase):
         load = (VIEWER / "level-load.js").read_text(encoding="utf-8")
         self.assertEqual(1, load.count("page.releaseParkedAtLoad?.();"))
         at = load.index("page.releaseParkedAtLoad?.();")
-        # After the collider, the vehicles' bodies and the remaster have
-        # read the parked vehicles...
-        for before in ("terrain.buildCollider(level.currentRoot", "page.setupVehicleBodies();",
-                       "remasterHooks.scene?.levelLoaded("):
+        # After the collider and the vehicles' bodies have read the parked
+        # vehicles...
+        for before in ("terrain.buildCollider(level.currentRoot", "page.setupVehicleBodies();"):
             self.assertLess(load.index(before), at, before)
-        # ...and before the visibility pass and the warm-up, which would
-        # compile their materials and upload their textures.
+        # ...before the remaster sets its shadows up over the level, which
+        # would merge them into its proxies and hold instances for them
+        # (test_remaster_shadow_batch.py), and before the visibility pass and
+        # the warm-up, which would compile their materials and upload their
+        # textures.
+        self.assertLess(at, load.index("remasterHooks.scene?.levelLoaded("))
         self.assertLess(at, load.index("statics.applyVisibility();", at))
         self.assertLess(load.index("statics.applyVisibility();", at), load.index("warm.warmLevel(library)", at))
-        self.assertLess(load.index("statics.applyVisibility();", at) - at, 80)
+        # No frame is drawn between the release and the visibility pass:
+        # nothing between them waits.
+        self.assertNotIn("await", load[at:load.index("statics.applyVisibility();", at)])
 
     def test_the_level_paint_is_read_before_and_handed_back_after(self) -> None:
         skins = self.r["skins"]
