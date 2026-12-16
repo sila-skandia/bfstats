@@ -10,6 +10,7 @@ import {
   fetchRecordings,
   formatClock,
   hasServerRecording,
+  hasUnrealRecording,
   levelName,
   modLabel,
   recordingPageHref,
@@ -320,11 +321,20 @@ function gameMode(mode: string): string {
               <span
                 v-else-if="r.source === 'client'"
                 class="mm-rec__src mm-rec__src--client"
-                title="Player recording: one player's view, from their bf42plus"
+                title="Recorded from one player's perspective"
                 data-testid="recording-source-client"
               ><i class="pi pi-user" aria-hidden="true" />Player</span>
               <span class="mm-rec__play" aria-hidden="true"><i class="pi pi-play" /></span>
             </a>
+            <a
+              v-if="hasUnrealRecording(r)"
+              class="mm-rec__unreal"
+              href="https://bf42remastered.com/"
+              target="_blank"
+              rel="noopener"
+              aria-label="Unreal Engine 5 · Visit BF42 Remastered"
+              :title="r.roundCard ? 'Includes a recording from Unreal Engine 5' : 'Recorded in Unreal Engine 5'"
+            >Unreal</a>
             <div class="mm-rec__body">
               <a
                 class="mm-rec__title"
@@ -492,6 +502,32 @@ function gameMode(mode: string): string {
   padding: 10px 0;
   border-bottom: 1px solid var(--mm-rule);
   min-width: 0;
+}
+
+/* Two links in one grid cell keep the Unreal badge separate from Watch. */
+.mm-rec__cover,
+.mm-rec__unreal { grid-area: 1 / 1; }
+
+.mm-rec__unreal {
+  justify-self: end;
+  margin: 4px;
+  z-index: 2;
+  padding: 2px 4px;
+  border: 1px solid #e6bd62;
+  border-radius: 4px;
+  color: #ffe5aa;
+  background: #2c2315;
+  font: 800 9px/1 'Trebuchet MS', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+}
+
+.mm-rec__unreal:hover,
+.mm-rec__unreal:focus-visible {
+  background: #49391e;
+  outline: 2px solid #ffda86;
+  outline-offset: 1px;
 }
 
 .mm-rec__cover {

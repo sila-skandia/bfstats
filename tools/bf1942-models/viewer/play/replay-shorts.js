@@ -13,7 +13,7 @@
 // with no strip.
 
 import { ago, clock, count, shortShareHref, watchHref } from '../recordings-api.js';
-import { VIEWER_ROOT } from '../viewer-root.js';
+import { unrealBadge } from '../unreal-badge.js';
 import { decodePlayerName } from '../vehicle-players.js';
 import { createShortLoader, endBootShortLoader } from './short-loader.js';
 import { createShortSocial } from './short-social.js';
@@ -287,29 +287,9 @@ const STYLE = `
   text-transform: uppercase; white-space: nowrap; overflow: hidden; }
 .rs-badge::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--rs-kind, var(--rf-khaki));
   box-shadow: 0 0 6px var(--rs-kind, var(--rf-khaki)); }
-.rs-origin { position: relative; display: inline-flex; }
 .rs-card > .rs-origin { position: absolute; z-index: 3; top: 30px; left: 7px; }
-.rs-origin-button { border: 1px solid #e6bd62; border-radius: 4px; padding: 4px 7px; min-height: 24px;
-  color: #ffe5aa; background: #2c2315; cursor: pointer; font: 800 10px/1 'Trebuchet MS', sans-serif;
-  text-transform: uppercase; letter-spacing: .09em; }
-.rs-origin-button:hover, .rs-origin-button:focus-visible { background: #49391e; outline: 2px solid #ffda86; outline-offset: 1px; }
-.rs-origin-preview { position: absolute; z-index: 3; top: 100%; left: 0; width: 112px; padding: 7px;
-  border-radius: 4px; background: #181812; color: #fff1cf; font: 600 11px/1.4 'Trebuchet MS', sans-serif; display: none; }
-.rs-origin:has(:focus-visible) .rs-origin-preview { display: block; }
-@media (hover: hover) { .rs-origin:hover .rs-origin-preview { display: block; } }
 .rs-labels { display: flex; align-items: center; gap: 7px; }
 .rs-labels .rs-origin-preview { top: auto; bottom: 100%; }
-.rs-remaster-dialog { box-sizing: border-box; width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: clamp(14px, 4vw, 22px); border: 1px solid #9d8754;
-  border-radius: 9px; color: #f5efdf; background: #201f19; font: 14px/1.5 'Trebuchet MS', sans-serif; text-align: left; text-shadow: none; }
-.rs-remaster-dialog::backdrop { background: rgb(0 0 0 / .65); }
-.rs-remaster-dialog small { color: #f3ce7b; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; }
-.rs-remaster-dialog h2 { font: bold 22px/1.15 'Trebuchet MS', sans-serif; margin: 10px 0; }
-.rs-remaster-dialog p { margin: 0 0 18px; }
-.rs-remaster-image { display: block; margin: 14px 0; border-radius: 5px; cursor: zoom-in; }
-.rs-remaster-image:focus-visible { outline: 2px solid #ffda86; outline-offset: 2px; }
-.rs-remaster-image img { position: static; display: block; width: 100%; height: auto; border-radius: inherit; }
-.rs-remaster-dialog a { color: #ffda86; }
-.rs-remaster-dialog button { float: right; color: inherit; background: transparent; border: 1px solid #877b60; border-radius: 4px; padding: 5px 10px; cursor: pointer; }
 .rs-kind-air-to-air { --rs-kind: #8fc0e8; }
 .rs-kind-ground-to-air { --rs-kind: #e0a96a; }
 .rs-kind-tank-to-air { --rs-kind: #f0c060; }
@@ -472,56 +452,6 @@ const UNREAL_SHORTS = new Set([
   'gb67uhz6ux', '4s8u59nwtz',
   'znqvf6x4sz', 'u4em55n4v8',
 ]);
-
-function unrealBadge() {
-  const origin = el('span', 'rs-origin');
-  const button = el('button', 'rs-origin-button', 'Unreal');
-  button.type = 'button';
-  button.setAttribute('aria-label', 'About Battlefield 1942 in Unreal Engine');
-  button.setAttribute('aria-haspopup', 'dialog');
-  const preview = el('span', 'rs-origin-preview', 'Coming soon · Battlefield 1942 in Unreal Engine');
-  preview.setAttribute('aria-hidden', 'true');
-  origin.append(button, preview);
-  button.addEventListener('click', () => {
-    const dialog = el('dialog', 'rs-remaster-dialog');
-    const title = 'Battlefield 1942 in Unreal Engine';
-    dialog.setAttribute('aria-label', title);
-    const water = el('a', 'rs-remaster-image');
-    water.href = new URL('play/coral-sea-landing-craft-full.webp', VIEWER_ROOT).href;
-    water.target = '_blank';
-    water.rel = 'noopener';
-    water.title = 'Open full-resolution image in a new tab';
-    water.setAttribute('aria-label', 'Open the full-resolution Coral Sea comparison in a new tab');
-    const still = el('img');
-    still.width = 1080;
-    still.height = 540;
-    still.alt = 'A parachute descends over the stern of a carrier, seen across the water from a landing craft on Coral Sea.';
-    still.src = new URL('play/coral-sea-landing-craft.webp', VIEWER_ROOT).href;
-    water.append(still);
-    const link = el('a', '', 'Visit BF42 Remastered');
-    link.href = 'https://bf42remastered.com/';
-    link.target = '_blank';
-    link.rel = 'noopener';
-    const close = el('button', '', 'Close');
-    close.type = 'button';
-    close.addEventListener('click', () => dialog.close());
-    dialog.append(el('small', '', 'Coming soon'), el('h2', '', title), water,
-      el('p', '', 'The original maps and ballistics return in Unreal Engine 5, with remastered vehicle skins, soldier uniforms and battlefield sounds.'), link, close);
-    dialog.addEventListener('keydown', event => event.stopPropagation());
-    dialog.addEventListener('wheel', event => event.stopPropagation(), { passive: true });
-    dialog.addEventListener('click', event => {
-      event.stopPropagation();
-      if (event.target !== dialog) return;
-      const box = dialog.getBoundingClientRect();
-      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
-    });
-    dialog.addEventListener('close', () => { dialog.remove(); button.focus({ preventScroll: true }); });
-    origin.after(dialog);
-    dialog.showModal();
-    close.focus();
-  });
-  return origin;
-}
 
 const canHover = () => globalThis.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false;
 

@@ -55,6 +55,11 @@ class RecorderUpdateTests(unittest.TestCase):
         for key in ("server", "notHeader", "nothing"):
             self.assertIsNone(self.results[key], key)
 
+    def test_unreal_player_recordings_keep_the_engine_and_skip_the_bf42plus_notice(self) -> None:
+        self.assertIsNone(self.results["unreal"])
+        self.assertEqual(self.results["engines"], ["unreal", None, None, None, None, "unreal"])
+        self.assertEqual(self.results["stamp"], "Unreal Engine 5 · unreal-1.0 · Dec 13 2026 14:27:01")
+
     def test_the_compiler_date_is_read_with_its_padded_day(self) -> None:
         self.assertEqual(self.results["day"], 1793836800000)  # 2026-11-05 UTC
         self.assertIsNone(self.results["dayBad"])

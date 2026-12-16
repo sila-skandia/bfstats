@@ -97,7 +97,7 @@ public sealed class RecordingFileReconciler(
     }
 
     /// <summary>
-    /// The source of every recording on disk whose source is not known yet, from its header
+    /// Read each missing recorder source or engine from the recording header
     /// (features/recording-source). One file at a time, its first line only; a file that cannot
     /// be read stays unknown and is tried again next pass. The number of rows given a source.
     /// </summary>
@@ -107,27 +107,29 @@ public sealed class RecordingFileReconciler(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PlayerTrackerDbContext>();
         var unread = await db.Recordings.AsNoTracking()
-            // BF1942's: every other game's source is read at upload, which came later.
-            .Where(r => r.Game == RecordingGames.Bf1942 && r.Source == RecordingSource.Unknown && !r.FileMissing)
+            .Where(r => r.Game == RecordingGames.Bf1942 && !r.FileMissing
+                && (r.Source == RecordingSource.Unknown || r.Engine == null))
             .Select(r => new { r.Id, r.Slug })
             .ToListAsync(ct);
         if (unread.Count == 0) return 0;
-        var found = new Dictionary<RecordingSource, List<int>>();
+        var found = new Dictionary<(RecordingSource Source, string Engine), List<int>>();
         foreach (var row in unread)
         {
-            var source = await RecordingInspector.ReadSourceAsync(storage.RecordingPath(row.Slug), ct);
-            if (source == RecordingSource.Unknown) continue;
-            (found.TryGetValue(source, out var ids) ? ids : found[source] = []).Add(row.Id);
+            var recorder = await RecordingInspector.ReadSourceAsync(storage.RecordingPath(row.Slug), ct);
+            if (recorder.Source == RecordingSource.Unknown) continue;
+            (found.TryGetValue(recorder, out var ids) ? ids : found[recorder] = []).Add(row.Id);
         }
-        foreach (var (source, ids) in found)
+        foreach (var (recorder, ids) in found)
         {
             await db.Recordings.Where(r => ids.Contains(r.Id))
-                .ExecuteUpdateAsync(set => set.SetProperty(r => r.Source, source), ct);
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(r => r.Source, recorder.Source)
+                    .SetProperty(r => r.Engine, recorder.Engine), ct);
         }
         var given = found.Values.Sum(ids => ids.Count);
         logger.LogInformation(
             "Recordings: read the source of {Given} of {Unread} recordings ({Servers} server)",
-            given, unread.Count, found.GetValueOrDefault(RecordingSource.Server)?.Count ?? 0);
+            given, unread.Count, found.GetValueOrDefault((RecordingSource.Server, ""))?.Count ?? 0);
         return given;
     }
 }

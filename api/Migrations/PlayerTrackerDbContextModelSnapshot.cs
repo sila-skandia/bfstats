@@ -2409,6 +2409,9 @@ namespace api.Migrations
                     b.Property<double>("DurationSeconds")
                         .HasColumnType("REAL");
 
+                    b.Property<string>("Engine")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("FileMissing")
                         .HasColumnType("INTEGER");
 

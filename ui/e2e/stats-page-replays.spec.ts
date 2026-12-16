@@ -108,7 +108,7 @@ test.describe('Replays on stats pages', () => {
     await stubFeed(page, q => q.get('server') === SERVER
       ? page_([card('leadaaaaaa', {
           round: [
-            { slug: 'otheraaaaa', uploaderName: 'Charlie', recordingUrl: '/stats/recordings/otheraaaaa.ndjson', serverLogUrl: null },
+            { slug: 'otheraaaaa', uploaderName: 'Charlie', engine: 'unreal', recordingUrl: '/stats/recordings/otheraaaaa.ndjson', serverLogUrl: null },
             { slug: 'leadaaaaaa', uploaderName: 'Bravo Player', recordingUrl: '/stats/recordings/leadaaaaaa.ndjson', serverLogUrl: null },
           ],
           roundCard: { recordings: 2, durationSeconds: 1500, uploaders: ['Charlie', 'Bravo Player'], viewCount: 9, commentCount: 0, createdAt: '2026-10-01T10:00:00Z', thumbnailUrl: null, weak: false },
@@ -124,6 +124,27 @@ test.describe('Replays on stats pages', () => {
     await expect(panel.locator('.mm-rec__cover')).toHaveAttribute('href',
       'https://play.bfstats.io/map.html?mod=bf1942&map=wake&replay=/stats/recordings/leadaaaaaa.ndjson&replay=/stats/recordings/otheraaaaa.ndjson')
     await expect(panel.locator('.mm-rec__by')).toContainText('Charlie')
+    await expect(panel.getByRole('link', { name: /Unreal Engine/ })).toHaveAttribute('title', 'Includes a recording from Unreal Engine 5')
+  })
+
+  test('links Unreal player recordings to BF42 Remastered based on the engine alone', async ({ page }) => {
+    await stubFeed(page, q => q.get('server') === SERVER ? page_([
+      card('aaaaaaaaaa', { source: 'client', engine: 'unreal' }),
+      card('bbbbbbbbbb', { source: 'client', engine: null, title: 'Unreal Engine 5' }),
+    ]) : page_([]))
+
+    await page.goto(`/v4/servers/detail/${encodeURIComponent(SERVER)}`)
+    await revealPanelSlot(page)
+
+    const cards = page.getByTestId('recording-card')
+    const badge = cards.first().getByRole('link', { name: /Visit BF42 Remastered/ })
+    await expect(badge).toBeVisible()
+    await expect(badge).toHaveText('Unreal')
+    await expect(badge).toHaveAttribute('href', 'https://bf42remastered.com/')
+    await expect(badge).toHaveAttribute('target', '_blank')
+    await expect(cards.first().getByTestId('recording-source-client')).toHaveText('Player')
+    await expect(cards.first().getByRole('link', { name: /^Watch / })).toHaveAttribute('href', /aaaaaaaaaa\.ndjson$/)
+    await expect(cards.nth(1).getByRole('link', { name: /Visit BF42 Remastered/ })).toHaveCount(0)
   })
 
   test('pages through more than one page of replays', async ({ page }) => {

@@ -24,10 +24,11 @@
 // Also here: what the loading screen and the replay bar say about a recording
 // (when it was recorded, on which server), and the bar's Open button.
 
-import { parseRecording } from './replay-recording.js';
+import { parseRecording, recorderStamp } from './replay-recording.js';
 import { recogniseLevel } from './replay-level.js';
 import { loadMods, packWithLevel, servable, trees as treeMods, VANILLA } from './mods.js';
 import { VIEWER_ROOT } from './viewer-root.js';
+import { unrealLink } from './unreal-badge.js';
 
 /** `?replay=local:<key>` names a recording this browser keeps. */
 export const LOCAL_PREFIX = 'local:';
@@ -454,6 +455,12 @@ const STYLE = `
 .ro-btn:disabled { opacity: .45; cursor: default; }
 .ro-btn:focus-visible, .ro-close:focus-visible, .ro-select:focus-visible { outline: 1px solid #e8c35a; outline-offset: 1px; }
 .ro-when { overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: default; }
+/* The engine link follows the recorded date into More on a narrow bar. */
+.rp-more-menu > a.rs-origin-button { display: none; }
+@container rp-bar (max-width: 1100px) {
+  .rp-ctl > a.rs-origin-button { display: none; }
+  .rp-more-menu > a.rs-origin-button { display: inline-flex; align-self: flex-start; margin: 0 8px 4px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .ro-shade, .ro-zone { transition: none; }
   .ro-icon, .ro-busy i { animation: none !important; }
@@ -741,23 +748,24 @@ export function installRecordingOpener({ mod = () => VANILLA.id, levelName = () 
     const when = recordedAt(rec.start);
     if (when) {
       const stamp = el('span', 'rp-round rp-stamp ro-when', `RECORDED ${when.toUpperCase()}`);
-      // Which recorder wrote it, on the stamp's tooltip rather than the bar:
-      // it is wanted perhaps twice a year, when a file behaves unlike its
-      // neighbours, and never while watching. `plus` alone does not identify a
-      // build (it has read "2.0" since the recorder shipped), so the build
-      // stamp goes beside it, and its absence is itself dating information.
+      // The version alone does not identify a build. Include the build
+      // stamp in the tooltip to help diagnose differences between files.
+      const recorder = recorderStamp(rec);
       // The state table gets a line only when it is missing, because that is
       // the case that explains what the viewer cannot draw (bfstats
       // features/soldier-locomotion-animation sec 8).
-      const recorder = rec.recorder
-        ? `Recorder bf42plus ${rec.recorder}${rec.recorderBuild ? ` build ${rec.recorderBuild}` : ' (pre-2026-10-18 build)'}`
-        : null;
       const gap = rec.stances?.size && !rec.animStates?.some(Boolean)
         ? 'No animation state table: stance, firing and reloading are not recoverable'
         : null;
       stamp.title = [recordedLine(rec.start, rec.server, { seconds: true }),
-                     player.label, recorder, gap].filter(Boolean).join('\n');
+                     player.label, recorder && `Recorder ${recorder}`, gap].filter(Boolean).join('\n');
       ui.roundText.after(stamp);
+    }
+    if (rec.engine === 'unreal') {
+      ui.roundText.after(unrealLink());
+      const menuLink = unrealLink();
+      menuLink.setAttribute('role', 'menuitem');
+      ui.moreWhen.after(menuLink);
     }
     // A narrow bar folds it into its menu (replay-ui.js `rp-roomy`).
     const button = ui.button('ro-open rp-roomy', null, 'Open another recording', pick);

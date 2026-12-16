@@ -158,7 +158,8 @@ public static class RecordingInspector
             Convert.ToHexStringLower(hash.GetHashAndReset()),
             scan.Fingerprint(),
             scan.Source,
-            scan.Game);
+            scan.Game,
+            scan.Engine);
     }
 
     /// <summary>The header's <c>plus</c> the server-side recorder writes
@@ -172,6 +173,21 @@ public static class RecordingInspector
         plus is not null && plus.Trim().StartsWith(ServerRecorderPrefix, StringComparison.OrdinalIgnoreCase)
             ? RecordingSource.Server
             : RecordingSource.Client;
+
+    private static string String(JsonElement root, string property) =>
+        root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()?.Trim() ?? ""
+            : "";
+
+    // Unreal records a player's view. Keep that distinction from a server recording
+    // and recognize only the explicit BF1942 client engine marker.
+    private static (RecordingSource Source, string Engine) RecorderOf(JsonElement header)
+    {
+        var source = SourceOf(String(header, "plus"));
+        var unreal = source == RecordingSource.Client && String(header, "game") is "" or RecordingGames.Bf1942
+            && String(header, "engine").Equals("unreal", StringComparison.OrdinalIgnoreCase);
+        return (source, unreal ? "unreal" : "");
+    }
 
     /// <summary>The header's <c>plus</c> bfvplus writes: <c>bfvplus/2</c>.</summary>
     internal const string BfvRecorderPrefix = "bfvplus/";
@@ -265,10 +281,10 @@ public static class RecordingInspector
     /// <summary>
     /// Which recorder wrote a stored recording (<c>&lt;slug&gt;.ndjson.gz</c>), read from its first
     /// line alone: a few KB unpacked however large the file, for the backfill of rows shared
-    /// before the source was kept. Unknown when the file cannot be read or does not start with a
+    /// before the source or engine was kept. Unknown when the file cannot be read or lacks a
     /// recorder's header.
     /// </summary>
-    public static async Task<RecordingSource> ReadSourceAsync(string gzPath, CancellationToken ct)
+    internal static async Task<(RecordingSource Source, string Engine)> ReadSourceAsync(string gzPath, CancellationToken ct)
     {
         try
         {
@@ -292,12 +308,12 @@ public static class RecordingInspector
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            return RecordingSource.Unknown;
+            return (RecordingSource.Unknown, "");
         }
     }
 
     /// <summary>The source a header line names, or Unknown for a line that is not a header.</summary>
-    internal static RecordingSource SourceOfHeader(ReadOnlySpan<byte> line)
+    private static (RecordingSource Source, string Engine) SourceOfHeader(ReadOnlySpan<byte> line)
     {
         try
         {
@@ -306,13 +322,13 @@ public static class RecordingInspector
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("k", out var k) || k.ValueKind != JsonValueKind.String || k.GetString() != "h")
             {
-                return RecordingSource.Unknown;
+                return (RecordingSource.Unknown, "");
             }
-            return SourceOf(root.TryGetProperty("plus", out var plus) && plus.ValueKind == JsonValueKind.String ? plus.GetString() : null);
+            return RecorderOf(root);
         }
         catch (JsonException)
         {
-            return RecordingSource.Unknown;
+            return (RecordingSource.Unknown, "");
         }
     }
 
@@ -525,6 +541,7 @@ public static class RecordingInspector
         public int Records { get; private set; }
         public int Version { get; private set; }
         public RecordingSource Source { get; private set; } = RecordingSource.Client;
+        public string Engine { get; private set; } = "";
         public string Game { get; private set; } = RecordingGames.Bf1942;
         public string Start { get; private set; } = "";
         public string Level { get; private set; } = "";
@@ -582,7 +599,7 @@ public static class RecordingInspector
                 }
                 Version = root.TryGetProperty("v", out var v) && v.TryGetInt32(out var version) ? version : 1;
                 Start = RecordingText.Stamp(String(root, "start"));
-                Source = SourceOf(String(root, "plus"));
+                (Source, Engine) = RecorderOf(root);
                 // A game that is not a string is not a game: refused, as any other game is.
                 string? game = root.TryGetProperty("game", out var named)
                     ? named.ValueKind == JsonValueKind.String ? named.GetString() : ""
@@ -771,11 +788,6 @@ public static class RecordingInspector
 
         private static int? Pid(JsonElement root) =>
             root.TryGetProperty("pid", out var pid) && pid.ValueKind == JsonValueKind.Number && pid.TryGetInt32(out var id) ? id : null;
-
-        private static string String(JsonElement root, string property) =>
-            root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
-                ? value.GetString()?.Trim() ?? ""
-                : "";
     }
 
     /// <summary>

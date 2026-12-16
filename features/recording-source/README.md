@@ -14,6 +14,7 @@ the recorder:
 |---|---|---|
 | `server-replay-recorder/3` | the server-side recorder (features/server-replay-recorder) | every player, the whole battlefield |
 | `2.0` (a bf42plus build) | bf42plus in a player's game (features/round-replay-capture) | what one client saw |
+| `unreal-1.0` | BF42 Remastered with `"engine":"unreal"` | what one client saw |
 
 Checked against the live feed on 2026-11-02: `8t224pppqe` heads
 `{"k":"h","v":5,"plus":"server-replay-recorder/3",...}`, `ku8gdc58b6` heads
@@ -50,6 +51,27 @@ come with a server log or without. The rule is the prefix
 - **The round's lead is unchanged.** It stays the longest recording; the badge
   for a round card lights SERVER when any of its recordings is the server's.
 
+## Unreal recordings
+
+Market Garden (`cdyr73p5ku`) and Iwo Jima (`7arrwz3xjp`), uploaded on
+2026-12-16, both carry `"engine":"unreal"` in the version 6 header. Only
+Market Garden mentions the engine in its title. The badge follows the explicit
+engine field on BF1942 client recordings, so renaming the recording has no
+effect and the Player filter still includes it.
+
+The `AddRecordingEngine` migration adds a nullable `Recordings.Engine` column.
+An upload sets it during inspection. The file check above reads older BF1942
+headers once, including recordings with a known source. It stores `unreal`
+for a match and an empty string for other readable headers. A null value
+leaves the file eligible for a retry. The feed, details and individual round
+members return `engine` as `"unreal"` or null.
+
+The recording cover and its detail page share the Shorts badge and dialog
+in `viewer/unreal-badge.js`. The dialog links to [BF42 Remastered](https://bf42remastered.com/).
+In mixed rounds the feed marks individual recordings. Compact badges on the
+playback bar (under More on narrow screens) and server and player cards link
+directly to the same site. The viewer reads the file header during playback.
+
 ## Where the indicator appears
 
 - **play.bfstats.io REPLAY tab** (`viewer/play/recordings-feed.js`): a badge in
@@ -74,6 +96,8 @@ show the source yet.
   list/filters by source, a mixed round shown whole, the backfill (including an
   unreadable file staying Unknown).
 - `RecordingQueryPlanTests.A_list_narrowed_by_source_reads_no_whole_table`.
+- `tools/bf1942-models/tests/test_recorder_update.py` covers the playback
+  label and skipping BF42++ update notices for Unreal recordings.
 - `tools/bf1942-models/tests/test_recordings_api.py`: `?source=` in the feed's
   address and the API query, `cardHasServer`.
 - `ui/e2e/stats-page-replays.spec.ts`: "marks server and player recordings and

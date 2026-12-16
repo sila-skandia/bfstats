@@ -16,6 +16,8 @@
 // ui/src/views/v4/BattleViewV4.vue together. Since v2.1 the releases are
 // BF42++'s own (Casqade/bf42plusplus), which carries the recorder.
 
+import { recordingEngine } from './replay-recording.js';
+
 export const LATEST = Object.freeze({
   tag: 'v2.1',
   name: 'BF42++ 2.1',
@@ -54,12 +56,12 @@ export function buildDay(stamp) {
 /**
  * What a recording's header says about the BF42++ that wrote it:
  * `{ outdated, build }`. `build` is the stamp, or null when there is none.
- * Null for a header that is not BF42++'s (the server recorder) or not a header.
+ * Null for other recorders (server and Unreal), or for a non-header.
  */
 export function recorderStatus(header, latest = LATEST) {
   if (!header || header.k !== 'h') return null;
   const plus = String(header.plus ?? '');
-  if (/^server-replay-recorder/i.test(plus.trim())) return null;
+  if (/^server-replay-recorder/i.test(plus.trim()) || recordingEngine(header) === 'unreal') return null;
   const build = typeof header.build === 'string' && header.build.trim() ? header.build.trim() : null;
   const day = buildDay(build);
   // A stamp that does not parse is newer than this reader, not older.

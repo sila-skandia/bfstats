@@ -36,6 +36,7 @@ import { loadMods, packWithLevel, servable, VANILLA } from '../mods.js';
 import { artCandidates, firstLoadable, isBlankFrame } from '../level-art.js';
 import { loadHudPaths } from '../hud-pack.js';
 import { createShorts } from './replay-shorts.js';
+import { unrealBadge, unrealLink } from '../unreal-badge.js';
 import { reactionBar } from '../comment-reactions.js';
 import { BATTLEVIEW, DISCORD, remindToUpdate } from '../recorder-update.js';
 
@@ -234,6 +235,9 @@ const STYLE = `
 .rf-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px; }
 .rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px 14px; }
 .rf-card { display: flex; flex-direction: column; min-width: 0; }
+.rf-unreal { position: relative; }
+.rf-unreal > .rs-origin { position: absolute; top: 31px; left: 8px; z-index: 2; }
+.rf-take a.rs-origin-button, .rf-round-item a.rs-origin-button { flex: none; min-height: 20px; font-size: 9px; padding: 3px 5px; }
 .rf-cover { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden;
   background: #0d0d0b center / cover no-repeat; border: 1px solid var(--rf-edge); isolation: isolate; }
 .rf-cover::after { content: ''; position: absolute; inset: 0; z-index: 0;
@@ -1332,6 +1336,13 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       if (known?.short) mod.textContent = known.short;
     }).catch(() => {});
     if (big) a.classList.add('big');
+    // In a merged round each recording gets its own badge in the list.
+    // Keep the interactive badge outside the Watch link.
+    if (!round && recording.engine === 'unreal') {
+      const wrap = el('div', 'rf-unreal');
+      wrap.append(a, unrealBadge());
+      return wrap;
+    }
     return a;
   }
 
@@ -1503,7 +1514,9 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       watchAlone.innerHTML = `${icon('play')}<span>Alone</span>`;
       watchAlone.href = watchHref(own, { root, fileUrl });
       watchAlone.title = `Watch ${member.uploaderName ? `${member.uploaderName}'s recording` : 'this recording'} on its own`;
-      item.append(name, meta, el('span', 'rf-take-len', clock(member.durationSeconds)), watchAlone);
+      item.append(name, meta);
+      if (member.engine === 'unreal') item.append(unrealLink());
+      item.append(el('span', 'rf-take-len', clock(member.durationSeconds)), watchAlone);
       playable(recording).then(can => { watchAlone.hidden = !can; });
       list.append(item);
     }
@@ -1527,7 +1540,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     tag.querySelector('span').textContent = source === 'server' ? 'Server' : 'Player';
     tag.title = source === 'server'
       ? 'Server recording: the whole battlefield, every player'
-      : "Player recording: one player's view, from their bf42plus";
+      : "Player recording: one player's view";
     return tag;
   }
 
@@ -1673,7 +1686,8 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       const recorder = sourceTag(recording.source);
       if (recorder) {
         const said = el('span');
-        said.append(recorder, ` ${SOURCE_NOTE[recording.source]}`);
+        said.append(recorder, recording.engine === 'unreal'
+          ? ' Recorded in Unreal Engine 5.' : ` ${SOURCE_NOTE[recording.source]}`);
         fact('Recorder', said);
       }
       if (recording.players?.length) {
@@ -1760,6 +1774,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
         if (member.weakLink && recording.canEditRound) line.append(' ', weakMark().firstChild);
         const memberTag = sourceTag(member.source, { small: true });
         facts.append(name, line);
+        if (member.engine === 'unreal') line.prepend(unrealLink(), ' ');
         if (memberTag) line.prepend(memberTag, ' ');
         item.append(at, facts);
         list.append(item);

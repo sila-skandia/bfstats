@@ -20,6 +20,23 @@ import { isMelee } from './replay-shotstyle.js';
 // the later one, not that it drifted across the whole gap.
 const SAMPLE_PERIOD = 0.1;
 
+/** The client engine named in a recording header, as the feed's RecordingInspector reads it. */
+export function recordingEngine(header) {
+  return (header.game ?? 'bf1942') === 'bf1942'
+    && !/^server-replay-recorder/i.test(String(header.plus ?? '').trim())
+    && typeof header.engine === 'string' && header.engine.trim().toLowerCase() === 'unreal'
+    ? 'unreal' : null;
+}
+
+/** The build shown on the recording date and in diagnostics. */
+export function recorderStamp(rec) {
+  if (rec.engine === 'unreal') return ['Unreal Engine 5', rec.recorder, rec.recorderBuild].filter(Boolean).join(' · ');
+  if (!rec.recorder) return '';
+  const name = rec.serverFile ? rec.recorder : `bf42plus ${rec.recorder}`;
+  if (rec.recorderBuild) return `${name} build ${rec.recorderBuild}`;
+  return rec.serverFile ? name : `${name} (pre-2026-10-18 build)`;
+}
+
 // `ScoreMsg`'s event ids (bf42plus gameevent.h): FLAGCAPTURE 0, ATTACK 1,
 // DEFENCE 2, KILL 3, DEATH 4, DEATHNOMSG 5, TK 6, SPAWNED 7, OBJECTIVE 8,
 // OBJECTIVETK 9. A KILL and a TK name the dead man in `victim`; a DEATH and a
@@ -550,6 +567,7 @@ export function parseRecording(text) {
     animStates: [],       // v4: index -> { name, flags }, the engine's animation state table
     animStatesSkipped: null, // the recorder refused the table: { count, limit }
     recorder: null,       // the recorder's `plus` version string
+    engine: null,         // the client's explicit engine marker, when known
     recorderBuild: null,  // its build stamp, absent before 2026-10-18
     seats: new Map(),     // v4: pid -> [{ t, root, seat }]
     exits: [],            // { t, pid } a player getting out of a vehicle (ExitVehicle, flag 0)
@@ -1313,12 +1331,9 @@ export function parseRecording(text) {
           rec.version = r.v ?? 1;
           rec.start = r.start ?? '';
           rec.merged = Array.isArray(r.merged) ? r.merged : null;
-          // `plus` is the recorder's hand-bumped marketing version and has read
-          // "2.0" for every file ever written, so it cannot date a file against
-          // a recorder change; `build` is stamped per build and can. Older
-          // files have no `build` at all, which is itself the answer: they
-          // predate it.
+          // Different builds can share one recorder version.
           rec.recorder = String(r.plus ?? '') || null;
+          rec.engine = recordingEngine(r);
           rec.recorderBuild = r.build ? String(r.build) : null;
           serverFile = /^server-replay-recorder/.test(String(r.plus ?? ''));
           rec.serverFile = serverFile;
@@ -1687,9 +1702,7 @@ export function parseRecording(text) {
     const why = skipped
       ? `the recorder refused it: ${skipped.count} states against its ${skipped.limit ?? '?'} limit`
       : 'the recorder wrote no table at all, and no reason (it predates saying so)';
-    const who = rec.recorderBuild
-      ? `bf42plus ${rec.recorder ?? '?'} build ${rec.recorderBuild}`
-      : `bf42plus ${rec.recorder ?? '?'} (no build stamp, so written before 2026-10-18)`;
+    const who = recorderStamp(rec) || 'an unknown recorder';
     console.warn(
       `replay: ${rec.stances.size} soldiers carry recorded animation states, but this file has no `
       + `"anim" state table -- ${why}. Stance, firing, reloading and the first-person weapon cannot `

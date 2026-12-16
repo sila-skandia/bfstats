@@ -24,4 +24,5 @@ public sealed record RecordingInspection(
     string ContentHash,
     RoundFingerprint Fingerprint,
     RecordingSource Source = RecordingSource.Client,
-    string Game = RecordingGames.Bf1942);
+    string Game = RecordingGames.Bf1942,
+    string Engine = "");

@@ -13,7 +13,8 @@ namespace api.Recordings.Models;
 /// is the bfstats.io round it was recorded in, for a link to the round's report, or null
 /// (features/recording-stats-round). <see cref="Source"/> is which recorder wrote it:
 /// <c>server</c> (the whole battlefield) or <c>client</c> (one player's view), or null while
-/// its header has not been read (features/recording-source).</summary>
+/// its header has not been read (features/recording-source).
+/// <see cref="Engine"/> is <c>unreal</c> for Unreal recordings and null otherwise.</summary>
 public record RecordingSummaryDto(
     string Slug,
     string Title,
@@ -39,4 +40,5 @@ public record RecordingSummaryDto(
     string? Source = null,
     string Description = "",
     string Visibility = "public",
-    string Game = RecordingGames.Bf1942);
+    string Game = RecordingGames.Bf1942,
+    string? Engine = null);

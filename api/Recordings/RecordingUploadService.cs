@@ -212,6 +212,8 @@ public sealed class RecordingUploadService(
                 existing.ServerLogBytes = recording.ServerLogBytes;
                 existing.RecordingRawBytes = recording.RecordingRawBytes;
                 existing.ThumbnailBytes = recording.ThumbnailBytes;
+                existing.Source = recording.Source;
+                existing.Engine = recording.Engine;
                 existing.FileMissing = false;
                 existing.UpdatedAt = recording.UpdatedAt;
                 // What was left behind of it goes; this upload is the whole of it now.
@@ -329,6 +331,7 @@ public sealed class RecordingUploadService(
             Players = [.. players.Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).Select(name => new RecordingPlayer { PlayerName = name })],
             FormatVersion = inspection.Version,
             Source = inspection.Source,
+            Engine = inspection.Engine,
             Game = inspection.Game,
             Description = RecordingService.Description(meta?.Description),
             Visibility = meta?.Visibility is { } visibility

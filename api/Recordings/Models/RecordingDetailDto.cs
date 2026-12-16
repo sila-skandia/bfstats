@@ -11,7 +11,8 @@ namespace api.Recordings.Models;
 /// <see cref="RoundWeak"/> that the round holds together only through an admin's link its
 /// recordings do not bear out. <see cref="StatsRoundId"/> is the bfstats.io round it was
 /// recorded in, or null (features/recording-stats-round). <see cref="Source"/> is
-/// <c>server</c> or <c>client</c>, or null while unread (features/recording-source).</summary>
+/// <c>server</c> or <c>client</c>, or null while unread (features/recording-source).
+/// <see cref="Engine"/> is <c>unreal</c> for Unreal recordings and null otherwise.</summary>
 public record RecordingDetailDto(
     string Slug,
     string Title,
@@ -42,4 +43,5 @@ public record RecordingDetailDto(
     string? Source = null,
     string Description = "",
     string Visibility = "public",
-    string Game = RecordingGames.Bf1942);
+    string Game = RecordingGames.Bf1942,
+    string? Engine = null);

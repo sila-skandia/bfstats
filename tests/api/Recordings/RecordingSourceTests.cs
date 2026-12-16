@@ -23,6 +23,10 @@ public sealed class RecordingSourceTests : IDisposable
     private static string ServerMidway(string salt) =>
         RecordingFixture.Midway(salt).Replace("\"plus\":\"2.0\"", "\"plus\":\"server-replay-recorder/3\"", StringComparison.Ordinal);
 
+    private static string UnrealMidway(string salt) => RecordingFixture.Midway(salt).Replace(
+        """{"k":"h","v":5,"plus":"2.0",""",
+        """{"k":"h","v":6,"plus":"unreal-1.0","engine":"unreal","game":"bf1942",""", StringComparison.Ordinal);
+
     private Task<RecordingDetailDto> Share(string text, string title) => fixture.UploadAsync(
         text, new RecordingUploadMeta(title, "skandia", null, null, null, null, null, null, null, null));
 
@@ -59,6 +63,20 @@ public sealed class RecordingSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task Upload_IdentifiesUnrealClientsByHeaderRegardlessOfTitle()
+    {
+        var unreal = await Share(UnrealMidway("u"), "Midway");
+        var retail = await Share(RecordingFixture.Midway("c"), "Played on Unreal Engine 5");
+
+        Assert.Equal("client", unreal.Source);
+        Assert.Equal("unreal", unreal.Engine);
+        Assert.Null(retail.Engine);
+        var page = await fixture.Service.ListAsync(null, 1, 24, RecordingFilter.From(null, null, source: "client"), null, default);
+        Assert.Equal("unreal", page.Items.Single(i => i.Slug == unreal.Slug).Engine);
+        Assert.Null(page.Items.Single(i => i.Slug == retail.Slug).Engine);
+    }
+
+    [Fact]
     public async Task List_NarrowsToServerOrClientRecordings()
     {
         var server = await Share(ServerMidway("s"), "Server round");
@@ -80,7 +98,7 @@ public sealed class RecordingSourceTests : IDisposable
     public async Task List_ShowsARoundWholeWhenOneOfItsRecordingsIsTheServers()
     {
         var server = await Share(ServerMidway("s"), "Server round");
-        var client = await Share(RecordingFixture.Midway("c"), "Client round");
+        var client = await Share(UnrealMidway("c"), "Client round");
         var ids = await fixture.Db.Recordings.OrderBy(r => r.Id).Select(r => r.Id).ToListAsync();
         fixture.Db.RecordingRoundLinks.Add(new RecordingRoundLink
         {
@@ -96,6 +114,27 @@ public sealed class RecordingSourceTests : IDisposable
         Assert.NotNull(card.Round);
         Assert.Equal("server", card.Round.Single(m => m.Slug == server.Slug).Source);
         Assert.Equal("client", card.Round.Single(m => m.Slug == client.Slug).Source);
+        Assert.Equal("unreal", card.Round.Single(m => m.Slug == client.Slug).Engine);
+        Assert.Null(card.Round.Single(m => m.Slug == server.Slug).Engine);
+    }
+
+    [Fact]
+    public async Task FileCheck_BackfillsEngineOnceForClientsWithKnownSources()
+    {
+        var unreal = await Share(UnrealMidway("u"), "Midway");
+        var retail = await Share(RecordingFixture.Midway("c"), "Midway");
+        // Existing uploads already have a source when the engine column is added.
+        await fixture.Db.Recordings.ExecuteUpdateAsync(set => set.SetProperty(r => r.Engine, (string?)null));
+        var reconciler = new RecordingFileReconciler(
+            new ServiceCollection().AddSingleton(fixture.Db).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            fixture.Storage, NullLogger<RecordingFileReconciler>.Instance);
+
+        Assert.Equal(2, await reconciler.BackfillSourcesAsync(default));
+        var detail = await fixture.Service.GetAsync(unreal.Slug, null, default);
+        Assert.Equal("client", detail!.Source);
+        Assert.Equal("unreal", detail.Engine);
+        Assert.Null((await fixture.Service.GetAsync(retail.Slug, null, default))!.Engine);
+        Assert.Equal(0, await reconciler.BackfillSourcesAsync(default));
     }
 
     [Fact]

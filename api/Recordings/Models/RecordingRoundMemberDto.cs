@@ -11,6 +11,7 @@ namespace api.Recordings.Models;
 /// detection needs to call two recordings one round. <see cref="CanManage"/> says the viewer
 /// may rename or delete it (its uploader, or an admin). <see cref="Source"/> is
 /// <c>server</c> or <c>client</c>, or null while unread (features/recording-source).
+/// <see cref="Engine"/> is <c>unreal</c> for Unreal recordings and null otherwise.
 /// </summary>
 public record RecordingRoundMemberDto(
     string Slug,
@@ -28,4 +29,5 @@ public record RecordingRoundMemberDto(
     double? PlayerShare,
     bool WeakLink = false,
     bool CanManage = false,
-    string? Source = null);
+    string? Source = null,
+    string? Engine = null);

@@ -11,7 +11,7 @@ export const PLAY_ORIGIN = 'https://play.bfstats.io'
 
 /**
  * Which recorder wrote a recording (features/recording-source): `server`, the server-side
- * recorder, which covers the whole battlefield; `client`, bf42plus in one player's game. Null
+ * recorder, which covers the whole battlefield; `client`, one player's view. Null
  * while the API has not read it.
  */
 export type RecordingSource = 'server' | 'client'
@@ -22,6 +22,7 @@ export interface RecordingRoundMember {
   recordingUrl: string
   serverLogUrl: string | null
   source?: RecordingSource | null
+  engine?: 'unreal' | null
 }
 
 export interface RecordingRoundCard {
@@ -60,11 +61,16 @@ export interface RecordingSummary {
   statsRoundId?: string | null
   /** Which recorder wrote it (features/recording-source), or null while unread. */
   source?: RecordingSource | null
+  engine?: 'unreal' | null
 }
 
 /** Whether a card is a server recording's, or a round one of whose recordings is the server's. */
 export function hasServerRecording(r: RecordingSummary): boolean {
   return r.source === 'server' || Boolean(r.round?.some(m => m.source === 'server'))
+}
+
+export function hasUnrealRecording(r: RecordingSummary): boolean {
+  return r.engine === 'unreal' || Boolean(r.round?.some(m => m.engine === 'unreal'))
 }
 
 /**

@@ -659,7 +659,7 @@ public sealed class RecordingService(
                 && (r.Visibility == RecordingVisibility.Public || ids.Contains(r.Id)))
             .Select(r => new RoundRow(
                 r.Id, r.RoundId!.Value, r.Slug, r.Title, r.UploaderUserId, r.UploaderName, r.RecordedBy, r.DurationSeconds,
-                r.ServerLogBytes, r.ThumbnailBytes, r.UpdatedAt, r.FileMissing, r.Source))
+                r.ServerLogBytes, r.ThumbnailBytes, r.UpdatedAt, r.FileMissing, r.Source, r.Engine))
             .ToListAsync(ct);
         var memberIds = members.Select(m => m.Id).ToList();
         var links = await db.RecordingRoundLinks.AsNoTracking()
@@ -783,13 +783,16 @@ public sealed class RecordingService(
             direct?.PlayerShare,
             direct is not null && Weak(direct),
             Manages(actor, m.UploaderUserId),
-            SourceName(m.Source));
+            SourceName(m.Source),
+            EngineName(m.Engine));
     }
 
     private sealed record RoundRow(
         int Id, int Round, string Slug, string Title, int UploaderUserId, string UploaderName, string RecordedBy,
         double DurationSeconds, long ServerLogBytes, long ThumbnailBytes, Instant UpdatedAt, bool FileMissing,
-        RecordingSource Source);
+        RecordingSource Source, string? Engine);
+
+    private static string? EngineName(string? engine) => string.IsNullOrEmpty(engine) ? null : engine;
 
     /// <summary>A recording's source as the API says it (features/recording-source):
     /// <c>server</c>, <c>client</c>, or null while its header has not been read.</summary>
@@ -876,7 +879,8 @@ public sealed class RecordingService(
         SourceName(r.Source),
         r.Description,
         RecordingVisibilities.Name(r.Visibility),
-        r.Game);
+        r.Game,
+        EngineName(r.Engine));
 
     internal static RecordingDetailDto Detail(
         Recording r, RecordingActor? actor, string? player, IReadOnlyList<RecordingRoundMemberDto>? round = null, bool roundWeak = false) => new(
@@ -909,7 +913,8 @@ public sealed class RecordingService(
         SourceName(r.Source),
         r.Description,
         RecordingVisibilities.Name(r.Visibility),
-        r.Game);
+        r.Game,
+        EngineName(r.Engine));
 
     private static RecordingCommentDto CommentDto(
         RecordingComment c, bool canDelete, IReadOnlyList<RecordingCommentReactionDto> reactions) =>
