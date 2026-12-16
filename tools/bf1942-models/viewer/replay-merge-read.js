@@ -33,6 +33,9 @@ export const RANK = {
 };
 
 export const SAMPLE_PERIOD = 0.1;
+/** A gap of up to this is one late tick of the recorder, the object moving
+ *  all through it (replay-recording.js `easeStart`). */
+export const TICK_LIMIT = 1.5 * SAMPLE_PERIOD;
 
 /** What an event says, whoever received it: the key its copies share. A
  *  score's `victim` is the dead man's only for a kill (3) or a team kill (6),
@@ -156,15 +159,16 @@ export function subtract(spans, cuts) {
 }
 
 /** A pose from change-only samples `[t, x, y, z, qx, qy, qz, qw]`, as the
- *  viewer reads them (replay-recording.js `sampleAt`): held, then eased over
- *  the last sample period before the next. */
+ *  viewer reads them (replay-recording.js `sampleAt`): straight across one
+ *  tick; across a longer gap held, then eased over the last sample period
+ *  before the next. */
 export function poseAt(keys, t) {
   const i = lastAt(keys, t);
   if (i < 0) return null;
   const a = keys[i];
   const b = keys[i + 1];
   if (!b) return a;
-  const start = Math.max(a[0], b[0] - SAMPLE_PERIOD);
+  const start = b[0] - a[0] <= TICK_LIMIT ? a[0] : b[0] - SAMPLE_PERIOD;
   if (t <= start) return a;
   const k = (t - start) / (b[0] - start);
   const out = [t];

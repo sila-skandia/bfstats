@@ -793,7 +793,15 @@ unterminated while its round runs.
   about +Y then pitch about X (checked on a Defgun and a parked SBD). Roll last
   is assumed.
 - Samples are written only on change, so a gap between two samples is a hold,
-  then the last 0.1 s is interpolated, not a slow drift across the gap.
+  then the last 0.1 s is interpolated, not a slow drift across the gap. A gap
+  of up to 0.15 s is not a gap but one tick of the recorder, which fires on the
+  first frame at or after a tenth of a second and counts the next from there
+  (0.10-0.11 s apart in bf42plus; 0.10-0.14 s, 0.12 in the middle, in the Unreal
+  game's recorder; under 0.3% of ticks in fifteen recordings ran longer): it is
+  read in a straight line (`replay-recording.js` `easeStart`, 2026-12-17). Read as a
+  hold, an SBD at 60 m/s stood still for up to 40 ms of every tick and moved
+  0.0 to 3.2 m a frame where the straight line gives 1.8 to 2.3 (`7arrwz3xjp`
+  at 800 s, the Short `njd65bxbry`). Test: `test_sample_tick.py`.
 - A soldier's sample is his engine origin, a metre over his feet
   (`setCharacterHeight -1.00`). In `replay_20260927-075756` the recording
   player's 1149 live samples lie 1.00 m (median) over Wake's terrain and 25
