@@ -127,10 +127,12 @@ test.describe('Replays on stats pages', () => {
     await expect(panel.getByRole('link', { name: /Unreal Engine/ })).toHaveAttribute('title', 'Includes a recording from Unreal Engine 5')
   })
 
-  test('links Unreal player recordings to BF42 Remastered based on the engine alone', async ({ page }) => {
+  test('links Unreal recordings including the two verified uploads on an older API', async ({ page }) => {
     await stubFeed(page, q => q.get('server') === SERVER ? page_([
       card('aaaaaaaaaa', { source: 'client', engine: 'unreal' }),
       card('bbbbbbbbbb', { source: 'client', engine: null, title: 'Unreal Engine 5' }),
+      card('cdyr73p5ku', { source: 'client' }),
+      card('7arrwz3xjp', { source: 'client' }),
     ]) : page_([]))
 
     await page.goto(`/v4/servers/detail/${encodeURIComponent(SERVER)}`)
@@ -145,6 +147,7 @@ test.describe('Replays on stats pages', () => {
     await expect(cards.first().getByTestId('recording-source-client')).toHaveText('Player')
     await expect(cards.first().getByRole('link', { name: /^Watch / })).toHaveAttribute('href', /aaaaaaaaaa\.ndjson$/)
     await expect(cards.nth(1).getByRole('link', { name: /Visit BF42 Remastered/ })).toHaveCount(0)
+    await expect(cards.getByRole('link', { name: /Visit BF42 Remastered/ })).toHaveCount(3)
   })
 
   test('pages through more than one page of replays', async ({ page }) => {

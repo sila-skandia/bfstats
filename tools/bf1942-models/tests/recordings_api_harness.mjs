@@ -144,6 +144,10 @@ results.filtered = {
   // features/recording-source: server or player recordings.
   hrefSource: feed.feedHref({ server: '', uploader: '', source: 'server' }),
   ofSource: ['server', 'Player', 'client', 'nonsense', ''].map(v => feed.feedFilterOf(new URLSearchParams(`tab=replay&source=${v}`)).source),
+  unreal: [
+    { slug: 'cdyr73p5ku' }, { slug: '7arrwz3xjp' }, { slug: '7arrwz3xjp', engine: null },
+    { slug: 'other', engine: 'unreal' }, { slug: 'other', title: 'Unreal Engine 5' },
+  ].map(r => feed.isUnrealRecording({ source: 'client', ...r })),
   hasServer: [
     feed.cardHasServer({ source: 'server' }),
     feed.cardHasServer({ source: 'client' }),

@@ -614,6 +614,13 @@ export function cardHasServer(recording) {
   return recording?.source === 'server' || Boolean(recording?.round?.some(m => m.source === 'server'));
 }
 
+// The viewer and API deploy separately. These two public headers were
+// verified before the feed exposed engine. An explicit null still wins.
+export function isUnrealRecording(recording) {
+  if (recording.engine !== undefined) return recording.engine === 'unreal';
+  return recording.source === 'client' && (recording.slug === 'cdyr73p5ku' || recording.slug === '7arrwz3xjp');
+}
+
 // --- the levels' art -----------------------------------------------------------
 
 /**
@@ -1338,7 +1345,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     if (big) a.classList.add('big');
     // In a merged round each recording gets its own badge in the list.
     // Keep the interactive badge outside the Watch link.
-    if (!round && recording.engine === 'unreal') {
+    if (!round && isUnrealRecording(recording)) {
       const wrap = el('div', 'rf-unreal');
       wrap.append(a, unrealBadge());
       return wrap;
@@ -1515,7 +1522,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       watchAlone.href = watchHref(own, { root, fileUrl });
       watchAlone.title = `Watch ${member.uploaderName ? `${member.uploaderName}'s recording` : 'this recording'} on its own`;
       item.append(name, meta);
-      if (member.engine === 'unreal') item.append(unrealLink());
+      if (isUnrealRecording(member)) item.append(unrealLink());
       item.append(el('span', 'rf-take-len', clock(member.durationSeconds)), watchAlone);
       playable(recording).then(can => { watchAlone.hidden = !can; });
       list.append(item);
@@ -1686,7 +1693,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       const recorder = sourceTag(recording.source);
       if (recorder) {
         const said = el('span');
-        said.append(recorder, recording.engine === 'unreal'
+        said.append(recorder, isUnrealRecording(recording)
           ? ' Recorded in Unreal Engine 5.' : ` ${SOURCE_NOTE[recording.source]}`);
         fact('Recorder', said);
       }
@@ -1774,7 +1781,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
         if (member.weakLink && recording.canEditRound) line.append(' ', weakMark().firstChild);
         const memberTag = sourceTag(member.source, { small: true });
         facts.append(name, line);
-        if (member.engine === 'unreal') line.prepend(unrealLink(), ' ');
+        if (isUnrealRecording(member)) line.prepend(unrealLink(), ' ');
         if (memberTag) line.prepend(memberTag, ' ');
         item.append(at, facts);
         list.append(item);

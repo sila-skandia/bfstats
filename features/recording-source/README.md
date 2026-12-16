@@ -66,6 +66,11 @@ for a match and an empty string for other readable headers. A null value
 leaves the file eligible for a retry. The feed, details and individual round
 members return `engine` as `"unreal"` or null.
 
+The viewer and stats site can deploy ahead of the API. When a response
+omits the entire `engine` field, the two verified client uploads above
+still show their badges. An explicit null takes precedence. Remove the
+two compatibility checks once all sites serve the engine field.
+
 The recording cover and its detail page share the Shorts badge and dialog
 in `viewer/unreal-badge.js`. The dialog links to [BF42 Remastered](https://bf42remastered.com/).
 In mixed rounds the feed marks individual recordings. Compact badges on the

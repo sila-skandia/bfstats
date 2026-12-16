@@ -69,8 +69,14 @@ export function hasServerRecording(r: RecordingSummary): boolean {
   return r.source === 'server' || Boolean(r.round?.some(m => m.source === 'server'))
 }
 
+// Same verified headers as the replay feed while the API still omits engine.
+function isUnrealRecording(r: RecordingRoundMember): boolean {
+  if (r.engine !== undefined) return r.engine === 'unreal'
+  return r.source === 'client' && (r.slug === 'cdyr73p5ku' || r.slug === '7arrwz3xjp')
+}
+
 export function hasUnrealRecording(r: RecordingSummary): boolean {
-  return r.engine === 'unreal' || Boolean(r.round?.some(m => m.engine === 'unreal'))
+  return isUnrealRecording(r) || Boolean(r.round?.some(isUnrealRecording))
 }
 
 /**

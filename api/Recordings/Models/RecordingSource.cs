@@ -4,8 +4,8 @@ namespace api.Recordings.Models;
 /// Which recorder wrote a recording (features/recording-source), from its header's
 /// <c>plus</c>. A server recording comes from the server-side recorder
 /// (<c>server-replay-recorder/N</c>, features/server-replay-recorder) and covers every player
-/// on the battlefield; a client recording comes from bf42plus in one player's game and covers
-/// what that client saw.
+/// on the battlefield. A client recording covers one player's view, whether recorded by
+/// bf42plus or the Unreal client. <see cref="Recording.Engine"/> identifies the engine.
 /// </summary>
 public enum RecordingSource
 {
@@ -13,7 +13,7 @@ public enum RecordingSource
     /// (<see cref="api.Recordings.RecordingFileReconciler"/>) reads its header.</summary>
     Unknown = 0,
 
-    /// <summary>bf42plus in a player's game: one player's view.</summary>
+    /// <summary>A player's client records one player's view.</summary>
     Client = 1,
 
     /// <summary>The server-side recorder: the whole battlefield.</summary>

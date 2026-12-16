@@ -299,6 +299,9 @@ class RecordingsApiTests(unittest.TestCase):
         # From a recording whose place nothing measured: only itself.
         self.assertEqual(switch["fromUnplaced"], [None, None, 50])
 
+    def test_unreal_uses_the_header_and_only_verified_uploads_on_an_older_api(self) -> None:
+        self.assertEqual(self.results["filtered"]["unreal"], [True, True, False, True, False])
+
     def test_a_card_offers_what_the_viewer_may_change(self) -> None:
         managed = self.results["managed"]
         # A recording on its own: when the API says this viewer may.
