@@ -40,8 +40,6 @@ export { provingGroundUrl, vehiclesByLevel };
 /** The panel's box in the menu's 800x600, as REPLAY's feed. */
 const BOX = [24, 90, 752, 492];
 const GUTTER = 8;
-/** Quick totals keep automatic seating. Custom counts can use every number. */
-export const SOLDIER_STEPS = [0, 4, 8, 16, 24, RANGE_BOT_LIMIT];
 /** The loadout last picked, kept in this browser. */
 const LOADOUT_KEY = 'bf42.range.loadout';
 
@@ -223,16 +221,18 @@ const STYLE = `
 .pgm-seg button[aria-pressed="true"] { background: var(--pgm-khaki); color: var(--pgm-khaki-ink); }
 .pgm-seg button small { display: block; margin-top: 2px; font: 700 9px/1 'Trebuchet MS', sans-serif; letter-spacing: .08em; opacity: .75; }
 .pgm-seg button:focus-visible, .pgm-enter:focus-visible { outline: 1px solid var(--pgm-gold); outline-offset: 1px; }
-.pgm-seg[data-field="soldiers"] { align-self: stretch; }
-.pgm-seg[data-field="soldiers"] button { flex: 1; min-width: 30px; padding: 4px; }
-.pgm-bot-toggle { display: flex; gap: 6px; align-items: center; color: var(--pgm-ink); cursor: pointer; }
+.pgm-bot-head, .pgm-bot-toggle { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pgm-bot-toggle { color: var(--pgm-ink); cursor: pointer; }
 .pgm-bot-toggle input { margin: 0; accent-color: var(--pgm-green); }
-.pgm-bot-total { color: var(--pgm-green); font-weight: 700; margin-left: auto; }
+.pgm-bot-total { color: var(--pgm-green); font-weight: 700; margin-left: auto; font-variant-numeric: tabular-nums; }
 .pgm-bot-total.over { color: #ff9982; }
-.pgm-bot-mix { display: grid; grid-template-columns: 1fr minmax(82px, 1fr) 1fr; gap: 6px; color: var(--pgm-muted); font-size: 12px; }
-.pgm-bot-mix select { display: block; width: 100%; margin-top: 3px; padding: 4px; border-radius: 4px;
-  border: 1px solid var(--pgm-edge); font: 700 14px/1.2 'Trebuchet MS', sans-serif; background: var(--pgm-deep); color: var(--pgm-ink); color-scheme: dark; }
-.pgm-bot-mix small { grid-column: 1 / -1; font-size: 12px; }
+.pgm-bot-slider { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: 10px; color: var(--pgm-muted); }
+.pgm-bot-slider input { width: 100%; min-width: 0; height: 28px; margin: 0; accent-color: var(--pgm-green); cursor: pointer; }
+.pgm-bot-slider input:focus-visible { outline: 1px solid var(--pgm-gold); outline-offset: 1px; border-radius: 4px; }
+.pgm-bot-slider b { text-align: right; min-width: 2ch; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--pgm-ink); }
+.pgm-bots > .pgm-bot-slider b { min-width: 6ch; white-space: nowrap; }
+.pgm-bot-mix small { display: block; margin-top: 4px; color: var(--pgm-muted); font-size: 12px; }
+@media (pointer: coarse) { .pgm-bot-slider input { height: 36px; } }
 .pgm-vehicles { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .pgm-vehicles li { padding: 3px 8px; border: 1px solid var(--pgm-edge); border-radius: 4px; color: var(--pgm-ink);
   font: 700 11px/1.2 'Trebuchet MS', sans-serif; letter-spacing: .04em; }
@@ -287,6 +287,12 @@ const STYLE = `
   .pgm-root *, .pgm-root *::before, .pgm-root *::after { animation: none !important; transition: none !important; }
 }
 `;
+
+function botSlider(name, label) {
+  return `<label class="pgm-bot-slider">${label}
+    <input type="range" name="${name}" min="0" max="${RANGE_BOT_LIMIT}" step="1">
+    <b aria-hidden="true"></b></label>`;
+}
 
 const DEPLOY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2l10 6-10 6z" fill="currentColor"/></svg>';
 const CHEVRON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
@@ -410,13 +416,16 @@ export function createProvingGroundScreen({
               <div class="pgm-seg" data-field="team"><button type="button" data-v="1">Axis<small data-nat="axis"></small></button><button type="button" data-v="2">Allied<small data-nat="allied"></small></button></div></div>
             <div class="pgm-field"><span class="pgm-label">Start at <small>(M on the range to move)</small></span>
               <div class="pgm-seg" data-field="spawn">${START_POINTS.map(p => `<button type="button" data-v="${p.id}">${p.label}</button>`).join('')}</div></div>
-            <div class="pgm-field"><span class="pgm-label">Enemy bots <small>(their shots cannot hurt you)</small></span>
-              <div class="pgm-seg" data-field="soldiers">${SOLDIER_STEPS.map(n => `<button type="button" data-v="${n}">${n || 'None'}</button>`).join('')}</div>
-              <label class="pgm-bot-toggle"><input type="checkbox">Choose bot roles
-                <span class="pgm-bot-total" aria-live="polite" hidden></span></label>
+            <div class="pgm-field pgm-bots"><span class="pgm-label">Enemy bots <small>(their shots cannot hurt you)</small></span>
+              <div class="pgm-bot-head">
+                <label class="pgm-bot-toggle"><input type="checkbox">Choose bot roles</label>
+                <span class="pgm-bot-total" aria-live="polite" hidden></span>
+              </div>
+              ${botSlider('soldiers', 'Total bots')}
               <div class="pgm-bot-mix" hidden>
-                ${[['foot', 'On foot'], ['land', 'Land vehicles'], ['air', 'Aircraft']].map(([role, label]) =>
-                  `<label>${label}<select name="${role}">${Array.from({ length: RANGE_BOT_LIMIT + 1 }, (_, i) => `<option>${i}</option>`).join('')}</select></label>`).join('')}
+                ${botSlider('foot', 'On foot')}
+                ${botSlider('land', 'Land vehicles')}
+                ${botSlider('air', 'Aircraft')}
                 <small></small>
               </div></div>
             <div class="pgm-field"><span class="pgm-label">Vehicles on the floor</span>
@@ -448,7 +457,8 @@ export function createProvingGroundScreen({
     modes: $('.pgm-modes'), loadout: $('.pgm-loadout'), hints: $('.pgm-hints'),
     search: $('.pgm-search'), count: $('.pgm-count'), cards: $('.pgm-cards'),
     hero: $('.pgm-hero img'), battle: $('.pgm-battle'), sides: $('.pgm-sides'),
-    totals: $('[data-field="soldiers"]'), custom: $('.pgm-bot-toggle input'),
+    bots: $('.pgm-bots'), custom: $('.pgm-bot-toggle input'),
+    automatic: $('.pgm-bots input[name="soldiers"]'), roles: rootEl.querySelectorAll('.pgm-bot-mix input'),
     mix: $('.pgm-bot-mix'), total: $('.pgm-bot-total'), mixNote: $('.pgm-bot-mix small'),
     vehicles: $('.pgm-vehicles'), note: $('.pgm-note'), enter: $('.pgm-enter'), deployName: $('.pgm-deploy-name'),
   };
@@ -661,14 +671,20 @@ export function createProvingGroundScreen({
 
   function renderBotMix() {
     const mix = state.botMix;
-    ui.totals.hidden = !!mix;
+    ui.automatic.parentElement.hidden = !!mix;
+    ui.automatic.value = String(state.soldiers);
+    ui.automatic.nextElementSibling.textContent = `${state.soldiers} / ${RANGE_BOT_LIMIT}`;
     ui.mix.hidden = ui.total.hidden = !mix;
     const total = mix ? mix.air + mix.land + mix.foot : state.soldiers;
     const over = total > RANGE_BOT_LIMIT;
     ui.total.classList.toggle('over', over);
-    ui.total.textContent = over ? `Reduce by ${total - RANGE_BOT_LIMIT}` : `${total} / ${RANGE_BOT_LIMIT} bots`;
+    ui.total.textContent = over ? `${total} / ${RANGE_BOT_LIMIT} · Reduce by ${total - RANGE_BOT_LIMIT}` : `${total} / ${RANGE_BOT_LIMIT} bots`;
     ui.enter.disabled = !rowOf(state.map) || over;
     if (!mix) return;
+    for (const slider of ui.roles) {
+      slider.value = String(mix[slider.name]);
+      slider.nextElementSibling.textContent = slider.value;
+    }
     // The catalogue is a hint. The battle can also supply unlisted vehicles.
     const listed = arsenal?.get(state.map?.toLowerCase());
     const missing = [];
@@ -819,14 +835,15 @@ export function createProvingGroundScreen({
   ui.search.addEventListener('input', () => { state.filter = ui.search.value; renderList(); });
   ui.custom.addEventListener('change', () => {
     state.botMix = ui.custom.checked ? { foot: state.soldiers, land: 0, air: 0 } : null;
-    if (state.botMix) {
-      for (const select of ui.mix.querySelectorAll('select')) select.value = String(state.botMix[select.name]);
-    }
     renderBotMix();
-    if (state.botMix) ui.mix.scrollIntoView({ block: 'nearest' });
+    ui.bots.scrollIntoView({ block: 'nearest' });
   });
-  ui.mix.addEventListener('change', e => {
-    state.botMix[e.target.name] = Number(e.target.value);
+  ui.automatic.addEventListener('input', () => {
+    state.soldiers = ui.automatic.valueAsNumber;
+    renderBotMix();
+  });
+  ui.mix.addEventListener('input', e => {
+    state.botMix[e.target.name] = e.target.valueAsNumber;
     renderBotMix();
   });
   ui.enter.addEventListener('click', start);

@@ -104,8 +104,11 @@ screen's tab is not settled when the level loads). With only locked bases they
 stood still. The neutral Contest flag is what walks them up the range, and
 they fire. Tickets are 999 and never bleed, so the round does not end.
 
-**Choose bot roles** on the loadout screen splits a total of up to 32
-between aircraft, land vehicles and infantry. The link carries `botCount`,
+The **Total bots** slider sets any count from 0 to 32, with 4 as the default.
+Turn on **Choose bot roles** for separate **On foot**, **Land vehicles**
+and **Aircraft** sliders. The counts update as you drag. Use the arrow
+keys to adjust one bot at a time. Deploy is disabled above 32 and the
+total shows how many to remove. The link carries `botCount`,
 `airBots` and `landBots`. The remainder stay on foot. With no role options
 the range seats pilots automatically as before. The school, arena, courses
 and wingmen keep their own seating rules.
@@ -313,8 +316,7 @@ Two traps, both found in the page:
     then the battle's initials; the two nations; how many land and air
     vehicles the catalogue gives it), and a briefing beside them: the
     battle's loading screen, the side (with its nation), where to start,
-    enemy soldiers (0, 4, 8, 16, 24 or 32, default 4), the optional role
-    counts, the vehicles, the keys, and DEPLOY.
+    the bot sliders, the vehicles, the keys, and DEPLOY.
     Arrow keys move through the cards, Enter picks and Enter again deploys,
     double-click deploys, Escape goes back to the drills. The last loadout is
     kept in this browser (`bf42.range.loadout`).
@@ -425,9 +427,11 @@ a fighter to a bomber), and the player's seat.
 ## Range checks
 
 From `tools/bf1942-models`, run `python3 -m unittest discover -s tests -p 'test_proving*.py'`
-for the layout, bot roles and incoming contacts. Run `node tests/proving_hits_browser.mjs`
-with the UI's Playwright installation to check launches, log entries,
-model textures, soldier poses, review controls and the narrow HUD offline.
+for the layout, bot roles and incoming contacts. The UI's Playwright
+installation runs both browser checks offline. `node tests/proving_sliders_browser.mjs`
+checks counts, keyboard and drag input, deployment links and mobile layouts.
+`node tests/proving_hits_browser.mjs` checks launches, log entries, model
+textures, soldier poses, review controls and the narrow HUD.
 
 ## Checked (vanilla, 2026-11-06, in the page)
 
