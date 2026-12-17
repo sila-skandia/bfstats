@@ -774,12 +774,17 @@ the tanks' pitch and speed. FIGHTS' **Study** opens
 mod; another mod's reloads in its trees). Watch still opens the 3D replay
 at the fight's start; Matchup the two tanks' matchup.
 
-- **01 From above.** Both tracks to scale (north up), the tanks where they
-  were with their guns, every shell's ground track (solid if it hit), the
-  shell in flight, the kill; play at 1/4 to 2x, a scrubber, and the two
-  hulls' speed, pitch and hit points at the moment. The shot being studied
-  is drawn whole, with where its target was when it arrived.
-- **02 Through the gunner's sight.** One chip per main-gun shot. The other
+- **01 Fight map.** The recording supplies the level and both tanks. The
+  map stays north up and fits both routes, with the hulls and turrets at
+  their recorded headings. The icons are enlarged for legibility. The
+  terrain uses the level's minimap projection, including any crop. A
+  measured grid remains when a minimap is unavailable. The shot log,
+  caption, sight and instruments follow the same selection as the clock
+  advances. Select a shot to pause at its start. A solid arrow marks a hit,
+  a dashed one a miss and a grey one a shot with no confirmed target.
+  The caption explains misses that look like hits from overhead. The
+  clock, speed, pitch, hit points and distance update during playback.
+- **02 Through the gunner's sight.** Step through the shots with the arrows. The other
   tank's own model at its recorded range, heading, pitch and roll, seen
   from the muzzle; the cross where the gun pointed (a slow shell's gun
   points well over the tank: "7 deg over the tank"); the dot where the
@@ -798,7 +803,8 @@ The numbers are `viewer/tank-duel.js` (pure): `sideAt` between samples,
 FA-23, and the first tick without gravity, IMP-8), `studyShot` (the closest
 pass, the miss in the gunner's right and up, the aim that would have hit,
 solved on the same law), `shotWords`, `timeline`. The view is
-`viewer/tank-study-page.js`.
+`viewer/tank-study-page.js`. The overview is drawn by `viewer/tank-study-map.js`
+with level data from `viewer/tank-study-terrain.js`.
 
 **What changed in the fight files.** `sampleTankFight` now writes each
 hull's `pitch` and `roll` every sample (`attitudeOf`) and each shot's `hit`
@@ -837,4 +843,6 @@ row wrap, and opening a fight from down the list starts at its heading.
 From `tools/bf1942-models`, run
 `node tests/tank_school_browser.mjs https://play.bfstats.io/` against the
 published viewer, or supply the URL of a viewer with models and recorded
-fights. The check covers both models' tracks, phone navigation and playback.
+fights. The check covers both models' tracks, the recording's map and
+labels, shot selection, phone navigation and playback. Matchup selections
+are kept when opening a recording and shown again on returning to Matchup.

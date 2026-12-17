@@ -47,6 +47,7 @@ import * as doctrine1918 from './tank-doctrine-1918.js';
 import * as doctrine1991 from './tank-doctrine-1991.js';
 import { weaponWords, vehicleWords } from './tank-doctrine-1991.js';
 import { STUDY_HTML, mountStudy } from './tank-study-page.js';
+import { studyLevels } from './tank-study-terrain.js';
 import { decodePlayerName } from './vehicle-players.js';
 import { angleFactor } from './crash-damage.js';
 import { shotsFor } from './armour-damage.js';
@@ -102,7 +103,7 @@ function catalogueOf(m) {
   return catalogues.get(m.id);
 }
 async function arenasOf(m) {
-  const [rows, levels, ai] = await Promise.all([catalogueOf(m), json(`${m.paths.maps}/maps.json`).catch(() => null), vehicleAi(m)]);
+  const [rows, levels, ai] = await Promise.all([catalogueOf(m), studyLevels(m), vehicleAi(m)]);
   return arenasFrom(rows, levels ? levels.map(l => l.name) : null, ai);
 }
 say(`Reading ${mod.short || mod.name}'s battles`);
@@ -272,7 +273,7 @@ root.innerHTML = `
   </aside>
   <main class="tks-main tks-fights" hidden>
     <header class="tks-head">
-      <small class="mm-eyebrow">From the recordings</small>
+      <div class="dfs-brand"><div class="dfs-brand-row"><small class="mm-eyebrow">Tank school · Recordings</small></div></div>
       <h1>Real tank fights</h1>
       <p class="tks-headline tks-fights-lead">Tank against tank, found in the rounds players uploaded: the longest kill shots first, lifted when a lighter tank beat a heavier one and when both started at full health.</p>
     </header>
@@ -488,6 +489,7 @@ ui.theirsList.addEventListener('click', e => {
   refresh();
 });
 ui.listToggle.addEventListener('click', () => {
+  if (ui.board.hidden) return;
   const closed = root.classList.toggle('is-list-closed');
   ui.listToggle.setAttribute('aria-expanded', String(!closed));
   requestAnimationFrame(resizeStage);
@@ -1766,6 +1768,7 @@ function fightMatchupHref(f) {
   next.searchParams.set('yours', w[0].template);
   next.searchParams.set('theirs', w[1].template);
   next.searchParams.delete('view');
+  next.searchParams.delete('fight');
   return next.href;
 }
 /** The fight in the STUDY view, in its own mod's trees. */
@@ -1830,6 +1833,14 @@ function setView(view) {
   ui.fights.hidden = !fights;
   ui.study.hidden = !studying;
   ui.board.hidden = fights || studying;
+  // The arena and tank picks belong to Matchup. Only the game selector
+  // also filters the recordings. A single recording has its own fixed mod.
+  root.classList.toggle('is-fights', ui.board.hidden);
+  const brand = q(fights ? '.tks-fights .dfs-brand' : '.dfs-panel .dfs-brand');
+  ui.modList.hidden = true;
+  ui.modNow.setAttribute('aria-expanded', 'false');
+  brand.querySelector('.dfs-brand-row').append(ui.modNow);
+  brand.append(ui.modNote, ui.modList);
   if (!studying) study.close();
   // A study is one of the fights.
   root.querySelectorAll('.dfs-rail [data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === (studying ? 'fights' : view))));
@@ -1837,7 +1848,13 @@ function setView(view) {
   if (fights || studying) address.searchParams.set('view', view); else address.searchParams.delete('view');
   if (!studying) address.searchParams.delete('fight');
   history.replaceState(null, '', address);
-  if (fights) drawFights(); else if (!studying) requestAnimationFrame(resizeStage);
+  if (fights) drawFights();
+  else if (!studying) {
+    // A direct recording link has no need for the unrelated Matchup pair
+    // or its model measurements until the player opens that board.
+    if (!current.ticket) refresh();
+    else requestAnimationFrame(resizeStage);
+  }
   // On phones the whole school scrolls. A study should open at its heading
   // even when its row was far down the fights list.
   root.scrollTo(0, 0);
@@ -1872,4 +1889,4 @@ window.__tankSchool = { arenas, get arena() { return arena.map; }, get yours() {
 wait.hidden = true;
 if (params.get('view') === 'fights') setView('fights');
 else if (params.get('view') === 'study' && params.get('fight')) openStudy(params.get('fight'));
-await refresh();
+else await refresh();

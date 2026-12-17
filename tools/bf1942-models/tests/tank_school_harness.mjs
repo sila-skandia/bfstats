@@ -444,4 +444,39 @@ out.levelWords = ['DC_Battle_of_73_Easting', 'DC_DesertShield', 'El_Alamein', 'v
   out.attitude = { nose: Det.attitudeOf(qx(-10 * d2r)), right: Det.attitudeOf(qz(5 * d2r)) };
 }
 
+// The fight's own map, independent of the current Matchup selection.
+{
+  const { studyLevels, studyTerrain } = await load('tank-study-terrain.js');
+  const vanilla = { id: 'bf1942', paths: { maps: 'maps' } };
+  const files = {
+    'models/mods.json': [vanilla, { id: 'xpack2', paths: { maps: 'maps/mods/xpack2' } },
+      { id: 'other', paths: { maps: 'maps/mods/other' } }],
+    'maps/maps.json': [{ name: 'Aberdeen', report: 'aberdeen/scene.json' }],
+    'maps/aberdeen/scene.json': { minimap: { image: 'minimap/minimap.png', worldToImage: [1/1024, 0, 0, 0, 1/1024, 1] } },
+    'maps/mods/xpack2/maps.json': [{ name: 'Pack_Level', report: 'pack_level/scene.json' }],
+    'maps/mods/xpack2/pack_level/scene.json': { minimap: { image: 'crop.png', worldToImage: [1/256, 0, -2, 0, 1/512, 4] } },
+    'maps/mods/other/maps.json': [{ name: 'Missing', report: 'missing/scene.json' }],
+  };
+  let reads = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const path = new URL(url).pathname.split('/viewer/').pop();
+    if (path === 'maps/maps.json') reads++;
+    return { ok: path in files, json: async () => files[path] };
+  };
+  await studyLevels(vanilla);
+  const art = async fight => {
+    const map = await studyTerrain(fight);
+    return map && { ...map, href: new URL(map.href).pathname.split('/viewer/').pop() };
+  };
+  out.terrain = {
+    whole: await art({ row: { level: 'aberdeen', mod: 'bf1942' } }),
+    crop: await art({ meta: { level: 'pack_level', mod: 'BF1942' } }),
+    absent: await art({ row: { level: 'Aberdeen', mod: 'other' } }),
+    missing: await art({ row: { level: 'Missing', mod: 'other' } }),
+    reads,
+  };
+  globalThis.fetch = previous;
+}
+
 console.log(JSON.stringify(out));

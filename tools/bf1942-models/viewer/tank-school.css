@@ -9,8 +9,16 @@
   --tks-you: var(--mm-success);
   --tks-them: var(--mm-kill);
 }
-.tks-main > *, .tks-armour > * { transition: opacity 160ms ease; }
-.tks.is-loading .tks-main > :not(.tks-armour), .tks.is-loading .tks-armour > :not(.tks-stage) { opacity: 0.45; }
+.tks-board > *, .tks-armour > * { transition: opacity 160ms ease; }
+.tks.is-loading .tks-board > :not(.tks-armour), .tks.is-loading .tks-armour > :not(.tks-stage) { opacity: 0.45; }
+
+.tks.is-fights .dfs-panel, .tks.is-fights .dfs-list-toggle { display: none; }
+.tks.is-fights .dfs-rail { border-right: 0; }
+.tks-fights .dfs-brand { padding: 0; border: 0; }
+.tks-fights .dfs-mod-list:not([hidden]) {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 288px), 1fr));
+  margin: 6px 0; padding: 6px 0; border-block: 1px solid var(--mm-rule);
+}
 
 .tks-side-note { margin: 0; padding: 8px 16px 10px; border-bottom: 1px solid var(--mm-rule); color: var(--mm-ink-muted); font-size: 11.5px; line-height: 1.4; }
 .tks .dfs-foot { margin-top: auto; padding: 10px 16px; border-top: 1px solid var(--mm-rule); color: var(--mm-ink-muted); font: 400 10px/1.5 var(--mm-font-mono); letter-spacing: 0.06em; }
@@ -367,27 +375,114 @@
 @media (max-width: 760px) { .tks-duel { flex-direction: column; } }
 
 /* STUDY: one recorded fight recreated (tank-study-page.js). */
+.tks-study {
+  --tks-you: #b4d684; --tks-them: #ff9384; --st-flight: #ffdc83;
+  --st-height: clamp(440px, 55vh, 630px);
+}
+.tks-study .is-a { --st-col: var(--tks-you); }
+.tks-study .is-b { --st-col: var(--tks-them); }
+.tks-study .tks-head { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.tks-st-title { display: grid; gap: 5px; overflow-wrap: anywhere; }
+.tks-st-name { color: var(--st-col); }
+.tks-study .tks-head h1 i { font-size: 0.7em; }
 .tks-st-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .tks-st-acts a { text-decoration: none; }
-.tks-st-wait { margin: 0; color: var(--mm-ink-muted); font: 400 11px/1.5 var(--mm-font-mono); }
-.tks-st-wait[hidden] { display: none; }
-.tks-st-name.is-a, .tks-st-name.is-b { font-weight: 600; }
-.tks-st-map, .tks-st-inst { width: 100%; height: auto; display: block; border: 1px solid var(--mm-rule); border-radius: 4px; background: var(--mm-stage); }
-.tks-st-track { fill: none; stroke-width: 1.2; stroke-opacity: 0.25; stroke-linejoin: round; }
-.tks-st-track.is-past { stroke-width: 2; stroke-opacity: 0.85; }
-.tks-st-shell { stroke-width: 1.4; stroke-dasharray: 4 3; stroke-opacity: 0.8; cursor: pointer; }
-.tks-st-shell.is-hit { stroke-dasharray: none; stroke-width: 2; stroke-opacity: 1; }
-.tks-st-shell.is-picked { stroke-width: 3; stroke-opacity: 1; }
-.tks-st-round { fill: var(--mm-ink); }
-.tks-st-burst { fill: none; stroke-width: 2; }
-.tks-st-kill { stroke: var(--mm-ink); stroke-width: 2.4; stroke-linecap: round; }
-.tks-st-scale line { stroke: var(--mm-ink-muted); stroke-width: 2; }
-.tks-st-scale text, .tks-st-north { fill: var(--mm-ink-muted); font: 500 10px/1 var(--mm-font-mono); }
-.tks-st-north { text-anchor: middle; }
-path.tks-st-north { fill: var(--mm-ink-muted); }
-.tks-st-shots { display: flex; flex-wrap: wrap; gap: 6px; }
-.tks-st-chip { border-left: 3px solid var(--st-col); }
-.tks-st-chip.is-hit small { color: var(--mm-ink); }
+.tks-study .tks-toggle { padding: 8px 10px; color: var(--mm-ink-soft); }
+.tks-study .tks-toggle:hover { background: var(--mm-bg-mute); color: var(--mm-ink); }
+.tks-study .tks-st-watch { color: var(--mm-ink); background: var(--mm-bg-soft); }
+.tks-st-wait { margin: 0; color: var(--mm-ink-soft); font: 400 12px/1.5 var(--mm-font-mono); }
+.tks-study.is-waiting :is(.tks-st-title, .tks-st-acts a, .tks-card), .tks-st-wait[hidden] { display: none; }
+.tks-st-overview, .tks-st-analysis:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(285px, 24vw, 350px); gap: 22px; }
+.tks-st-stage { min-width: 0; display: grid; grid-template-rows: auto var(--st-height) auto; gap: 12px; }
+.tks-st-distance { margin-left: auto; font: 500 12px/1 var(--mm-font-mono); color: var(--mm-ink-soft); }
+.tks-st-map, .tks-st-inst { width: 100%; display: block; border: 1px solid var(--mm-rule); border-radius: 4px; background: var(--mm-stage); }
+.tks-st-inst { height: auto; }
+.tks-st-map { height: 100%; background: #262b26; overflow: hidden; }
+.tks-st-plot { position: relative; min-width: 0; }
+.tks-st-caption {
+  position: absolute; top: 1px; left: 1px; display: flex; align-items: center; gap: 9px;
+  padding: 8px 12px; border-radius: 3px 0 4px 0; max-width: calc(100% - 42px);
+  background: #10120fef; color: var(--mm-ink); font-size: 13px; font-weight: 550; line-height: 1.3; overflow-wrap: anywhere;
+}
+.tks-st-caption:not([data-result=""])::before { content: ''; flex: none; width: 24px; border-top: 2px solid var(--st-flight); }
+.tks-st-caption[data-result="Miss"]::before { border-top-style: dashed; }
+.tks-st-caption[data-result="Other"]::before { border-top: 2px dashed #e3e2db; }
+.tks-st-terrain { opacity: .78; }
+.tks-st-tank, .tks-st-track { color: var(--st-col); }
+.tks-st-track { fill: none; stroke: currentColor; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.tks-st-symbol { filter: drop-shadow(0 3px 4px #0009); }
+.tks-st-tank.is-lost .tks-st-symbol { opacity: .45; }
+.tks-st-tank.is-destroyed .tks-st-symbol { color: #aaa; opacity: 1; }
+.tks-st-kill { display: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; }
+.is-destroyed .tks-st-kill { display: block; }
+.tks-st-plate rect { fill: #10120ff2; stroke: currentColor; stroke-opacity: .65; }
+.tks-st-maplabel { text-anchor: middle; fill: currentColor; font: 650 13px var(--mm-font-display); }
+.tks-st-shell { color: var(--st-flight); }
+.tks-st-shell.is-other { color: #e3e2db; }
+.tks-st-under { stroke: #14151099; stroke-width: 4; }
+.tks-st-flight { stroke: currentColor; stroke-width: 2.5; stroke-dasharray: 9 6; }
+.tks-st-shell.is-hit .tks-st-flight { stroke-dasharray: none; }
+.tks-st-arrow, .tks-st-round { fill: currentColor; stroke: #201903; stroke-width: 1.5; }
+.tks-st-round { fill: white; filter: drop-shadow(0 0 4px currentColor); }
+.tks-st-scale, .tks-st-north { fill: #fff; font: 600 11px var(--mm-font-mono); filter: drop-shadow(0 1px 2px #000); }
+.tks-st-scale path { stroke: white; stroke-width: 2; fill: none; }
+.tks-st-play { width: 84px; justify-content: center; padding: 9px; font-weight: 600; color: #12160f; background: var(--tks-you); }
+.tks-st-play:hover { background: #d2e7ae; color: #12160f; }
+.tks-st-clock { min-width: 110px; text-align: center; font-size: 12px; }
+.tks-st-rate button { color: var(--mm-ink-soft); padding: 8px 11px; font-size: 12px; }
+.tks-st-rate button[aria-pressed="true"] { color: var(--mm-bg); background: var(--mm-ink); }
+.tks-st-scrub { accent-color: var(--tks-you); min-width: 0; cursor: pointer; }
+.tks-st-detail { display: flex; flex-direction: column; min-width: 0; height: calc(var(--st-height) + 75px); }
+.tks-st-player {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; align-items: baseline;
+  padding: 10px 0 12px; border-bottom: 1px solid var(--mm-rule);
+}
+.tks-st-player:first-child { padding-top: 0; }
+.tks-st-player b { font-size: 15px; color: var(--st-col); font-weight: 600; overflow-wrap: anywhere; }
+.tks-st-player span { font-size: 12px; color: var(--mm-ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-st-player strong, .tks-st-player small { text-align: right; font: 500 11px var(--mm-font-mono); }
+.tks-st-player small { color: #aaa; font-size: 10.5px; }
+.tks-st-detail h3 { margin: 18px 0 9px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+.tks-st-shots { position: relative; overflow-y: auto; border-top: 1px solid var(--mm-rule); scrollbar-width: thin; }
+.tks-st-chip {
+  display: grid; width: 100%; grid-template-columns: 56px minmax(0, 1fr) auto; padding: 11px; gap: 7px; align-items: center;
+  border: 0; border-bottom: 1px solid var(--mm-rule); color: var(--mm-ink-soft); background: transparent;
+  text-align: left; font: 500 11px/1.4 var(--mm-font-mono); cursor: pointer;
+}
+.tks-st-chip:hover { background: var(--mm-bg-mute); }
+.tks-st-chip:focus-visible { outline: 1px solid var(--mm-ink); outline-offset: -1px; }
+.tks-st-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--st-col) 12%, transparent); box-shadow: inset 3px 0 var(--st-col); }
+.tks-st-chip b { font: 550 13px/1.4 var(--mm-font-display); color: var(--st-col); overflow-wrap: anywhere; }
+.tks-st-chip small { color: #aaa; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
+.tks-st-chip.is-hit small, .tks-st-chip[aria-pressed="true"] small { color: var(--mm-ink); }
+.tks-st-other { margin: 10px 0 0; font-size: 12px; line-height: 1.4; color: #aaa; }
+.tks-st-analysis > div { min-width: 0; overflow-wrap: anywhere; }
+.tks-st-analysis .tks-intro { margin-top: 16px; }
+.tks-st-step { display: flex; gap: 12px; align-items: center; }
+.tks-st-step b { font: 500 12px var(--mm-font-mono); }
+.tks-st-step button:disabled { opacity: .4; cursor: default; }
+.tks-st-sight:has(.tks-st-sight-wait:not([hidden])) > :is(canvas, svg) { visibility: hidden; }
+@media (max-width: 1050px) {
+  .tks-st-overview, .tks-st-analysis:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .tks-st-detail { height: auto; }
+  .tks-st-now { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .tks-st-player { padding-top: 0; }
+  .tks-st-shots { max-height: 225px; }
+}
+@media (max-width: 700px) {
+  .tks-study { --st-height: clamp(290px, 86vw, 400px); }
+  .tks-st-caption { padding: 6px 9px; font-size: 12px; }
+  .tks-st-now { display: block; }
+  .tks-st-player + .tks-st-player { padding-top: 10px; }
+  .tks-st-scrub { order: -1; flex-basis: 100%; }
+  .tks-st-bar { justify-content: space-between; gap: 6px; }
+  .tks-st-rate button { padding-inline: 7px; }
+  .tks-st-play { width: 70px; padding-inline: 4px; }
+  .tks-st-clock { min-width: 0; font-size: 10.5px; }
+  .tks-study .tks-toggle { padding: 8px 6px; font-size: 10px; }
+  .tks-st-acts { gap: 4px; }
+  .tks-study .tks-st-acts .tks-toggle { letter-spacing: .02em; padding-inline: 5px; }
+}
 .tks-st-sight { position: relative; width: 100%; aspect-ratio: 760 / 428; border: 1px solid var(--mm-rule); border-radius: 4px; overflow: hidden; background: #a9b6bb; }
 .tks-st-sight canvas, .tks-st-sight svg { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
 .tks-st-sight-wait { position: absolute; left: 12px; top: 10px; color: #1b1b1b; font: 500 10.5px/1.4 var(--mm-font-mono); letter-spacing: 0.12em; text-transform: uppercase; }
@@ -410,6 +505,3 @@ path.tks-st-north { fill: var(--mm-ink-muted); }
 .tks-st-inst { cursor: crosshair; }
 .tks-st-close { fill: none; stroke: #111; stroke-width: 1.2; }
 .tks-st-gap.is-hold { stroke-dasharray: 2 4; }
-.tks-st-studied { fill: none; stroke-width: 3; stroke-opacity: 0.35; stroke-linecap: round; }
-.tks-st-arrive { fill: none; stroke: var(--mm-ink-soft); stroke-width: 1.2; stroke-dasharray: 2 2; }
-.tks-st-maplabel { fill: var(--mm-ink-muted); font: 500 10px/1 var(--mm-font-mono); }

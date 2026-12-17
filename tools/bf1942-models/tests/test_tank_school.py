@@ -486,6 +486,19 @@ class StudyTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         out = run_harness()
         cls.d, cls.att = out["duel"], out["attitude"]
+        cls.terrain = out["terrain"]
+
+    def test_the_recorded_map_and_its_bounds(self) -> None:
+        self.assertEqual(self.terrain["whole"], {
+            "href": "maps/aberdeen/minimap/minimap.png", "west": 0, "north": 1024, "width": 1024, "height": 1024})
+        # A pack level recorded under the vanilla mod, cropped to its combat area.
+        self.assertEqual(self.terrain["crop"], {
+            "href": "maps/mods/xpack2/pack_level/crop.png", "west": 512, "north": 2048, "width": 256, "height": 512})
+        self.assertEqual(self.terrain["reads"], 1)
+
+    def test_unavailable_terrain_does_not_substitute_a_different_mod(self) -> None:
+        self.assertIsNone(self.terrain["absent"])
+        self.assertIsNone(self.terrain["missing"])
 
     def test_a_side_between_its_samples(self) -> None:
         self.assertEqual(self.d["mid"], {"x": 5.5, "speed": 5, "yaw": 90})
