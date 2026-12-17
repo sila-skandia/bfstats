@@ -175,7 +175,6 @@
   /* One column that scrolls as a page: the list, then the board. */
   .tks { display: block; overflow: auto; }
   .tks .dfs-side { display: block; min-height: auto; border-right: 0; border-bottom: 1px solid var(--mm-rule); }
-  .tks .dfs-rail { display: none; }
   .tks .dfs-panel { position: static; width: 100%; height: auto; min-height: 0; }
   .tks .dfs-foot { display: none; }
   .tks-main { overflow: visible; padding: 16px 16px 32px; }
@@ -238,8 +237,8 @@
 .tks-fight-more { align-self: flex-start; }
 @media (max-width: 760px) {
   .tks-fight { grid-template-columns: 70px minmax(0, 1fr); }
-  .tks-f-tags { flex-direction: row; grid-column: 2; }
-  .tks-f-acts { grid-column: 2; }
+  .tks-f-tags { flex-direction: row; }
+  .tks-f-tags, .tks-f-acts { grid-column: 2; flex-wrap: wrap; }
 }
 .tks-clock svg text { paint-order: stroke; stroke: rgb(12 12 12 / 0.85); stroke-width: 3px; fill: var(--mm-ink); }
 .tks-clock svg path.is-fill { stroke: none; }

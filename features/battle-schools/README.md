@@ -819,3 +819,20 @@ plays, the sight frames the gun and the tank, at phone width no overflow.
 Tests: `test_tank_school.py` `StudyTests`, `test_tank_fights.py` (pitch,
 roll, hits on shots).
 
+
+## Tank School release check (2026-12-17)
+
+The direct page at [tanks.html](https://play.bfstats.io/tanks.html) offers
+**Matchup** for comparing two vehicles and **Fights** for studying recorded
+encounters. It remains off the Range menu. The school has no live driving
+drill or progression through lessons.
+
+Each preview now clones the model's skeleton along with the meshes. This
+keeps the tracks on their own vehicle in Matchup, snapshots and the Study
+views. On phones the section buttons stay available, the actions in a fight
+row wrap, and opening a fight from down the list starts at its heading.
+
+From `tools/bf1942-models`, run
+`node tests/tank_school_browser.mjs https://play.bfstats.io/` against the
+published viewer, or supply the URL of a viewer with models and recorded
+fights. The check covers both models' tracks, phone navigation and playback.

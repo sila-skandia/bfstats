@@ -20,6 +20,7 @@
 // edge to edge (SCOPE-4).
 
 import * as THREE from 'three';
+import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 
 // Remaster mode (features/remaster-browser) runs on three's WebGPU build,
 // which has no WebGLRenderer: a side view then takes a WebGPU renderer from
@@ -88,7 +89,7 @@ export function createSightView(canvas) {
   function setTank(key, source, lengthM) {
     if (key !== tankKey) {
       if (tank) world.remove(tank);
-      tank = source ? source.clone(true) : null;
+      tank = source ? skeletonClone(source) : null;
       tankKey = key;
       if (tank) {
         tank.traverse(o => { if (o.isMesh && o.geometry?.userData?.collision) o.visible = false; });

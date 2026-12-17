@@ -11,6 +11,7 @@
 // and the ground.
 
 import * as THREE from 'three';
+import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 
 // Remaster mode (features/remaster-browser) runs on three's WebGPU build,
 // which has no WebGLRenderer: a side view then takes a WebGPU renderer from
@@ -61,7 +62,7 @@ export function snapshotsReady() {
 export function snapshots(source, { gunName = null, pxPerM = 34, pad = 0.5, dpr = 2 } = {}) {
   snapRenderer();
   renderer.setClearColor(0x000000, 0);
-  const model = source.clone(true);
+  const model = skeletonClone(source);
   model.position.set(0, 0, 0);
   model.quaternion.identity();
   // The collision faces are not the tank a player sees.

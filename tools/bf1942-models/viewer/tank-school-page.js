@@ -28,6 +28,7 @@
 // otherwise this browser's last. Esc goes back to the front end's Range tab.
 
 import * as THREE from 'three';
+import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 import { GLTFLoader } from './glb-loader.js';
 import { modelUrls } from './pose-bases.js';
 import { modelFileStem } from './model-file.js';
@@ -546,7 +547,8 @@ new ResizeObserver(resizeStage).observe(ui.canvas);
 const caughtBy = o => { for (let a = o; a; a = a.parent) if (CATCHER.test(a.name ?? '')) return true; return false; };
 function stageTank(scene, price, hp) {
   const group = new THREE.Group();
-  const model = scene.clone(true);
+  // Tracks are skinned. Each copy needs the bones of its own moving hull.
+  const model = skeletonClone(scene);
   const painted = [], visual = [];
   model.traverse(o => {
     if (!o.isMesh) return;
@@ -1836,6 +1838,9 @@ function setView(view) {
   if (!studying) address.searchParams.delete('fight');
   history.replaceState(null, '', address);
   if (fights) drawFights(); else if (!studying) requestAnimationFrame(resizeStage);
+  // On phones the whole school scrolls. A study should open at its heading
+  // even when its row was far down the fights list.
+  root.scrollTo(0, 0);
   root.querySelector('.tks-main:not([hidden])')?.scrollTo?.(0, 0);
 }
 const study = mountStudy(root, {

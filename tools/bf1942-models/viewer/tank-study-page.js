@@ -17,6 +17,7 @@
 // (`mountStudy`) and hands it its model loader.
 
 import * as THREE from 'three';
+import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 import { sideAt, shellAt, studyFight, shotWords, timeline, samplesOf, LIFT } from './tank-duel.js';
 
 // Remaster mode (features/remaster-browser) runs on three's WebGPU build,
@@ -309,9 +310,9 @@ export function mountStudy(root, deps) {
       const model = await deps.loadModel(tmpl);
       ui.sightWait.hidden = true;
       if (S.tank) S.scene.remove(S.tank, S.ghost);
-      S.tank = model ? model.clone(true) : new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 6.5), new THREE.MeshLambertMaterial({ color: 0x6f6a55 }));
+      S.tank = model ? skeletonClone(model) : new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 6.5), new THREE.MeshLambertMaterial({ color: 0x6f6a55 }));
       S.tank.traverse(o => { if (o.isMesh && o.geometry?.userData?.collision) o.visible = false; });
-      S.ghost = S.tank.clone(true);
+      S.ghost = skeletonClone(S.tank);
       S.ghost.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false }); } });
       S.scene.add(S.tank, S.ghost);
       S.key = tmpl;
