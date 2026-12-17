@@ -621,7 +621,9 @@ export function createReleaser({
     }
     record.pending.push({ gl, name, args: [...args], tex });
     stats.deferred++;
-    refill(record);
+    // Static side views (such as a paused Range review) need one repaint
+    // once this image's textures have actually reached their contexts.
+    record.stand.whenReady = refill(record);
   }
 
   function refill(record) {
@@ -638,7 +640,7 @@ export function createReleaser({
       }
     };
     record.refill = attempt().then(bitmap => {
-      record.refill = null;
+      record.stand.whenReady = record.refill = null;
       const pending = record.pending.splice(0);
       const { width, height } = record.stand;
       const waiting = [...record.sources].filter(source => source.data === record.stand);
@@ -665,7 +667,7 @@ export function createReleaser({
       }
       touched(bitmap);
     }, error => {
-      record.refill = null;
+      record.stand.whenReady = record.refill = null;
       stats.failed += record.pending.splice(0).length;
       log?.warn?.(`[texture-budget] could not load ${record.url} again: ${error?.message ?? error}`);
     });

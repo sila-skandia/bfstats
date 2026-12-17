@@ -176,7 +176,10 @@ class ToolTipManagerTests(unittest.TestCase):
     def test_the_page_wires_it(self) -> None:
         page = (VIEWER / "map.html").read_text()
         self.assertIn("toolTips.frame(dt);", page)
-        self.assertIn("toggleToolTip: () => toolTips.toggleKey(),", page)
+        # The Range reserves T and must suppress automatic tips even when
+        # the saved option is on. Outside it, T still updates the profile.
+        self.assertIn("toggleToolTip: PROVING ? null : () => toolTips.toggleKey(),", page)
+        self.assertIn("enabled: () => !PROVING && toolTipOn,", page)
         keys = (VIEWER / "page-input.js").read_text()
         self.assertIn("triggers.includes('c_PIToolTip')", keys)
         console = (VIEWER / "page-console.js").read_text()

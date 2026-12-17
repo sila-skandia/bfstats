@@ -85,8 +85,8 @@ try {
   await page.locator('.pg-card').click();
   check(await page.getByRole('dialog').isVisible(), 'the hit card opens a review');
   check(await page.evaluate(() => fixture.paused && !fixture.captured), 'inspection pauses and releases mouse look');
-  const visible = await page.evaluate(() => {
-    const canvas = document.querySelector('.pg-review canvas');
+  const texturedPixels = selector => page.evaluate(selector => {
+    const canvas = document.querySelector(selector);
     if (!canvas) return 0;
     window.hud.cardSnapshot();
     const gl = canvas.getContext('webgl2');
@@ -95,8 +95,8 @@ try {
     let blue = 0;
     for (let i = 0; i < px.length; i += 4) if (px[i+2] > 1.5 * px[i] && px[i+2] > 1.5 * px[i+1]) blue++;
     return blue;
-  });
-  check(visible > 1000, 'the review draws the actual model texture');
+  }, selector);
+  check(await texturedPixels('.pg-review canvas') > 1000, 'the review draws the actual model texture');
   const camera = () => page.evaluate(() => hud.cardSnapshot().camera);
   const start = await camera();
   const rect = await page.locator('.pg-review canvas').boundingBox();
@@ -116,6 +116,17 @@ try {
   assert.equal(await page.locator('.pg-armour').getAttribute('aria-pressed'), 'false');
   await page.keyboard.press('Escape');
   check(await page.evaluate(() => !fixture.paused && fixture.captured), 'closing restores the prior game state');
+  check(await texturedPixels('.pg-card canvas') > 500, 'the preview also uses the textured model');
+  check(!await page.locator('.pg-spotter').isVisible(), 'no duplicate spotter in the middle of the Range');
+  const expand = page.getByRole('button', { name: 'Expand hit log' });
+  await expand.click();
+  assert.equal(await page.locator('.pg-history .pg-log-row').count(), 2);
+  await page.locator('.pg-history button').last().click();
+  assert.match(await page.locator('.pg-review-kicker').textContent(), /#1$/);
+  await page.locator('.pg-history button').first().click();
+  assert.match(await page.locator('.pg-review-kicker').textContent(), /#2$/);
+  check(await page.evaluate(() => fixture.paused && !fixture.captured), 'switching history keeps the review paused');
+  await page.keyboard.press('Escape');
   await page.locator('.pg-log-row button').last().click();
   assert.match(await page.locator('.pg-review-kicker').textContent(), /#1$/);
   await page.locator('.pg-close').click();
@@ -161,17 +172,31 @@ try {
     bone.position.y = 7;
     rig.updateMatrixWorld(true);
   });
+  check(await page.locator('.pg-received canvas').isVisible() && !await page.locator('.pg-received svg').count(),
+    'the incoming soldier card uses the captured rig');
   await page.keyboard.press('Shift+i');
   const pose = await page.evaluate(() => hud.cardSnapshot());
   check(pose?.lit > 1000 && Math.abs(pose.centre[1] - 1) < 1e-4, 'review retains the hit-time pose of a hidden soldier');
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   check(await page.locator('.pg-card').isVisible(), 'a narrow screen still shows the latest hit');
+  check(await page.locator('.pg-card canvas').isVisible(), 'phones keep the real model preview');
+  await expand.click();
+  check(await page.locator('.pg-history button').first().isVisible(), 'expanded mobile log exposes history');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.fire(false, { target: 'bot', bone: 'Bip01_Spine2', owner: null }));
+  check(await page.locator('.pg-card canvas').isVisible() && !await page.locator('.pg-card svg').count(),
+    'the outgoing soldier card uses the captured rig');
   // On a busy frame Chromium can deliver the very next key to the closed
   // dialog's former focus target, before focus returns to the game.
   await page.locator('.pg-close').dispatchEvent('keydown', { code: 'KeyJ', bubbles: true });
   check(!await page.locator('.pg-card').isVisible() && !await page.locator('.pg-received').isVisible(),
     'clearing removes both hit indicators');
+  await page.evaluate(() => window.fire(false, { owner: -1, kind: 'ground' }));
+  await expand.click();
+  check(await page.locator('.pg-history .is-floor').isVisible(), 'the log expands even when all shots missed');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
   await checkRangeLaunches(page);
   assert.deepEqual(failures, []);
 } finally {

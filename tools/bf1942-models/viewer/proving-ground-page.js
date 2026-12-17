@@ -38,7 +38,7 @@ import { PG, PG_COLOURS } from './proving-ground.js';
 import { createSilhouetteRange, SILHOUETTE, SILHOUETTE_LANE_X } from './proving-targets.js';
 import { fighterRank, lessonById, jetName } from './dogfight-lessons.js';
 
-import { bodyDiagram, bodyRegion, captureAppearance, createHitView, shotAngles, targetDiagram } from './proving-hit-view.js';
+import { bodyRegion, captureAppearance, createHitView, shotAngles } from './proving-hit-view.js';
 
 /** Where the kit bench stands: at the firing range's point, a step behind the line. */
 export const BENCH = Object.freeze({ x: SILHOUETTE_LANE_X, z: PG.LINE_Z + 7, height: 0.86, spacing: 1.6, depth: 1.2 });
@@ -367,7 +367,7 @@ export function createProvingGroundPage(page) {
       <div class="pg-legend">${BANDS.map(b => `<i style="--c:#${b.color.toString(16).padStart(6, '0')}">${b.label}</i>`).join('')}<i style="--c:#${IMMUNE.toString(16)}">none</i></div>
       <div class="pg-row"><span>AIMED AT</span><b class="pg-aimed">-</b></div>
     </div>
-    <div class="pg-keys"><kbd>M</kbd> map: click to go there <kbd>X</kbd> stand where you aim <kbd>G</kbd> take the kit you look at <kbd>B</kbd> arsenal <kbd>T</kbd> paths <kbd>H</kbd> collision mesh <kbd>U</kbd> landing point <kbd>J</kbd> clear</div>
+    <div class="pg-keys"><kbd>M</kbd> map: click to go there <kbd>X</kbd> stand where you aim <kbd>G</kbd> take the kit you look at <kbd>B</kbd> arsenal <kbd>T</kbd> shot trails <kbd>H</kbd> armour zones <kbd>U</kbd> landing point <kbd>J</kbd> clear</div>
     <button type="button" class="pg-btn pg-school-btn" hidden>DOGFIGHT SCHOOL<kbd>V</kbd></button>`;
   page.stage.appendChild(panel);
   panel.querySelector('.pg-school-btn').addEventListener('click', () => openSchool());
@@ -398,21 +398,19 @@ export function createProvingGroundPage(page) {
   log.innerHTML = `
     <div class="pg-log-head">
       <span class="pg-title">HIT LOG</span>
-      <span class="pg-log-btns">
-        <button type="button" class="pg-btn pg-paths-btn" aria-pressed="true" title="Draw each round's path and where it stopped (T)">
-          <i></i><span>PATHS</span><kbd>T</kbd></button>
-        <button type="button" class="pg-btn pg-mesh-btn" aria-pressed="false" title="Colour every vehicle by what the weapon in hand does to each part (H)">
-          <i></i><span>MESH</span><kbd>H</kbd></button>
-      </span>
+      <button type="button" class="pg-btn pg-expand" aria-label="Expand hit log" aria-haspopup="dialog" aria-keyshortcuts="I">
+        <span aria-hidden="true">⛶</span> Expand <kbd>I</kbd></button>
+    </div>
+    <div class="pg-log-btns">
+      <button type="button" class="pg-btn pg-paths-btn" aria-pressed="true"><i></i>Shot trails <kbd>T</kbd></button>
+      <button type="button" class="pg-btn pg-mesh-btn" aria-pressed="false"><i></i>Armour zones <kbd>H</kbd></button>
     </div>
     <button type="button" class="pg-card" hidden aria-haspopup="dialog">
       <canvas class="pg-card-canvas" width="296" height="176" aria-hidden="true"></canvas>
-      <span class="pg-card-summary"><span class="pg-diagram"></span>
-        <span class="pg-card-text"><b class="pg-card-title"></b><small class="pg-card-detail"></small><small class="pg-card-weak"></small></span></span>
-      <span class="pg-inspect">Inspect hit <kbd>I</kbd></span>
+      <span class="pg-card-text"><b class="pg-card-title"></b><small class="pg-card-detail"></small><small class="pg-card-weak"></small></span>
     </button>
     <ol class="pg-log-rows" role="list"></ol>
-    <div class="pg-log-empty">Fire at something. Every round you land is written here: what you hit, where, and what it cost.</div>`;
+    <div class="pg-log-empty">Your shots will appear here.</div>`;
   page.stage.appendChild(log);
   const logRows = log.querySelector('.pg-log-rows');
   const logEmpty = log.querySelector('.pg-log-empty');
@@ -426,14 +424,14 @@ export function createProvingGroundPage(page) {
   const cardEl = log.querySelector('.pg-card');
   const cardCanvas = log.querySelector('.pg-card-canvas');
   const cardUi = { title: log.querySelector('.pg-card-title'), detail: log.querySelector('.pg-card-detail'),
-                   weak: log.querySelector('.pg-card-weak'), diagram: log.querySelector('.pg-diagram') };
+                   weak: log.querySelector('.pg-card-weak') };
   const view = createHitView(cardCanvas);
   const received = document.createElement('button');
   received.type = 'button';
   received.className = 'pg-received';
   received.hidden = true;
   received.setAttribute('aria-haspopup', 'dialog');
-  received.innerHTML = `<span class="pg-diagram"></span><span><b></b><small>No damage · Inspect <kbd>Shift I</kbd></small></span>`;
+  received.innerHTML = `<span><b></b><small>No damage · Expand <kbd>Shift I</kbd></small></span>`;
   const receivedCanvas = cardCanvas.cloneNode(false);
   received.prepend(receivedCanvas);
   // Independent poses: the player can enter a vehicle they just hit.
@@ -450,19 +448,22 @@ export function createProvingGroundPage(page) {
       return { defense, hits, damage, color: hitBand(hits)?.color ?? IMMUNE,
                label: materialName(defense, page.guns.materials) };
     }, appearance);
-    let diagram = hit.soldier ? bodyDiagram(hit.where) : '';
-    let offset = '';
-    if (target) {
-      const y = (point.y - PG.FLOOR - SILHOUETTE.postHeight) / SILHOUETTE.height;
-      diagram = targetDiagram(0.5 + (point.x - target.x) / SILHOUETTE.width, 1 - y);
-      offset = spotWords(point.toArray(), [target.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height * (1 - 185 / 330), target.z]);
-    }
+    const offset = target ? spotWords(point.toArray(),
+      [target.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height * (1 - 185 / 330), target.z]) : '';
     const title = hit.where ? `${hit.what} · ${hit.where}` : hit.what;
-    return { hit, title, shape, diagram, offset };
+    return { hit, title, shape, offset };
   }
 
   function logShot(result, trace, info, point, direction) {
     const row = logRow(result, trace.weapon);
+    if (!result.hit && !result.expired) {
+      const mark = nearestMark(point);
+      if (mark) {
+        const name = mark.target?.name ?? prettyName(mark.node.name.replace(/_\d+$/, ''));
+        row.title = `Miss · ${name}`;
+        row.detail += ` · ${missWords(point.toArray(), mark.base.toArray())}`;
+      }
+    }
     const n = ++shotCount;
     const li = document.createElement('li');
     li.className = `pg-log-row is-${row.kind}`;
@@ -476,7 +477,7 @@ export function createProvingGroundPage(page) {
       item.result = result;
       item.weapon = prettyName(trace.weapon);
       item.angles = shotAngles(trace.aimDir ?? trace.v0, direction, result.hit.soldier ? null : info?.record?.normal);
-      li.innerHTML = `<button type="button" title="Inspect hit ${n}">${text}</button>`;
+      li.innerHTML = `<button type="button" aria-haspopup="dialog">${text}</button>`;
       li.firstElementChild.addEventListener('click', () => inspect(item));
       lastHit = item;
       showCard(item);
@@ -498,7 +499,6 @@ export function createProvingGroundPage(page) {
     const weakest = shape && weakestPart([...shape.regions.values()]);
     cardUi.weak.textContent = weakest
       ? `Weakest · ${weakest.label} · ${weakest.hits} head-on ${weakest.hits === 1 ? 'hit' : 'hits'}` : '';
-    cardUi.diagram.innerHTML = item.diagram;
     cardEl.hidden = false;
     view.present(shape);
   }
@@ -519,7 +519,6 @@ export function createProvingGroundPage(page) {
     lastReceived.distance = record.travelled;
     if (!hit.soldier && record.travel) lastReceived.angles = shotAngles(null, direction, record.normal);
     received.querySelector('b').textContent = `Hit taken · ${hit.soldier ? hit.where : lastReceived.title}`;
-    received.querySelector('.pg-diagram').innerHTML = lastReceived.diagram;
     received.hidden = false;
     received.classList.remove('is-past');
     receivedView.present(lastReceived.shape);
@@ -555,9 +554,12 @@ export function createProvingGroundPage(page) {
           <label>Zoom<input class="pg-zoom" type="range" min="65" max="250" value="100"></label>
         </div>
       </div>
-      <div class="pg-review-info"><dl></dl><p class="pg-no-model" hidden>The model is unavailable for this hit.</p>
-        <section><h3>Armour regions</h3><p>Choose a region to highlight it. Select it again to show all parts.</p>
-          <div class="pg-regions"></div></section>
+      <div class="pg-review-side">
+        <div class="pg-review-info"><dl></dl><p class="pg-no-model" hidden>The model is unavailable for this hit.</p>
+          <section><h3>Armour regions</h3><p>Choose a region to highlight it. Select it again to show all parts.</p>
+            <div class="pg-regions"></div></section>
+        </div>
+        <div class="pg-history"><h3>Shot history</h3></div>
       </div>
     </div>`;
   page.stage.appendChild(review);
@@ -633,34 +635,60 @@ export function createProvingGroundPage(page) {
     spread.parentElement.hidden = !inspecting.hit.vehicle || inspecting.shape?.appearance?.parts.length < 2;
   }
 
+  const historyPane = find('.pg-history');
+  function restoreCanvas() {
+    if (inspecting?.received) {
+      received.prepend(receivedCanvas);
+      receivedView.present(lastReceived?.shape);
+    } else if (inspecting) {
+      cardEl.prepend(cardCanvas);
+      view.present(lastHit?.shape);
+    }
+  }
+
+  // The log itself moves into the dialog so even misses and older hits
+  // remain readable. Changing the selected hit never unpauses the game.
   function inspect(item) {
-    if (!item || review.open || log.hidden || arsenalOpen || school?.isOpen || page.keyboardTaken?.()) return;
+    if (!review.open) {
+      if (log.hidden || arsenalOpen || school?.isOpen || page.keyboardTaken?.()) return;
+      recapture = page.captured ?? !!document.pointerLockElement;
+      resume = !page.paused && !!page.setPaused?.(true);
+      page.release?.();
+      historyPane.append(logRows, logEmpty);
+      historyPane.hidden = !!item?.received && !rows.length;
+      review.showModal();
+      logRows.scrollTop = 0;
+    } else if (inspecting?.received !== item?.received) {
+      restoreCanvas();
+    }
     inspecting = item;
-    recapture = page.captured ?? !!document.pointerLockElement;
-    resume = !page.paused && !!page.setPaused?.(true);
-    page.release?.();
-    find('.pg-review-kicker').textContent = item.received ? 'HIT TAKEN' : `HIT REVIEW  /  #${item.n}`;
-    find('h2').textContent = item.title;
+    for (const row of rows) {
+      const button = row.el.querySelector('button');
+      if (button) button.setAttribute('aria-current', String(row.n === item?.n));
+    }
+    find('.pg-review-info').hidden = !item;
+    find('.pg-review-kicker').textContent = !item ? 'THE RANGE' : item.received ? 'HIT TAKEN' : `HIT LOG  /  #${item.n}`;
+    find('h2').textContent = item?.title ?? 'Hit log';
+    if (!item) {
+      find('.pg-review-visual').hidden = true;
+      return;
+    }
     find('.pg-review-scene').appendChild(item.received ? receivedCanvas : cardCanvas);
     details(item);
-    review.showModal();
     resetView();
   }
 
   function closeReview() {
     if (!review.open) return;
     review.close();
-    if (inspecting.received) {
-      received.prepend(receivedCanvas);
-      receivedView.present(lastReceived?.shape);
-    } else {
-      cardEl.prepend(cardCanvas);
-      view.present(lastHit?.shape);
-    }
+    log.append(logRows, logEmpty);
+    logRows.scrollTop = 0;
+    restoreCanvas();
     inspecting = null;
     if (resume) page.setPaused(false);
     if (recapture) page.capture?.();
   }
+  log.querySelector('.pg-expand').addEventListener('click', () => inspect(lastHit ?? lastReceived));
   cardEl.addEventListener('click', () => inspect(lastHit));
   received.addEventListener('click', () => inspect(lastReceived));
   spread.addEventListener('input', () => reviewView().change({ spread: spread.valueAsNumber / 100 }));
@@ -678,27 +706,19 @@ export function createProvingGroundPage(page) {
   review.addEventListener('wheel', e => { if (review.open) e.stopPropagation(); });
 
   // --- the spotter --------------------------------------------------------------
-  // After a round lands, a second look at what it landed on, from a few
-  // metres in front of it: the page's own renderer draws the world again
-  // into the frame's rectangle (`renderInset`, after the main render and
-  // the arms), where the impact dot and the plywood or the hull show how
-  // close the round was. Four seconds, then it fades.
+  // Only flying lessons hide the hit log and need a separate camera.
+  // On the Range the shot's own textured preview stays in the log.
   const spotterEl = document.createElement('div');
-  spotterEl.className = 'pg-spotter';
+  spotterEl.className = 'pg-spotter is-air';
   spotterEl.hidden = true;
   spotterEl.innerHTML = `<div class="pg-spotter-label"><b>SPOTTER</b><span></span></div><div class="pg-spotter-cross"></div>`;
   page.stage.appendChild(spotterEl);
-  const spotButton = document.createElement('button');
-  spotButton.type = 'button';
-  spotButton.setAttribute('aria-label', 'Inspect hit');
-  spotButton.addEventListener('click', () => inspect(spot?.item));
-  spotterEl.appendChild(spotButton);
   const spotterLabel = spotterEl.querySelector('.pg-spotter-label span');
   const spotCam = new THREE.PerspectiveCamera(24, 1.6, 0.1, 800);
   let spot = null;        // { until, centre: Vector3, look: Vector3, node?, camLocal?, lookLocal? }
   const SPOT_HOLD = 4.5;
   let spotClock = 0;
-  function showSpot(centre, point, { radius = 1, label = '', node = null, item = null } = {}) {
+  function showSpot(centre, point, { radius, label, node }) {
     const c = centre.clone();
     const d = Math.max(3.2, radius * 2.6);
     const look = c.clone().lerp(point, 0.35);
@@ -717,8 +737,6 @@ export function createProvingGroundPage(page) {
       spotCam.lookAt(look);
       spot = { until: spotClock + SPOT_HOLD, centre: c, look };
     }
-    spot.item = item;
-    spotButton.hidden = !item || !!dogfight?.active || !!course?.active;
     spotterLabel.textContent = label;
     spotterEl.hidden = false;
     spotterEl.classList.remove('is-fading');
@@ -726,8 +744,6 @@ export function createProvingGroundPage(page) {
   function renderInset(renderer) {
     // The dogfight school's view of the two of you (dogfight-live.js).
     dogfight?.renderInset(renderer);
-    // Drawn whenever it shows: the range's hit log is hidden in the air
-    // (a dogfight lesson, a ring course), the spotter is not.
     if (!spot || spotterEl.hidden || page.covered?.()) return;
     if (spot.node) {
       spot.node.updateMatrixWorld(true);
@@ -738,8 +754,10 @@ export function createProvingGroundPage(page) {
     const cr = el.getBoundingClientRect();
     const fr = spotterEl.getBoundingClientRect();
     if (!cr.width || !fr.width) return;
-    const sx = el.width / cr.width;
-    const sy = el.height / cr.height;
+    // Three applies its pixel ratio in setViewport and setScissor.
+    const size = renderer.getSize(new THREE.Vector2());
+    const sx = size.x / cr.width;
+    const sy = size.y / cr.height;
     const x = (fr.left - cr.left) * sx;
     const y = (cr.bottom - fr.bottom) * sy;
     const w = fr.width * sx;
@@ -755,7 +773,7 @@ export function createProvingGroundPage(page) {
     renderer.setScissorTest(true);
     renderer.autoClear = false;
     renderer.clearDepth();
-    // The spotter's look keeps the last round's dot, paths or no paths.
+    // Keep the impact marker in the flying lesson even with trails off.
     const lastDot = traces.find(t => t.done && t.dot)?.dot ?? null;
     const dotWas = lastDot?.visible ?? false;
     if (lastDot) lastDot.visible = true;
@@ -773,9 +791,8 @@ export function createProvingGroundPage(page) {
   }
   function spotTick(dt) {
     spotClock += dt;
-    spotterEl.classList.toggle('is-air', !!dogfight?.active || !!course?.active);
     if (!spot) return;
-    if (spotClock > spot.until) { spot = null; spotterEl.hidden = true; return; }
+    if (!(dogfight?.active || course?.active) || spotClock > spot.until) { spot = null; spotterEl.hidden = true; return; }
     spotterEl.classList.toggle('is-fading', spot.until - spotClock < 0.4);
   }
   /** The nearest mark to `point` within `reach` metres: a silhouette (its
@@ -876,7 +893,7 @@ export function createProvingGroundPage(page) {
 
   // --- paths ------------------------------------------------------------------
   const traces = [];
-  // The paths and their dots can be put away (T): on the firing line the
+  // The trails and their dots can be put away (T): on the firing line the
   // dots of the last rounds sit between the shooter and the plywood, and
   // the follow-up shots were hard to see past them. The log and the spotter
   // keep working off the same traces.
@@ -1001,41 +1018,13 @@ export function createProvingGroundPage(page) {
     trace.dot.visible = pathsOn;
     root.add(trace.dot);
     logShot(result, trace, info, point, incoming);
-    spotRound(result, point, info);
-  }
-
-  /** The spotter's look at what the round met: the plywood with the dot on
-   *  it and the words from its rings, a hull and its part, or, for a round
-   *  on the floor near a mark, that mark and how far the round missed it. */
-  function spotRound(result, point, info) {
     const hit = result.hit;
-    if (hit?.silhouette && info?.target) {
-      const t = info.target;
-      const rings = new THREE.Vector3(t.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height * (1 - 185 / 330), t.z);
-      const centre = new THREE.Vector3(t.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height / 2, t.z);
-      showSpot(centre, point, { radius: 1.1, item: lastHit, label: `${t.name} ${t.range} m · ${spotWords(point.toArray(), rings.toArray())}` });
-      return;
-    }
-    if (hit?.vehicle) {
+    if ((dogfight?.active || course?.active) && hit?.vehicle) {
       const node = hit.vehicle;
       const centre = node.getWorldPosition(new THREE.Vector3());
       const radius = lastHit?.shape?.radius ?? 3;
       centre.y += radius * 0.3;
-      showSpot(centre, point, { radius, node, item: lastHit, label: `${hit.what} · ${hit.where}${hit.damage > 0 ? ` · -${fmtHp(hit.damage)} hp` : ''}` });
-      return;
-    }
-    if (hit || result.expired) return;
-    const mark = nearestMark(point);
-    if (!mark) return;
-    if (mark.kind === 'silhouette') {
-      const t = mark.target;
-      const centre = new THREE.Vector3(t.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height / 2, t.z);
-      showSpot(centre, point, { radius: 1.6, label: `${t.name} ${t.range} m · ${missWords(point.toArray(), mark.base.toArray())}` });
-    } else {
-      const radius = view.radiusOf(mark.node) ?? 3;
-      const centre = mark.base.clone();
-      centre.y += radius * 0.3;
-      showSpot(centre, point, { radius: radius * 1.3, label: `${prettyName(mark.node.name.replace(/_\d+$/, ''))} · ${missWords(point.toArray(), mark.base.toArray())}` });
+      showSpot(centre, point, { radius, node, label: `${hit.what} · ${hit.where}${hit.damage > 0 ? ` · -${fmtHp(hit.damage)} hp` : ''}` });
     }
   }
 
@@ -1370,8 +1359,8 @@ export function createProvingGroundPage(page) {
       </div>
       <div class="pg-arsenal-foot">
         <span class="pg-log-btns">
-          <button type="button" class="pg-btn pg-paths-toggle" aria-pressed="true"><i></i><span>PATHS</span><kbd>T</kbd></button>
-          <button type="button" class="pg-btn pg-mesh-toggle" aria-pressed="false"><i></i><span>MESH</span><kbd>H</kbd></button>
+          <button type="button" class="pg-btn pg-paths-toggle" aria-pressed="true"><i></i><span>Shot trails</span><kbd>T</kbd></button>
+          <button type="button" class="pg-btn pg-mesh-toggle" aria-pressed="false"><i></i><span>Armour zones</span><kbd>H</kbd></button>
         </span>
         <span class="pg-foot-keys"><kbd>X</kbd> stand where you aim <kbd>U</kbd> landing point <kbd>J</kbd> clear <kbd>B</kbd> close</span>
       </div>
@@ -1607,7 +1596,7 @@ export function createProvingGroundPage(page) {
     if (course?.key(e)) return;
     // The range's own keys are for the floor, which the arena has not got.
     if (ARENA) return;
-    if (e.code === 'KeyI') inspect(e.shiftKey ? lastReceived : lastHit ?? lastReceived);
+    if (e.code === 'KeyI' && (!e.shiftKey || lastReceived)) inspect(e.shiftKey ? lastReceived : lastHit ?? lastReceived);
     else if (e.code === 'KeyH') showZones(!zonesOn);
     else if (e.code === 'KeyU') predictOn = !predictOn;
     else if (e.code === 'KeyJ') clearTraces();
@@ -2062,7 +2051,6 @@ export function createProvingGroundPage(page) {
     silhouettes?.tick(dt);
     spotTick(dt);
     stockBench(dt);
-    if (!log.hidden && !review.open) view.draw(dt);
     if (lastReceived) received.classList.toggle('is-past', spotClock >= receivedUntil);
     const group = currentGroup();
     setText(ui.weapon, prettyName(weaponName(group)) || '-');

@@ -27,7 +27,7 @@ everything to try against everything, a faction first and then a kit; the
 tag that popped up on a vehicle at every hit was obnoxious, and belongs in a
 pane on the right that lists each thing hit and where; and the collision
 mesh's toggle was a key nobody could find. All four are in: "Harmless",
-"The arsenal", "The hit log" and the mesh button below. Third pass, the same
+"The arsenal", "The hit log" and the Armour zones button below. Third pass, the same
 day: a hit should show the model with the hit region on it, and getting
 about the range meant walking or driving. "The hit card" and "Stations".
 
@@ -134,16 +134,18 @@ shoots still dies.
 
 ### The instruments (`viewer/proving-ground-page.js`)
 
-- **Paths and the hit log.** `guns.onLaunch` starts a trace immediately,
+- **Shot trails and the hit log.** `guns.onLaunch` starts a trace immediately,
   including for a round that lands before the first HUD frame. Its stamp
   identifies the same shot at impact even after a seat change. The final
-  segment also checks the plywood lane. The log shows the newest shot first,
-  including floor strikes and rounds that expired in flight. J clears the
-  paths, both hit indicators and the log.
-- **The hit card.** The right-hand card shows the last target hit. It marks
-  the contact on the vehicle's collision parts, the soldier's body region
-  or the plywood board. Click the card, a hit in the log or the spotter
-  inset to inspect that shot. I opens the latest hit during mouse look.
+  segment also checks the plywood lane. The log keeps the last 40 shots,
+  newest first, including floor strikes and rounds that expired in flight.
+  J clears the trails, both hit indicators and the log.
+- **Expand (I).** The button at the top of the Hit Log works even when all
+  shots missed. Press I during mouse look. The full-screen log keeps the
+  shot history visible so another hit can be selected without unpausing.
+  Clicking a hit opens it directly. The compact and expanded views both
+  mark the impact on the textured vehicle, soldier or plywood target from
+  the game. Missing models leave the hit report readable.
 - **Incoming hits.** A separate indicator on the left reports the player's
   body region or vehicle part. Click it or press Shift+I to inspect the
   latest incoming hit. `proving-incoming.js` checks direct contacts with
@@ -178,12 +180,11 @@ shoots still dies.
   its places now (FIRING LINE, FIRING RANGE, GARAGE, AIRFIELD, the stations,
   TARGETS, ENEMY AIRFIELD, FAR END: `provingGroundMinimap`), so the spawn
   screen's rings and the big map read without a legend.
-- **Paths off (T).** On the firing line the dots of the last rounds sat
-  between the shooter and the plywood, and the follow-up shots were hard to
-  see past them. T, or PATHS on the log's head and the arsenal's foot, puts
-  the paths and dots away (remembered in `localStorage`); the log and the
-  spotter keep working off the same traces, and the spotter's look keeps
-  the last round's dot either way.
+- **Shot trails (T).** Toggle the recent flight lines and impact dots on
+  the range. The choice is saved in `localStorage`. The hit log keeps
+  recording and its model keeps the impact marker either way. The Range
+  suppresses retail gameplay and spawn tips and leaves the player's
+  regular tooltip preference unchanged.
 - **Getting about, comically simple.** The owner, once the stations were in:
   the planes sit on the flank and take a minute to reach; moving about must
   be comically simple. So: M. On the proving ground the map key opens the
@@ -202,7 +203,7 @@ shoots still dies.
   and its range. They are the page's, not the world's: a round's step from
   one sample to the next is tested against each standing man's upright
   rectangle (`segmentHit`), and the first it crosses is knocked (it stands
-  for 0.9 s so the spotter's look finds the dot on it, then the hinge turns
+  for 0.9 s with the hit visible, then the hinge turns
   it flat in a quarter second, it lies four seconds and rises in half a
   second, `knockState`), the path ends there with a dot, and the log
   says "TOTO · 100 m · down". The round itself flies on into the floor. The
@@ -221,18 +222,11 @@ shoots still dies.
   crosshair within 3.5 m first (`kit-drops-page.js` `pickupAimed`, a ray
   from the view's centre at the kit meshes), falling back to the game's own
   nearest-at-the-feet (`pickup`), which could not tell ten kits apart.
-- **The spotter.** The owner: when firing down the range, a zoomed look at
-  the target to show how close you were. After a round lands, a frame at
-  the bottom of the view shows a second look at what it landed on: the
-  page's own renderer draws the world again into the frame's rectangle
-  (`renderInset`, a scissored render after the main one and the arms, with
-  the depth cleared), from a few metres in front of the mark on the
-  shooter's side, so the impact dot sits on the plywood or the hull. The
-  label says what and how far off: a silhouette by its rings ("TOTO 100 m ·
-  31 cm right · 12 cm high", `spotWords`, right being +x for a man facing
-  down the range), a hull by its part and the cost, and a round on the floor
-  within 12 m of a mark by how far it missed ("missed by 1.3 m right · 60 cm
-  short", `missWords`). It holds four and a half seconds and fades.
+- **The close-up.** On the range the preview in the Hit Log is the only
+  close-up. Board hits include their offset from the rings. Floor strikes
+  within 12 m of a target record the miss distance in the shot history.
+  Only flying lessons, which hide the Hit Log, retain the separate Spotter
+  camera. Its viewport and scissor use the renderer's logical dimensions.
 - **Stations and X.** The arsenal's first rack also has STAND AT: so many
   metres short of the first target row down the lane's centre (10 to 400,
   the firing line among them) and the far end looking back (`standStations`,
@@ -259,7 +253,7 @@ shoots still dies.
   dialog, so Enter picks the first match instead of opening the spawn menu.
   B's own keypress would land in the box, so the box is cleared a tick after
   it opens.
-- **The collision mesh (H).** Each vehicle's collision meshes are copied,
+- **Armour zones (H).** Each vehicle's collision meshes are copied,
   coloured by how many head-on hits of the weapon in hand destroy the
   vehicle. The price is `materialDamage(att) x damageMod(attGroup, defGroup)`
   from `damage.json`, the same terms `round-impact.js` prices a hit with.

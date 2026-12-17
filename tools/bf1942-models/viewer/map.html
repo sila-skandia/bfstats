@@ -1058,13 +1058,13 @@ const pageInput = createPageInput(bag(
   from(() => localPlayer, `aircraft car occupancy soldier soldierDead switchSeat toggleProne`),
   from(() => mapSurfaces, `bfmap fullmapBox minimapBox toggleFullMap`),
   from(() => pageAudio, `audioListener ensureAudioContext`),
-  // P pauses single player and T is the tooltip key (page-input.js).
+  // The Range owns T for shot trails, even if the profile rebinds tips.
   {
     hudVars: () => hudFeed.gameHud.vars,
     pauseText: () => hudFeed.gameHud.toolTipLayout?.strings?.GAME_PAUSE ?? null,
     replayActive: () => !!replayController?.active(),
     roomJoined: () => room.roomJoined,
-    toggleToolTip: () => toolTips.toggleKey(),
+    toggleToolTip: PROVING ? null : () => toolTips.toggleKey(),
   },
   from(() => pageConsole, `consoleCaptures escMenu escMenuCaptures escMenuKeydown escMenuKeyup
     gameConsole setConsoleOpen setEscMenu`),
@@ -1156,7 +1156,8 @@ const toolTips = createToolTips({
   // The bound key's name, from whichever control map binds the trigger.
   keyLabel: trigger => controls.rowLabels({ trigger }, null)[0]
     ?? controls.rowLabels({ trigger }, 'infantry')[0] ?? '',
-  enabled: () => toolTipOn,
+  // Suppress the spawn and gameplay plates without changing the profile.
+  enabled: () => !PROVING && toolTipOn,
   setEnabled: on => {
     toolTipOn = !!on;
     controls.setGeneralOption('game.setToolTip', on ? 1 : 0);
@@ -3777,7 +3778,8 @@ const comms = createComms(bag(
     // Single player's own side once the first deploy has set it, for the
     // `joined the ... team` line; a room's rows and a replay's feed own it
     // elsewhere (comms.js `watchOwnSide`).
-    joinedSide: () => (!room.roomJoined && !replayController?.active() && spawning.deployJoined
+    // The Range's local team announcement would cover its controls.
+    joinedSide: () => (!PROVING && !room.roomJoined && !replayController?.active() && spawning.deployJoined
       ? spawning.deployTeamId : 0),
     // The listener the medic and engineer calls need (`support-calls.js`):
     // on foot, and his deploy-screen kit's index (Scout 0 .. Engineer 4).

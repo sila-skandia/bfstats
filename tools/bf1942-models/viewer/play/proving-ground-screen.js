@@ -454,11 +454,12 @@ export function createProvingGroundScreen({
             <div class="pgm-field"><span class="pgm-label">On the range</span>
               <dl class="pgm-keys">
                 <kbd>B</kbd><span>pick a kit or vehicle from the arsenal</span>
-                <kbd>I</kbd><span>inspect your last hit</span>
+                <kbd>I</kbd><span>expand the hit log and inspect your last hit</span>
                 <kbd>Shift + I</kbd><span>inspect the last hit you took</span>
-                <kbd>H</kbd><span>the collision mesh, coloured by how many hits of your weapon each part takes</span>
+                <kbd>T</kbd><span>show shot trails and impact markers</span>
+                <kbd>H</kbd><span>show armour zones on vehicles</span>
                 <kbd>U</kbd><span>mark where your next round lands</span>
-                <kbd>J</kbd><span>clear the paths and the hit log</span>
+                <kbd>J</kbd><span>clear shot trails and the hit log</span>
                 <kbd>V</kbd><span>the dogfight school</span>
               </dl></div>
           </div>
