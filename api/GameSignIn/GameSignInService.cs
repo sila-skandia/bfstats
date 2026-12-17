@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using api.Auth;
 using api.GameSignIn.Models;
 using api.PlayerTracking;
+using api.StatsCollectors;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -49,6 +51,13 @@ public sealed class GameSignInService(
 
     /// <summary>A token's last use is written at most this often, not on every request.</summary>
     private static readonly Duration UseResolution = Duration.FromMinutes(5);
+
+    /// <summary>
+    /// LastUsedAt is display-only. EF CommandTimeout(60) overrides Default Timeout=5, so a
+    /// GET /me during the hourly writer sat 43s on this one-row UPDATE. One second is enough
+    /// to skip it and still return the account.
+    /// </summary>
+    internal const int LastUsedWriteTimeoutSeconds = 1;
 
     private const string InvalidRequest = "invalid_request";
     private const string InvalidGrant = "invalid_grant";
@@ -205,12 +214,45 @@ public sealed class GameSignInService(
 
         var now = clock.GetCurrentInstant();
         if (now - row.LastUsedAt >= UseResolution)
+            await TryNoteLastUsedAsync(row, now, ct);
+        return row;
+    }
+
+    /// <summary>
+    /// Notes the use for Connected games. WAL already served the token SELECT; this UPDATE
+    /// waits on the one SQLite writer. Skip it on SQLITE_BUSY so a heartbeat still 200s.
+    /// </summary>
+    private async Task TryNoteLastUsedAsync(GameToken row, Instant now, CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var relational = db.Database.IsRelational();
+        int? previous = null;
+        if (relational)
+        {
+            previous = db.Database.GetCommandTimeout();
+            db.Database.SetCommandTimeout(LastUsedWriteTimeoutSeconds);
+        }
+
+        try
         {
             await db.GameTokens.Where(t => t.Id == row.Id)
                 .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastUsedAt, now), ct);
             row.LastUsedAt = now;
+            logger.LogInformation(
+                "Game token last-used: {ElapsedMs}ms",
+                (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
-        return row;
+        catch (Exception ex) when (SqliteBusy.IsBusy(ex))
+        {
+            logger.LogWarning(
+                "Game token last-used locked after {ElapsedMs}ms; continuing",
+                (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        finally
+        {
+            if (relational)
+                db.Database.SetCommandTimeout(previous);
+        }
     }
 
     public async Task<GameAccountResponse?> AccountAsync(int userId, CancellationToken ct = default)
