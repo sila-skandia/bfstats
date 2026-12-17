@@ -36,8 +36,11 @@ import { poseAt, rotate } from './replay-kinematics.js';
 export const AIM_MATCH = 2;
 
 /** Seconds between two samples of a part: the recording's own period
- *  (replay-recording.js). A longer gap is a part that held still. */
+ *  (replay-recording.js). A gap of up to one and a half of them is one late
+ *  tick, the part turning all through it; a longer one is a part that held
+ *  still (replay-recording.js `easeStart`). */
 const SAMPLE_PERIOD = 0.1;
+const TICK_LIMIT = 1.5 * SAMPLE_PERIOD;
 
 function normalise(v) {
   const n = Math.hypot(v[0], v[1], v[2]);
@@ -211,11 +214,11 @@ export function bracket(samples, t) {
   return { a: samples[lo], b: samples[hi] };
 }
 
-/** How far from sample `a` to `b` a part has come at `t`: held until the
- *  sample period before `b`, then straight on (replay-recording.js
- *  `sampleAt`'s law). */
+/** How far from sample `a` to `b` a part has come at `t`: straight across
+ *  one tick; across a longer gap held until the sample period before `b`,
+ *  then straight on (replay-recording.js `sampleAt`'s law). */
 export function blendAt(a, b, t) {
-  const start = Math.max(a.t, b.t - SAMPLE_PERIOD);
+  const start = b.t - a.t <= TICK_LIMIT ? a.t : b.t - SAMPLE_PERIOD;
   return t <= start ? 0 : Math.min(1, (t - start) / (b.t - start));
 }
 
