@@ -146,12 +146,12 @@ const [tables, sheet] = await Promise.all([
  *  level would draw it: effects, tracer and round bodies hidden. Loaded once. */
 let gltfLoader = null;
 const modelCache = new Map();
-function loadTankModel(template, onProgress) {
-  const key = `${arenaMod.id}/${template}`.toLowerCase();
+function loadTankModel(template, onProgress, tree = arenaMod) {
+  const key = `${tree.id}/${template}`.toLowerCase();
   if (modelCache.has(key)) { onProgress?.(1, 1, true); return modelCache.get(key); }
   const promise = (async () => {
     gltfLoader ??= new GLTFLoader();
-    for (const url of modelUrls(arenaMod.paths.models, `${modelFileStem(template)}.glb`)) {
+    for (const url of modelUrls(tree.paths.models, `${modelFileStem(template)}.glb`)) {
       try {
         const gltf = await new Promise((resolve, reject) => gltfLoader.load(url, resolve,
           e => onProgress?.(e.loaded, e.lengthComputable ? e.total : 0, false), reject));
@@ -1861,7 +1861,7 @@ function setView(view) {
   root.querySelector('.tks-main:not([hidden])')?.scrollTo?.(0, 0);
 }
 const study = mountStudy(root, {
-  loadModel: template => loadTankModel(template),
+  loadModel: (template, modId) => loadTankModel(template, null, allMods.find(m => m.id === modId)),
   prettyTank, playerName: decodePlayerName,
   fightUrl: id => new URL(`replays/tankfights/${encodeURIComponent(id)}.json`, VIEWER_ROOT).href,
   watchUrl: row => (row.replay ? new URL(row.replay, VIEWER_ROOT).href : '#'),
