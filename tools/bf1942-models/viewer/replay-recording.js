@@ -19,6 +19,23 @@ import { isMelee } from './replay-shotstyle.js';
 // longer gap between two samples means it held still until the period before
 // the later one, not that it drifted across the whole gap.
 const SAMPLE_PERIOD = 0.1;
+// A recorder's tick is never on time: it fires on the first frame at or after
+// the period, and counts the next period from there, so two samples of a
+// moving object lie 0.10-0.11 s apart in a bf42plus recording and 0.10-0.14 s
+// (0.12 in the middle) in one the Unreal game wrote. A gap of up to one and a
+// half periods is one tick, and the object moved all through it. Read as a hold until a period before the later
+// sample, an SBD at 60 m/s stood still for up to 40 ms of every tick and then
+// ran a third faster: 0.0 to 3.2 m a frame at 30 frames a second where the
+// straight line gives 1.8 to 2.3 (recording 7arrwz3xjp at 800 s, the Short
+// njd65bxbry, 2026-12-17). gait-select.js reads a tick the same way
+// (`GAP_THRESHOLD`), and so does the Unreal port (`FBf42Recording::EaseStart`).
+const TICK_LIMIT = 1.5 * SAMPLE_PERIOD;
+
+/** When a pose starts to leave the sample at `ta` for the next one, at `tb`:
+ *  at once across one tick, a period before `tb` across a longer gap. */
+export function easeStart(ta, tb) {
+  return tb - ta <= TICK_LIMIT ? ta : tb - SAMPLE_PERIOD;
+}
 
 /** The client engine named in a recording header, as the feed's RecordingInspector reads it. */
 export function recordingEngine(header) {
@@ -2641,7 +2658,7 @@ function spanIn(track, t, out) {
   out.i = lo;
   const ta = track.time(lo);
   const tb = track.time(hi);
-  const start = Math.max(ta, tb - SAMPLE_PERIOD);
+  const start = easeStart(ta, tb);
   if (t <= start) return out;
   out.j = hi;
   out.k = (t - start) / (tb - start);
@@ -2710,7 +2727,7 @@ export function sampleAt(life, t) {
   }
   const a = keys[lo];
   const b = keys[hi];
-  const start = Math.max(a.t, b.t - SAMPLE_PERIOD);
+  const start = easeStart(a.t, b.t);
   if (t <= start) return { a, b: null, k: 0 };
   return { a, b, k: (t - start) / (b.t - start) };
 }
@@ -2972,7 +2989,7 @@ function stillAt(life, t) {
   const before = lo > 0 ? keys.at(lo - 1) : undefined;
   if (!before || t - last.t > 3 * SAMPLE_PERIOD) return true;
   const step = Math.hypot(last.p[0] - before.p[0], last.p[1] - before.p[1], last.p[2] - before.p[2]);
-  return step / Math.min(last.t - before.t, SAMPLE_PERIOD) < AT_REST;
+  return step / (last.t - easeStart(before.t, last.t)) < AT_REST;
 }
 
 /**
@@ -3419,7 +3436,7 @@ export function aimAt(rec, nid, t) {
   const a = list[i];
   const b = list[i + 1];
   if (!b) return { pitch: a.pitch ?? 0, twist: a.twist ?? 0 };
-  const start = Math.max(a.t, b.t - SAMPLE_PERIOD);
+  const start = easeStart(a.t, b.t);
   const k = t <= start ? 0 : (t - start) / (b.t - start);
   const mix = (x = 0, y = 0) => x + (y - x) * k;
   return { pitch: mix(a.pitch, b.pitch), twist: mix(a.twist, b.twist) };
