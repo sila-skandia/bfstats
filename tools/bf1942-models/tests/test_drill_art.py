@@ -1,19 +1,16 @@
 """THE RANGE's drill cards show the selected mod's own pictures
 (features/proving-ground, "The front end's tab").
 
-LIVE-FIRE RANGE and DOGFIGHT SCHOOL each sit on a loading screen: one with a
-tank on it, one with aircraft. They were vanilla's whatever mod CUSTOM GAME
-had picked (2026-11-10, the owner: a different tank and plane behind the tiles
-for the mod you have selected, from that mod's assets). `play/drill-art.js`
-names the two pictures per tree and the part of each the card shows. Pinned
-here:
+The range and both schools get distinct loading screens from the mod
+picked on CUSTOM GAME. `play/drill-art.js` names each picture and the part
+of it the card shows. Pinned here:
 
   * a mod with a row is offered its own picture, in its own tree, first, and
     vanilla's after it, which is what the card falls back to when the file is
     not in the tree;
   * a mod with no row, a view over vanilla's tree (Community Maps) and vanilla
     itself are offered vanilla's alone;
-  * every row has both drills, two different pictures, and a crop that is a
+  * every row has all three drills, three different pictures, and a crop that is a
     real box inside the picture;
   * where a tree is on disk, each of its pictures is one its `maps.json` names
     as a level's loading screen, so a mistyped path fails here instead of
@@ -47,7 +44,8 @@ console.log(JSON.stringify(out));
 """
 
 VANILLA = {
-    "range": "maps/_shared/load/desert.webp",
+    "range": "maps/_shared/load/eastern2.webp",
+    "tanks": "maps/_shared/load/desert.webp",
     "school": "maps/battle_of_britain/load.webp",
 }
 
@@ -94,12 +92,12 @@ class DrillArtTests(unittest.TestCase):
     def test_the_mod_is_matched_whatever_its_case_and_trailing_slash(self) -> None:
         self.assertEqual(self.art["chains"]["upper"], self.art["chains"]["desertcombat"])
 
-    def test_every_row_has_two_pictures_and_real_crops(self) -> None:
-        self.assertEqual(self.art["drills"], ["range", "school"])
+    def test_every_row_has_three_distinct_pictures_and_real_crops(self) -> None:
+        self.assertEqual(self.art["drills"], ["range", "school", "tanks"])
         for mod, row in self.art["table"].items():
             with self.subTest(mod=mod):
-                self.assertEqual(sorted(row), ["range", "school"])
-                self.assertNotEqual(row["range"]["art"], row["school"]["art"])
+                self.assertEqual(sorted(row), ["range", "school", "tanks"])
+                self.assertEqual(len({pick["art"] for pick in row.values()}), len(VANILLA))
                 for drill, pick in row.items():
                     self.assertRegex(pick["art"], r"^[^/].*\.webp$")
                     x0, y0, x1, y1 = pick.get("crop", [0, 0, 1, 1])

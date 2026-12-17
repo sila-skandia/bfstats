@@ -822,10 +822,12 @@ roll, hits on shots).
 
 ## Tank School release check (2026-12-17)
 
-The direct page at [tanks.html](https://play.bfstats.io/tanks.html) offers
-**Matchup** for comparing two vehicles and **Fights** for studying recorded
-encounters. It remains off the Range menu. The school has no live driving
-drill or progression through lessons.
+Open **Tank School** from the third card on
+[The Range](https://play.bfstats.io/play/?tab=proving) or go directly to
+[tanks.html](https://play.bfstats.io/tanks.html). The card carries the
+selected mod into **Matchup** for comparing two vehicles. **Fights** lets
+players study recorded encounters. Esc returns to The Range. The school
+has no live driving drill or progression through lessons.
 
 Each preview now clones the model's skeleton along with the meshes. This
 keeps the tracks on their own vehicle in Matchup, snapshots and the Study

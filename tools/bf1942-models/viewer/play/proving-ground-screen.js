@@ -6,11 +6,9 @@
 //
 // Two screens in the panel, the way a game's training menu reads:
 //
-// - **The drills.** LIVE-FIRE RANGE and DOGFIGHT SCHOOL, each a card on a
-//   loading screen of the mod CUSTOM GAME picked: one with a tank on it, one
-//   with aircraft (`drill-art.js`). The school is one page whatever the battle
-//   (`dogfight.html`, which keeps its own arena), so its card goes straight
-//   there.
+// - **The drills.** LIVE-FIRE RANGE, DOGFIGHT SCHOOL and TANK SCHOOL use
+//   the active mod's loading screens (`drill-art.js`). Both schools keep
+//   their own arenas, so their cards open the school directly.
 // - **Select loadout.** The range is the same empty white floor on every
 //   battle; what changes is the arsenal on it. So the battles are offered as
 //   loadouts: a grid of their menu thumbnails, each with the two nations and
@@ -85,12 +83,13 @@ const STYLE = `
 .pgm-modes-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .pgm-modes-head h2 { margin: 0; font: 800 22px/1 'Trebuchet MS', sans-serif; letter-spacing: .08em; text-transform: uppercase; }
 .pgm-modes-head p { margin: 0; color: var(--pgm-muted); }
-.pgm-modes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; flex: 1 1 auto; min-height: 0; }
+.pgm-modes-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; flex: 1 1 auto; min-height: 0; }
 .pgm-mode { appearance: none; position: relative; display: flex; flex-direction: column; justify-content: flex-end;
   min-height: 0; padding: 0; border: 1px solid var(--pgm-edge); border-radius: 6px; overflow: hidden; isolation: isolate;
   background: #0b0b09; color: var(--pgm-ink); text-align: left; font: inherit; cursor: pointer;
   --accent: var(--pgm-green); transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease; }
 .pgm-mode[data-mode="school"] { --accent: var(--pgm-amber); }
+.pgm-mode[data-mode="tanks"] { --accent: var(--pgm-sky); }
 .pgm-mode-art { position: absolute; inset: 0; z-index: -2; container-type: size; background: #11110e;
   filter: saturate(.85) contrast(1.05); transform: scale(1.02);
   transition: transform .6s cubic-bezier(.2,.7,.2,1), filter .3s ease; }
@@ -262,10 +261,21 @@ const STYLE = `
 .pgm-hints kbd { min-width: 16px; padding: 2px 4px; border: 1px solid rgba(238,236,217,.35); border-radius: 3px; color: var(--pgm-ink);
   font: 700 10px/1 'Courier New', monospace; text-align: center; }
 
-@media (max-width: 640px) {
+@media (max-width: 1100px), (max-height: 640px) {
+  .pgm-mode-body { padding: 32px 14px 14px; gap: 6px; }
+  .pgm-mode-title { font-size: 21px; }
+  .pgm-mode-cta { padding: 0 10px; letter-spacing: .12em; }
+}
+@media (max-width: 1000px) {
+  .pgm-mode-facts { gap: 4px; }
+  .pgm-mode-facts li { padding-inline: 4px; letter-spacing: .04em; }
+}
+@media (max-width: 840px), (max-height: 480px) {
   .pgm-modes { padding: 10px; gap: 10px; overflow: auto; }
+  .pgm-modes-head p, .pgm-modes:not([hidden]) ~ .pgm-hints { display: none; }
   .pgm-modes-grid { grid-template-columns: 1fr; grid-auto-rows: minmax(220px, 1fr); flex: none; }
-  .pgm-mode-title { font-size: 22px; }
+}
+@media (max-width: 640px) {
   .pgm-loadout { grid-template-columns: 1fr; grid-template-rows: minmax(180px, 44%) minmax(0, 1fr); }
   .pgm-pick { border-right: 0; border-bottom: 1px solid var(--pgm-edge); }
   .pgm-cards { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
@@ -362,7 +372,7 @@ export function createProvingGroundScreen({
       <div class="pgm-view pgm-modes" data-view="modes">
         <div class="pgm-modes-head">
           <h2>Training grounds</h2>
-          <p>Pick a drill. No tickets, no scoreboard: just you and the weapons.</p>
+          <p>Practice on the range or study recorded battles.</p>
         </div>
         <div class="pgm-modes-grid">
           <button type="button" class="pgm-mode" data-mode="range">
@@ -372,9 +382,8 @@ export function createProvingGroundScreen({
             <span class="pgm-mode-body">
               <span class="pgm-mode-kicker">Weapons and vehicles</span>
               <span class="pgm-mode-title">Live-fire range</span>
-              <span class="pgm-mode-text">An empty white floor stocked with one battle's arsenal. Every kit on both sides,
-                every vehicle it fields, targets at 100 and 250 metres, and a hit log that says what each round did.</span>
-              <ul class="pgm-mode-facts" role="list"><li>Pick a loadout</li><li>Both sides' kits</li><li>Ballistics drawn</li></ul>
+              <span class="pgm-mode-text">Try either side's kits and vehicles, set up bots and review each hit in 3D.</span>
+              <ul class="pgm-mode-facts" role="list"><li>All kits</li><li>Up to 32 bots</li><li>Hit review</li></ul>
               <span class="pgm-mode-cta">Choose loadout ${CHEVRON}</span>
             </span>
           </button>
@@ -385,9 +394,21 @@ export function createProvingGroundScreen({
             <span class="pgm-mode-body">
               <span class="pgm-mode-kicker">Air combat</span>
               <span class="pgm-mode-title">Dogfight school</span>
-              <span class="pgm-mode-text">Improve your dogfighting by learning from other players.</span>
+              <span class="pgm-mode-text">Fly training courses and study dogfights from recorded rounds.</span>
               <ul class="pgm-mode-facts" role="list"><li>Six lessons</li><li>Ring courses</li><li>Bot ace</li></ul>
               <span class="pgm-mode-cta">Report for training ${CHEVRON}</span>
+            </span>
+          </button>
+          <button type="button" class="pgm-mode" data-mode="tanks">
+            <span class="pgm-mode-art"><span class="pgm-mode-pic"></span></span>
+            <span class="pgm-mode-frame"></span>
+            <span class="pgm-mode-no">03</span>
+            <span class="pgm-mode-body">
+              <span class="pgm-mode-kicker">Armour</span>
+              <span class="pgm-mode-title">Tank school</span>
+              <span class="pgm-mode-text">Compare two tanks in 3D and study recorded fights shot by shot.</span>
+              <ul class="pgm-mode-facts" role="list"><li>Matchups</li><li>Armour</li><li>Replays</li></ul>
+              <span class="pgm-mode-cta">Choose a matchup ${CHEVRON}</span>
             </span>
           </button>
         </div>
@@ -539,10 +560,12 @@ export function createProvingGroundScreen({
     }
   }
 
-  function openSchool() {
-    // The dogfight school (features/dogfight-school): its own page, the
-    // lessons first and no level to load. It keeps its own arena.
-    onStart(new URL(`${root}dogfight.html`, location.href).toString());
+  function openSchool(drill = 'school') {
+    const page = drill === 'tanks' ? 'tanks.html' : 'dogfight.html';
+    const url = new URL(root + page, location.href);
+    const id = mod()?.id;
+    if (id) url.searchParams.set('mod', id);
+    onStart(url.href);
   }
 
   // --- select loadout ---------------------------------------------------------------
@@ -816,8 +839,8 @@ export function createProvingGroundScreen({
   rootEl.addEventListener('click', e => {
     const mode = e.target.closest('.pgm-mode');
     if (mode) {
-      if (mode.dataset.mode === 'school') openSchool();
-      else setView('loadout');
+      if (mode.dataset.mode === 'range') setView('loadout');
+      else openSchool(mode.dataset.mode);
       return;
     }
     if (e.target.closest('.pgm-back')) { setView('modes'); return; }

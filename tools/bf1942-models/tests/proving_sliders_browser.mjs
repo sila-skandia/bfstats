@@ -1,4 +1,4 @@
-// Exercise the actual Range loadout screen without a menu pack or level bake.
+// Exercise the Range menu and loadout screen without a menu pack or level bake.
 // node tests/proving_sliders_browser.mjs
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -30,11 +30,25 @@ try {
     window.menu = createProvingGroundScreen({
       canvas: document.querySelector('canvas'),
       levels: () => [{ map: 'Aberdeen', title: 'Operation Aberdeen' }],
+      mod: () => window.activeMod,
       onStart: url => { window.deployed = url; },
     });
     await menu.load();
     menu.show();
   });
+
+  // Back focuses the first card. Both schools launch directly from the menu.
+  const destination = async () => new URL(await page.evaluate(() => window.deployed));
+  await page.locator('.pgm-back').click();
+  assert.deepEqual(await page.locator('.pgm-mode').evaluateAll(cards => cards.map(c => c.dataset.mode)),
+    ['range', 'school', 'tanks']);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.equal((await destination()).pathname, '/dogfight.html');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.equal((await destination()).pathname, '/tanks.html');
+  await page.locator('[data-mode="range"]').click();
 
   const slider = name => page.locator(`input[type=range][name="${name}"]`);
   const counts = () => page.locator('.pgm-bot-slider:visible b').allInnerTexts();
@@ -97,8 +111,19 @@ try {
   await toggle.uncheck();
   assert.deepEqual(await counts(), ['31 / 32']);
   assert.deepEqual(await launch(), ['31', null, null]);
+
+  // On a phone the third card must be reachable and keep the active mod.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    window.activeMod = { id: 'bf1918', maps: 'maps/mods/bf1918', models: 'models/mods/bf1918', vanilla: false };
+    menu.show(new URLSearchParams());
+  });
+  await page.locator('[data-mode="tanks"]').tap();
+  const tanks = await destination();
+  assert.equal(tanks.pathname, '/tanks.html');
+  assert.equal(tanks.searchParams.get('mod'), 'bf1918');
   assert.deepEqual(errors, []);
-  console.log('ok Range sliders, automatic and custom deployment, live totals, cap and small screens');
+  console.log('ok Range drills, mod selection, sliders, deployment, live totals, cap and small screens');
 } finally {
   await browser.close();
 }
