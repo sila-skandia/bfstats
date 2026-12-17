@@ -4,11 +4,8 @@
 //   01 From above: both tracks to scale, the tanks where they were with
 //      their guns, a shot log and the selected shell, a scrubber and
 //      play at a chosen speed.
-//   02 Through the gunner's sight: at each shot, the other tank as the
-//      gunner saw it (its own model, at its recorded range, heading, pitch
-//      and roll), the crosshair where the gun pointed, where the shell went,
-//      where the tank had got to when it arrived, and where the gun needed
-//      to point; with what made it hit or miss in words.
+//   02 Through the gunner's sight: either tank's view on the level,
+//      with the same clock and shot selection as the map.
 //   03 The instruments: both hulls' speed and pitch, and the range, over
 //      the fight, every shot marked.
 //
@@ -16,24 +13,21 @@
 // (`replays/tankfights/<id>.json`). The tank school page mounts it
 // (`mountStudy`) and hands it its model loader.
 
-import * as THREE from 'three';
-import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
+import { studySight } from './tank-study-sight.js';
 import { studyMap } from './tank-study-map.js';
 import { sideAt, studyFight, shotWords, timeline, LIFT } from './tank-duel.js';
-
-// Remaster mode (features/remaster-browser) runs on three's WebGPU build,
-// which has no WebGLRenderer: a side view then takes a WebGPU renderer from
-// the remaster's hooks. Without the remaster this is the WebGLRenderer it was.
-const remasterSideRenderer = options => globalThis.bfRemasterHooks?.sideRenderer?.(options)
-  ?? new THREE.WebGLRenderer(options);
-
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const n1 = v => (v == null || !Number.isFinite(v) ? '-' : Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
 const COLORS = ['var(--tks-you)', 'var(--tks-them)'];
-const D2R = Math.PI / 180;
-/** Recorded frame (x east, y up, z north) to three's (z toward the viewer). */
-const v3 = p => new THREE.Vector3(p[0], p[1], -p[2]);
+
+// Two sets of controls work the same clock, even when the other is off screen.
+const playbackBar = label => `<div class="tks-steady-bar tks-st-bar" role="group" aria-label="${label} playback">
+          <button type="button" class="tks-play tks-st-play" title="Play or pause (Space)"><svg class="dfs-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l14-9z"/></svg><span>Play</span></button>
+          <input class="tks-scrub tks-st-scrub" type="range" min="0" max="10" step="0.01" value="0" aria-label="Time in the fight">
+          <b class="tks-clock-now tks-st-clock"></b>
+          <span class="tks-seg tks-st-rate" role="group" aria-label="Playback speed"><button type="button" data-rate="0.25">¼×</button><button type="button" data-rate="0.5">½×</button><button type="button" data-rate="1">1×</button><button type="button" data-rate="2">2×</button></span>
+        </div>`;
 
 export const STUDY_HTML = `
   <main class="tks-main tks-study" hidden>
@@ -57,12 +51,7 @@ export const STUDY_HTML = `
           <svg class="tks-st-map" role="img" aria-label="The fight from above"></svg>
           <div class="tks-st-caption"></div>
         </div>
-        <div class="tks-steady-bar tks-st-bar">
-          <button type="button" class="tks-play tks-st-play" title="Play or pause (Space)"><svg class="dfs-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l14-9z"/></svg><span>Play</span></button>
-          <input class="tks-scrub tks-st-scrub" type="range" min="0" max="10" step="0.01" value="0" aria-label="Time in the fight">
-          <b class="tks-clock-now tks-st-clock"></b>
-          <span class="tks-seg tks-st-rate" role="group" aria-label="Playback speed"><button type="button" data-rate="0.25">¼×</button><button type="button" data-rate="0.5">½×</button><button type="button" data-rate="1">1×</button><button type="button" data-rate="2">2×</button></span>
-        </div>
+        ${playbackBar('Fight map')}
       </div>
       <div class="tks-st-detail">
         <div class="tks-st-now"></div>
@@ -73,16 +62,36 @@ export const STUDY_HTML = `
     </section>
     <section class="tks-card" aria-labelledby="tks-h-st-sight">
       <header class="tks-card-head"><small>02</small><h2 id="tks-h-st-sight">Through the gunner's sight</h2></header>
-      <div class="tks-st-step">
-        <button type="button" class="tks-toggle tks-st-prev" aria-label="Previous shot">←</button>
-        <b></b>
-        <button type="button" class="tks-toggle tks-st-next" aria-label="Next shot">→</button>
-      </div>
       <div class="tks-st-analysis">
-        <div class="tks-st-sight"><canvas width="760" height="428"></canvas><svg class="tks-st-hud" viewBox="0 0 760 428" aria-hidden="true"></svg><span class="tks-st-sight-wait" hidden>Loading the tank</span></div>
-        <div>
+        <div class="tks-st-view">
+          <div class="tks-st-views">
+            <span class="tks-seg tks-st-pov" role="group" aria-label="View from tank">
+              <button type="button" data-pov="0" class="is-a"></button>
+              <button type="button" data-pov="1" class="is-b"></button>
+            </span>
+            <label><input type="checkbox" class="tks-st-follow" checked> Follow shooter</label>
+          </div>
+          <div class="tks-st-sight" data-status="loading">
+            <canvas width="960" height="540" role="img"></canvas>
+            <svg class="tks-st-reticle" viewBox="-20 -20 40 40" aria-hidden="true">
+              <path class="tks-st-cross" d="M-18 0h12M6 0h12M0 -18v12M0 6v12"/>
+              <path class="tks-st-focus" d="M-10 -8h-4v16h4M10 -8h4v16h-4"/>
+            </svg>
+            <span class="tks-st-eye"></span>
+            <span class="tks-st-bearing"></span>
+            <button type="button" class="tks-toggle tks-st-look">Look at opponent</button>
+            <span class="tks-st-sight-wait" role="status">Loading the battlefield…</span>
+          </div>
+          ${playbackBar('Gunner view')}
+        </div>
+        <div class="tks-st-report">
+          <div class="tks-st-step">
+            <button type="button" class="tks-toggle tks-st-prev" aria-label="Previous shot">←</button>
+            <b></b>
+            <button type="button" class="tks-toggle tks-st-next" aria-label="Next shot">→</button>
+          </div>
           <ul class="tks-words tks-st-shot-words"></ul>
-          <p class="tks-intro">The cross marks the gun’s direction. The dot shows where the shell passed and the ring shows the aim needed for a hit. A faint tank shows where the target moved during the shot. Terrain is omitted.</p>
+          <p class="tks-intro">The crosshair shows the recorded direction when the gun fires. Between shots, the view uses the hull and turret to estimate aim. <b>Look at opponent</b> centers the other tank’s position, even behind cover.</p>
         </div>
       </div>
     </section>
@@ -95,7 +104,7 @@ export const STUDY_HTML = `
 
 /**
  * Mount the view in `root` (the page's own, holding `STUDY_HTML`).
- * `deps`: `{ loadModel(template) -> Promise<scene|null>, prettyTank, playerName,
+ * `deps`: `{ loadModel(template, modId) -> Promise<scene|null>, prettyTank, playerName,
  * fightUrl(id), watchUrl(row), matchupUrl(row), back() }`. Returns `{ open(id), close() }`.
  */
 export function mountStudy(root, deps) {
@@ -103,19 +112,23 @@ export function mountStudy(root, deps) {
   const ui = {
     main: q('.tks-study'), names: [q('.tks-st-name.is-a'), q('.tks-st-name.is-b')], meta: q('.tks-st-meta'), wait: q('.tks-st-wait'),
     watch: q('.tks-st-watch'), matchup: q('.tks-st-matchup'), back: q('.tks-st-back'),
-    play: q('.tks-st-play'), scrub: q('.tks-st-scrub'), clock: q('.tks-st-clock'), rate: q('.tks-st-rate'),
+    bars: [...root.querySelectorAll('.tks-st-bar')].map(bar => ({
+      play: bar.querySelector('.tks-st-play'), scrub: bar.querySelector('.tks-st-scrub'),
+      clock: bar.querySelector('.tks-st-clock'), rates: bar.querySelectorAll('[data-rate]'),
+    })),
     caption: q('.tks-st-caption'), map: q('.tks-st-map'), now: q('.tks-st-now'), level: q('.tks-st-level'), distance: q('.tks-st-distance'),
     prev: q('.tks-st-prev'), next: q('.tks-st-next'), step: q('.tks-st-step b'), other: q('.tks-st-other'),
-    shots: q('.tks-st-shots'), canvas: q('.tks-st-sight canvas'), hud: q('.tks-st-hud'), sightWait: q('.tks-st-sight-wait'), shotWords: q('.tks-st-shot-words'),
-    inst: q('.tks-st-inst'), analysis: q('.tks-st-analysis'),
+    shots: q('.tks-st-shots'), shotWords: q('.tks-st-shot-words'), inst: q('.tks-st-inst'),
   };
   const state = { fight: null, studies: [], tl: [], t: 0, rate: 1, playing: false, raf: 0, pick: -1, names: ['', ''], tanks: ['', ''], ticket: 0 };
 
   const drawMap = studyMap(ui.map);
+  const sight = studySight(q('.tks-st-view'), deps.loadModel);
 
   // --- loading ---------------------------------------------------------------------
   async function open(id) {
     stop();
+    sight.close();
     const ticket = ++state.ticket;
     ui.main.classList.add('is-waiting');
     ui.wait.hidden = false;
@@ -151,7 +164,8 @@ export function mountStudy(root, deps) {
       : `${state.names[0]} and ${state.names[1]} met for ${n1(fight.duration)} seconds. Neither scored a kill.`;
     ui.watch.href = deps.watchUrl(row);
     ui.matchup.href = deps.matchupUrl(row);
-    ui.scrub.max = String(fight.duration);
+    for (const { scrub } of ui.bars) scrub.max = String(fight.duration);
+    sight.open(fight, state.tanks, state.studies);
     drawInstruments();
     drawShots();
     ui.now.innerHTML = state.tanks.map((tank, s) => `<div class="tks-st-player is-${s ? 'b' : 'a'}">
@@ -167,15 +181,16 @@ export function mountStudy(root, deps) {
     const f = state.fight;
     if (!f) return;
     state.t = Math.max(0, Math.min(f.duration, t));
-    ui.scrub.value = String(state.t);
-    ui.clock.textContent = `${state.t.toFixed(1)} / ${f.duration.toFixed(1)} s`;
+    for (const { scrub, clock } of ui.bars) {
+      scrub.value = String(state.t);
+      clock.textContent = `${state.t.toFixed(1)} / ${f.duration.toFixed(1)} s`;
+    }
     // Scrubbing and playing follow the recording. An explicit selection
     // also disambiguates two shots with the same timestamp.
     const pick = selected ?? state.studies.findLastIndex(st => st.t <= state.t);
     if (pick !== state.pick) {
       state.pick = pick;
       highlightShot();
-      drawSight();
     }
     const poses = f.sides.map((_, s) => {
       const destroyed = f.kill && f.kill.side !== s && state.t >= f.kill.t;
@@ -183,6 +198,7 @@ export function mountStudy(root, deps) {
       return { ...pose, destroyed: !!destroyed };
     });
     drawMap({ fight: f, poses, t: state.t, shot: state.studies[pick], tanks: state.tanks });
+    sight.draw(poses, state.t, state.studies[pick]);
     const cursor = ui.inst.querySelector('.tks-st-now-line');
     if (cursor) {
       const x = timeX(state.t);
@@ -191,19 +207,22 @@ export function mountStudy(root, deps) {
     }
     drawNow(poses);
   }
+  function setPlaying(playing) {
+    state.playing = playing;
+    for (const { play } of ui.bars) {
+      play.querySelector('span').textContent = playing ? 'Pause' : 'Play';
+      play.querySelector('path').setAttribute('d', playing ? 'M5 4h5v16H5zM14 4h5v16h-5z' : 'M6 3v18l14-9z');
+    }
+  }
   function stop() {
-    state.playing = false;
+    setPlaying(false);
     cancelAnimationFrame(state.raf);
-    ui.play.querySelector('span').textContent = 'Play';
-    ui.play.querySelector('path').setAttribute('d', 'M6 3v18l14-9z');
   }
   function play() {
     const f = state.fight;
     if (!f) return;
     if (state.t >= f.duration - 0.05) setTime(0);
-    state.playing = true;
-    ui.play.querySelector('span').textContent = 'Pause';
-    ui.play.querySelector('path').setAttribute('d', 'M5 4h5v16H5zM14 4h5v16h-5z');
+    setPlaying(true);
     let last = performance.now();
     const tick = now => {
       if (!state.playing) return;
@@ -215,15 +234,18 @@ export function mountStudy(root, deps) {
     };
     state.raf = requestAnimationFrame(tick);
   }
-  ui.play.addEventListener('click', () => (state.playing ? stop() : play()));
-  ui.scrub.addEventListener('input', () => { stop(); setTime(Number(ui.scrub.value)); });
-  ui.rate.addEventListener('click', e => {
-    const b = e.target.closest('button[data-rate]');
-    if (!b) return;
-    state.rate = Number(b.dataset.rate);
-    for (const x of ui.rate.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
-  });
-  for (const x of ui.rate.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.rate === '1'));
+  function setRate(rate) {
+    state.rate = rate;
+    for (const { rates } of ui.bars) {
+      for (const button of rates) button.setAttribute('aria-pressed', String(Number(button.dataset.rate) === rate));
+    }
+  }
+  for (const { play: button, scrub, rates } of ui.bars) {
+    button.addEventListener('click', () => (state.playing ? stop() : play()));
+    scrub.addEventListener('input', () => { stop(); setTime(Number(scrub.value)); });
+    for (const b of rates) b.addEventListener('click', () => setRate(Number(b.dataset.rate)));
+  }
+  setRate(state.rate);
   ui.back.addEventListener('click', () => { stop(); deps.back(); });
   root.addEventListener('keydown', e => {
     if (ui.main.hidden || !ui.wait.hidden || e.target.closest('input, textarea, button, a')) return;
@@ -291,7 +313,9 @@ export function mountStudy(root, deps) {
     ui.inst.querySelector(`[data-shot="${i}"]`)?.classList.add('is-picked');
     ui.prev.disabled = i <= 0;
     ui.next.disabled = i >= state.studies.length - 1;
-    ui.step.textContent = st ? `${st.t.toFixed(1)} s · ${state.tanks[st.s]} · ${result(st)}` : 'No shot selected';
+    ui.step.textContent = st ? `${st.t.toFixed(1)} s · ${state.tanks[st.s]} · ${result(st)}` : caption(st);
+    const names = state.names.map((n, i) => `${n}'s ${state.tanks[i]}`);
+    ui.shotWords.innerHTML = st ? shotWords(st, names).map(w => `<li>${esc(w)}</li>`).join('') : '';
     ui.shots.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
     if (!st) return;
     const button = ui.shots.children[i];
@@ -312,147 +336,6 @@ export function mountStudy(root, deps) {
   });
   ui.prev.addEventListener('click', () => pickShot(state.pick - 1));
   ui.next.addEventListener('click', () => pickShot(state.pick + 1));
-
-  // --- 02: through the gunner's sight ---------------------------------------------------------
-  let sight = null;
-  function sightScene() {
-    if (sight) return sight;
-    const renderer = remasterSideRenderer({ canvas: ui.canvas, antialias: true });
-    renderer.setPixelRatio(Math.min(2, globalThis.devicePixelRatio || 1));
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xa9b6bb);
-    scene.fog = new THREE.Fog(0xa9b6bb, 400, 2500);
-    scene.add(new THREE.HemisphereLight(0xf2f0e6, 0x4a4636, 2.4));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-    sun.position.set(300, 800, 400);
-    scene.add(sun);
-    const camera = new THREE.PerspectiveCamera(10, 760 / 428, 0.5, 5000);
-    // The close-up: the tank alone, from the same eye, in a corner.
-    const close = new THREE.PerspectiveCamera(2, 240 / 150, 0.5, 5000);
-    sight = { renderer, scene, camera, close, tank: null, ghost: null, key: null };
-    return sight;
-  }
-  /** Stand a model at a side's recorded pose (three's frame). */
-  function pose(obj, at) {
-    obj.position.copy(v3(at.pos));
-    obj.rotation.set((at.pitch ?? 0) * D2R, -(at.yaw ?? 0) * D2R, (at.roll ?? 0) * D2R, 'YXZ');
-  }
-  async function drawSight() {
-    const st = state.studies[state.pick];
-    ui.shotWords.innerHTML = st ? shotWords(st, state.names.map((n, i) => `${n}'s ${state.tanks[i]}`)).map(w => `<li>${esc(w)}</li>`).join('') : '';
-    ui.analysis.hidden = !st;
-    if (!st) { ui.hud.innerHTML = ''; return; }
-    ui.sightWait.hidden = true;
-    let S;
-    try { S = sightScene(); } catch {
-      ui.sightWait.textContent = 'This browser could not draw the sight.';
-      ui.sightWait.hidden = false;
-      return;
-    }
-    const tmpl = state.fight.sides[st.o].tmpl;
-    if (S.key !== tmpl) {
-      ui.sightWait.hidden = false;
-      ui.sightWait.textContent = 'Loading the tank';
-      const model = await deps.loadModel(tmpl);
-      if (state.studies[state.pick] !== st) return;
-      if (!model) {
-        ui.sightWait.textContent = `The ${state.tanks[st.o]} model is unavailable.`;
-        return;
-      }
-      ui.sightWait.hidden = true;
-      if (S.tank) S.scene.remove(S.tank, S.ghost);
-      S.tank = skeletonClone(model);
-      S.tank.traverse(o => { if (o.isMesh && o.geometry?.userData?.collision) o.visible = false; });
-      S.ghost = skeletonClone(S.tank);
-      // The log can alternate sides repeatedly during playback. Reuse the
-      // ghost material rather than allocating one per mesh on every switch.
-      S.ghostMaterial ??= new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false });
-      S.ghost.traverse(o => { if (o.isMesh) o.material = S.ghostMaterial; });
-      S.scene.add(S.tank, S.ghost);
-      S.key = tmpl;
-    }
-    pose(S.tank, st.target);
-    pose(S.ghost, st.targetAtPass);
-    S.ghost.visible = st.shot.aimed && Math.hypot(...[0, 1, 2].map(k => st.targetAtPass.pos[k] - st.target.pos[k])) > 0.5;
-    // The gunner's eye at the muzzle. A slow shell's gun points well over
-    // the tank (a vanilla round falls 29 m by 240 m), so the view looks
-    // between where the gun points and the tank, wide enough for both and
-    // the aim that would have hit; the cross is drawn where the gun points.
-    const cam = S.camera;
-    const muzzle = v3(st.shot.pos), dir = v3(st.shot.dir).normalize();
-    const los = v3([st.target.pos[0], st.target.pos[1] + LIFT, st.target.pos[2]]).sub(muzzle).normalize();
-    const needDir = v3(st.need).normalize();
-    const look = dir.clone().add(los).normalize();
-    cam.position.copy(muzzle);
-    cam.up.set(0, 1, 0);
-    cam.lookAt(muzzle.clone().add(look));
-    const off = Math.max(look.angleTo(dir), look.angleTo(los), look.angleTo(needDir)) / D2R;
-    const tankFov = 2 * Math.atan(9 / Math.max(10, st.range)) / D2R * 1.6;
-    cam.fov = Math.max(1.5, Math.min(50, Math.max(tankFov, off * 2.3 + tankFov * 0.6)));
-    cam.updateProjectionMatrix();
-    const w = 760, h = 428;
-    S.renderer.setSize(w, h, false);
-    S.renderer.setScissorTest(false);
-    S.renderer.setViewport(0, 0, w, h);
-    S.renderer.render(S.scene, cam);
-    // The close-up, bottom right: the tank at its own size in the frame.
-    const CW = 240, CH = 150, CX = w - CW - 10, CY = h - CH - 10;
-    const aimP = v3([st.target.pos[0], st.target.pos[1] + LIFT, st.target.pos[2]]);
-    const close = S.close;
-    close.position.copy(muzzle);
-    close.up.set(0, 1, 0);
-    close.lookAt(aimP);
-    close.fov = Math.max(0.3, 2 * Math.atan(4.2 / Math.max(10, st.range)) / D2R);
-    close.updateProjectionMatrix();
-    S.renderer.setScissorTest(true);
-    S.renderer.setScissor(CX, 10, CW, CH);
-    S.renderer.setViewport(CX, 10, CW, CH);
-    S.renderer.render(S.scene, close);
-    S.renderer.setScissorTest(false);
-    S.renderer.setViewport(0, 0, w, h);
-    const inClose = p => { const v = v3(p).project(close); return { x: CX + (v.x + 1) / 2 * CW, y: CY + (1 - v.y) / 2 * CH, behind: v.z > 1 }; };
-    const toScreen = p => { const v = v3(p).project(cam); return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, behind: v.z > 1 }; };
-    // The HUD: the cross (the gun), the dot (the shell's pass), the ring (the
-    // aim that would have hit).
-    const at = d => toScreen([st.shot.pos[0] + d[0] * st.range, st.shot.pos[1] + d[1] * st.range, st.shot.pos[2] + d[2] * st.range]);
-    const len = Math.hypot(...st.shot.dir);
-    const c = at(st.shot.dir.map(v => v / len));
-    let svg = `<path class="tks-st-cross" d="M${n1(c.x - 16)} ${n1(c.y)}h10M${n1(c.x + 6)} ${n1(c.y)}h10M${n1(c.x)} ${n1(c.y - 16)}v10M${n1(c.x)} ${n1(c.y + 6)}v10"/>`;
-    const over = Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) - Math.atan2(los.y, Math.hypot(los.x, los.z));
-    if (Math.abs(over) / D2R >= 0.5) {
-      const tk = toScreen([st.target.pos[0], st.target.pos[1] + LIFT, st.target.pos[2]]);
-      svg += `<line class="tks-st-gap is-hold" x1="${n1(c.x - 30)}" y1="${n1(c.y)}" x2="${n1(c.x - 30)}" y2="${n1(tk.y)}"/>`
-        + `<text class="tks-st-label" x="${n1(c.x - 36)}" y="${n1((c.y + tk.y) / 2 + 4)}" text-anchor="end">${n1(Math.abs(over) / D2R)} deg ${over > 0 ? 'over' : 'under'} the tank</text>`;
-    }
-    if (st.shot.aimed) {
-      const pass = toScreen(st.pass);
-      const needAt = [st.shot.pos[0] + st.need[0] * st.range, st.shot.pos[1] + st.need[1] * st.range, st.shot.pos[2] + st.need[2] * st.range];
-      const ring = toScreen(needAt);
-      if (!ring.behind) {
-        svg += `<line class="tks-st-gap" x1="${n1(c.x)}" y1="${n1(c.y)}" x2="${n1(ring.x)}" y2="${n1(ring.y)}"/>`
-          + `<circle class="tks-st-need" cx="${n1(ring.x)}" cy="${n1(ring.y)}" r="9"/>`;
-      }
-      if (!pass.behind) {
-        svg += `<circle class="tks-st-pass${st.hit ? ' is-hit' : ''}" cx="${n1(pass.x)}" cy="${n1(pass.y)}" r="5"/>`;
-      }
-    }
-    svg += `<rect class="tks-st-close" x="${CX}" y="${CY}" width="${CW}" height="${CH}"/><text class="tks-st-label" x="${CX + 6}" y="${CY + 14}">close up</text>`;
-    if (st.shot.aimed) {
-      const pc = inClose(st.pass);
-      if (!pc.behind && pc.x > CX && pc.x < CX + CW && pc.y > CY && pc.y < CY + CH) {
-        svg += `<circle class="tks-st-pass${st.hit ? ' is-hit' : ''}" cx="${n1(pc.x)}" cy="${n1(pc.y)}" r="4"/>`;
-      } else if (!pc.behind) {
-        // Off the close-up: an arrow on its edge, the way it went.
-        const ex = Math.max(CX + 6, Math.min(CX + CW - 6, pc.x)), ey = Math.max(CY + 6, Math.min(CY + CH - 6, pc.y));
-        svg += `<circle class="tks-st-pass" cx="${n1(ex)}" cy="${n1(ey)}" r="3"/><text class="tks-st-label" x="${n1(Math.min(ex, CX + CW - 70))}" y="${n1(ey - 6)}">passed</text>`;
-      }
-    }
-    // What the gunner read off the hull: range, own speed and pitch.
-    const sh = st.shooter;
-    svg += `<text class="tks-st-read" x="14" y="22">${Math.round(st.range)} m · ${n1(st.tau)} s flight</text>`
-      + `<text class="tks-st-read" x="14" y="40">own speed ${n1(sh.speed)} m/s${sh.pitch != null ? ` · hull ${n1(sh.pitch)} deg` : ''} · target ${n1(st.target.speed)} m/s, ${esc(st.aspect.face)}</text>`;
-    ui.hud.innerHTML = svg;
-  }
 
   // --- 03: the instruments -----------------------------------------------------------------
   const IW = 760, IH = 330, L = 46, R = 12;
@@ -515,7 +398,7 @@ export function mountStudy(root, deps) {
 
   return {
     open,
-    close() { ++state.ticket; stop(); },
+    close() { ++state.ticket; stop(); sight.close(); },
     get state() { return { id: state.fight?.id ?? null, t: state.t, pick: state.pick, shots: state.studies.length,
       words: state.studies[state.pick] ? shotWords(state.studies[state.pick], state.names) : [] }; },
   };

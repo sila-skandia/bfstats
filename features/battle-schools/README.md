@@ -784,17 +784,14 @@ at the fight's start; Matchup the two tanks' matchup.
   a dashed one a miss and a grey one a shot with no confirmed target.
   The caption explains misses that look like hits from overhead. The
   clock, speed, pitch, hit points and distance update during playback.
-- **02 Through the gunner's sight.** Step through the shots with the arrows. The other
-  tank's own model at its recorded range, heading, pitch and roll, seen
-  from the muzzle; the cross where the gun pointed (a slow shell's gun
-  points well over the tank: "7 deg over the tank"); the dot where the
-  shell passed; a faint copy of the tank where it had got to when the shell
-  arrived; the ring where the gun needed to point to hit; a close-up of the
-  tank. The words say the range, the gunner's speed and hull pitch, the
-  face they saw, the flight and drop, how far the target moved across the
-  sight and how far the gunner's own speed carried the shell, and for a
-  miss which way and by how much the gun needed to move. The ground is not
-  drawn.
+- **02 Through the gunner's sight.** Both tank buttons keep the same
+  moment in the fight. Pick one to stay in its seat, or use **Follow
+  shooter** to change seats on each shot. The arrows pause at the
+  previous or next shot. Both playback bars control the same clock.
+  **Look at opponent** turns the camera towards the other tank's position
+  and replaces the crosshair with brackets. Cover can still block the view.
+  **Back to gun** restores the gun direction. The shot report always
+  describes the shooter, whichever seat is selected.
 - **03 The instruments.** Speed, hull pitch and range over the fight, every
   shot marked (solid if it hit); a click goes there.
 
@@ -805,6 +802,30 @@ pass, the miss in the gunner's right and up, the aim that would have hit,
 solved on the same law), `shotWords`, `timeline`. The view is
 `viewer/tank-study-page.js`. The overview is drawn by `viewer/tank-study-map.js`
 with level data from `viewer/tank-study-terrain.js`.
+
+### Reconstructing the view from each tank (2026-12-17)
+
+`tank-study-sight.js` loads the recording's map when the sight approaches
+the screen. `tank-study-level.js` uses the map viewer's terrain, scenery,
+sky, water and fog. The study draws only the two recorded vehicles and
+brief tracers on their reconstructed shell paths. It leaves out spawns
+and other players from the full round. If the level is missing the map,
+shot log and playback controls still work.
+
+`tank-study-camera.js` places the eye at the vehicle's seat camera and
+uses the replay's 57.3° vertical field of view for both sides (VIEW-13).
+A model without that node uses a point 1.5 m above the hull origin. At
+firing time the shot records the direction. Between shots the hull and
+turret tracks supply the heading and the gun elevation is interpolated
+between that tank's shots in the hull's frame. With no shots the gun is
+level relative to the turret. The labels distinguish recorded aim from
+estimated aim. The file does not contain the player's exact screen,
+zoom or free look.
+
+In `2gn4qyjpxy-6` on Aberdeen at 5 s the Sherman is about 297 m away and
+5.8° below the Panzer IV's crosshair. The Panzer is about 56° to the
+Sherman's right. Neither camera zooms to fit the two tanks. The old
+automatic zoom made that 5.8° separation fill 58% of the frame.
 
 **What changed in the fight files.** `sampleTankFight` now writes each
 hull's `pitch` and `roll` every sample (`attitudeOf`) and each shot's `hit`
@@ -821,7 +842,7 @@ the STUDY's; which shots it calls aimed is unchanged.
 
 Checked in headless Chrome on vanilla Aberdeen (Sherman against Tiger,
 12 shots, 3 hits): no page errors, the list's Study opens in place and
-plays, the sight frames the gun and the tank, at phone width no overflow.
+plays, and at phone width the controls fit without overflow.
 Tests: `test_tank_school.py` `StudyTests`, `test_tank_fights.py` (pitch,
 roll, hits on shots).
 
@@ -844,5 +865,6 @@ From `tools/bf1942-models`, run
 `node tests/tank_school_browser.mjs https://play.bfstats.io/` against the
 published viewer, or supply the URL of a viewer with models and recorded
 fights. The check covers both models' tracks, the recording's map and
-labels, shot selection, phone navigation and playback. Matchup selections
+labels, both seats at the same time, switching back to the gun, shot
+selection, phone navigation, shared playback and unavailable maps. Matchup selections
 are kept when opening a recording and shown again on returning to Matchup.

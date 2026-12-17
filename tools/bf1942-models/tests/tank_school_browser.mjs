@@ -61,18 +61,54 @@ try {
     await page.locator('.tks-st-prev').tap();
     assert.equal(await page.evaluate(() => window.__tankSchool.study.pick), await shots.count() - 2);
   }
-  await page.locator('.tks-st-scrub').press('Home');
+  // Both seats share the clock with the 2D map. A gunner can be
+  // looking elsewhere, so looking at the opponent is a separate action.
+  const sight = page.locator('.tks-st-sight');
+  const view = page.locator('.tks-st-view');
+  await sight.scrollIntoViewIfNeeded();
+  await page.locator('.tks-st-sight[data-status="ready"]').waitFor({ timeout: 60000 });
+  assert.equal(await sight.locator('canvas').count(), 1);
+  assert.equal(await sight.locator('.tks-st-close').count(), 0);
+  const frame = () => page.evaluate(() => [window.__tankSchool.study.t, window.__tankSchool.study.pick]);
+  const selected = await frame();
+  const viewpoints = view.locator('[data-pov]');
+  assert.deepEqual(await viewpoints.allTextContents(), await page.locator('.tks-st-name').allTextContents());
+  const first = view.locator('[data-pov][aria-pressed="true"]');
+  assert.match(await sight.locator('.tks-st-eye').textContent(), /Recorded aim/);
+  const shooter = Number(await first.getAttribute('data-pov'));
+  const before = await sight.locator('canvas').screenshot();
+  await viewpoints.nth(1 - shooter).tap();
+  assert.equal(await first.getAttribute('data-pov'), String(1 - shooter));
+  assert.deepEqual(await frame(), selected);
+  assert.equal(await view.locator('.tks-st-follow').isChecked(), false);
+  assert.notDeepEqual(await sight.locator('canvas').screenshot(), before, 'Swapping seats changes the rendered frame');
+  await sight.locator('.tks-st-look').tap();
+  assert.equal(await sight.locator('.tks-st-cross').isVisible(), false);
+  assert.match(await sight.locator('.tks-st-eye').textContent(), /Facing opponent/);
+  await sight.locator('.tks-st-look').tap();
+  assert.deepEqual(await frame(), selected);
+  await view.locator('.tks-st-follow').check();
+  assert.equal(await first.getAttribute('data-pov'), String(shooter));
+  await checkMap();
+  await view.locator('.tks-st-scrub').press('Home');
+  assert.equal(await page.locator('.tks-st-overview .tks-st-scrub').inputValue(), '0');
+  await view.locator('[data-rate="0.5"]').tap();
+  assert.equal(await page.locator('.tks-st-overview [data-rate="0.5"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await map.locator('.tks-st-shell').count(), 0, 'Do not show a future shot before it happens');
-  await page.locator('.tks-st-play').tap();
+  await view.locator('.tks-st-play').tap();
   const start = await page.evaluate(() => window.__tankSchool.study.t);
   await page.waitForFunction(t => window.__tankSchool.study.t !== t, start);
-  await page.locator('.tks-st-play').tap();
+  assert.equal(await page.locator('.tks-st-overview .tks-st-play span').textContent(), 'Pause');
+  await view.locator('.tks-st-play').tap();
+  const clocks = await page.locator('.tks-st-clock').allTextContents();
+  assert.equal(clocks[0], clocks[1]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await map.locator('image.tks-st-terrain').waitFor();
   await checkMap();
   await page.setViewportSize({ width: 320, height: 700 });
   // Reload as a shared Study link with the minimap offline. Matchup
   // shouldn't load its unrelated pair. Labels and playback still work.
+  await page.route('**/scene.glb*', route => route.abort());
   await page.route('**/minimap/*', route => route.abort());
   const failedMap = page.waitForEvent('requestfailed', request => request.url().includes('/minimap/'));
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -81,6 +117,11 @@ try {
   await checkMap();
   assert.equal(await page.evaluate(() => window.__tankSchool.stage.pair.length), 0);
   assert.equal(await map.locator('image.tks-st-terrain').count(), 0);
+  await sight.scrollIntoViewIfNeeded();
+  await page.locator('.tks-st-sight[data-status="unavailable"]').waitFor();
+  assert.match(await sight.locator('.tks-st-sight-wait').textContent(), /3D map/);
+  await view.locator('.tks-st-scrub').press('Home');
+  assert.equal((await frame())[0], 0);
   await page.locator('.tks-st-back').tap();
   await page.locator('[data-view="matchup"]').tap();
   await page.locator('.tks-board').waitFor();
@@ -88,7 +129,7 @@ try {
   assert.ok(await page.locator('.dfs-arena-now').isVisible());
   assert.deepEqual(await page.evaluate(() => [window.__tankSchool.yours, window.__tankSchool.theirs]), ['T34', 'Tiger']);
   assert.deepEqual(errors, []);
-  console.log('Tank School model, navigation, map, shot selection and playback checks passed.');
+  console.log('Tank School model, navigation, map, gunner views, shot selection and playback checks passed.');
 } finally {
   await browser.close();
 }
