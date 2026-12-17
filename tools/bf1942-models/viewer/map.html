@@ -474,8 +474,9 @@ import { previewMuted } from './preview-mute.js';
 import { createBriefingScreen } from './briefing-screen.js';
 import { selectMod, treeOf } from './mods.js';
 import { fetchFirst, modelUrls, poseBases } from './pose-bases.js';
-import { provingGroundEntry } from './proving-ground.js';
+import { provingGroundEntry, rangeBotMix, seatRangeBots } from './proving-ground.js';
 import { createProvingGroundPage } from './proving-ground-page.js';
+import { rangePlayerHit, rangeRayHit } from './proving-incoming.js';
 import { fighterRank } from './dogfight-lessons.js';
 import { Aircraft } from './aircraft.js';
 import { SupplyDepot } from './supply.js';
@@ -1882,17 +1883,32 @@ guns.stampOf = group => {
 // anything in this engine).
 // A replayed round (replay-hulls.js, replay-bodies.js) draws and sounds and
 // bills nothing: the recording's hit points are the truth.
-guns.onImpact = record => {
+guns.onImpact = (record, contact) => {
   if (record.firerGroup?.replay) return;
   // The dogfight school counts the ace's rounds that meet the player's
   // aircraft before the range's gate prices them at nothing.
-  if (PROVING) provingPage?.noteImpact?.(record, vehicles.firerOf(record.firerGroup) ?? record.firerGroup?.firer ?? null);
-  // On the proving ground only the player's rounds cost anything: a bot's
-  // rocket or grenade (`bot-rounds.js`) lands, flashes and prices nothing
-  // (features/proving-ground, "Harmless").
-  if (PROVING && !provingLocalRound(record.firerGroup)) return;
+  if (PROVING) {
+    const group = record.firerGroup;
+    const firer = vehicles.firerOf(group) ?? group?.firer ?? null;
+    provingPage?.noteImpact?.(record, firer);
+    // A bot's round stays harmless even if the player takes its seat
+    // before it lands. Only a known, incoming round earns a notification.
+    const stamped = record.stamp?.firer;
+    if (stamped != null ? stamped !== LOCAL_PLAYER : !provingLocalRound(group)) {
+      if ((stamped ?? firer) != null) provingIncoming(record, contact);
+      return;
+    }
+  }
   vehicleHits.applyVehicleHit(record);
 };
+function provingIncoming(record, contact = null) {
+  if (rangePlayerHit(record, LOCAL_PLAYER, localPlayer.occupancy?.root, wrecks.damageVisuals)) {
+    // A body record already has its direction. A vehicle's last direction
+    // lives in the shared collider result until its next query.
+    const travel = record.travel ?? (contact ? [contact.dx, contact.dy, contact.dz] : null);
+    provingPage?.noteIncoming?.({ ...record, damage: 0, travel });
+  }
+}
 /** Whether a gun group is the local player's: his hand weapon's, or a seat
  *  he holds. */
 function provingLocalRound(group) {
@@ -2278,6 +2294,7 @@ const soldierHud = createSoldierHud(bag(
 const LOCAL_PLAYER = 'local';
 /** Bot parameters from the URL (skirmish.js passes ?botCount= and ?botSkill=). */
 const BOT_COUNT = Math.max(0, Math.min(32, Number(params.get('botCount')) || 0));
+const RANGE_BOTS = PROVING ? rangeBotMix(params) : null;
 /** The dogfight school's wingmen on the proving ground (`?wingmen=`): bots on
  *  the player's side after the enemy's one, flown by the school (the pair
  *  lesson flown, features/dogfight-school). */
@@ -2409,7 +2426,14 @@ const referee = createBotReferee({
   // ...and each of its rounds flies its own script past whoever is near its
   // line: the weapon's muzzle speed, to the body it met or for the round's
   // time to live (`passing-rounds.js`).
-  onRound: (bot, stats, round) => {
+  onRound: (bot, stats, round, hit) => {
+    if (PROVING && (hit?.targetId === LOCAL_PLAYER || localPlayer.occupancy)) {
+      const record = rangeRayHit(guns, stats, round, hit);
+      if (record) {
+        record.stamp = { firer: bot.playerId, weapon: bot.weaponAi?.name ?? bot.kitPrimary };
+        provingIncoming(record);
+      }
+    }
     const spec = stats?.round;
     if (!spec?.template || !(stats.velocity > 0)) return;
     // A stab's round (`stats.reach`, its own velocity x timeToLive) flies no
@@ -3910,12 +3934,17 @@ const provingPage = PROVING ? createProvingGroundPage({
   get hullBodies() { return hullBodies; },
   stage: document.getElementById('stage'),
   isLocalGroup: group => !group?.replay && provingLocalRound(group),
+  soldierModel: (id, seated) => {
+    if (id === LOCAL_PLAYER) return seated ? seatPose.seatSoldier : footBodies.footBody?.scene;
+    const body = botBodies.botVisuals.get(id);
+    return seated ? body?.seat?.scene : body?.rig?.scene;
+  },
   handGroup: () => (optOnFoot.checked && localPlayer.soldier && !localPlayer.soldierDead
     && !(optPilot.checked && localPlayer.occupancy) ? soldierKit.handWeapon?.group ?? null : null),
   // The guns of the seat the player holds (none on foot).
   seatGroups: () => (optPilot.checked && localPlayer.occupancy ? localPlayer.mannedGuns ?? [] : []),
   keyboardTaken: () => pageConsole.consoleCaptures() || pageConsole.escMenuCaptures()
-    || Boolean(overlay.briefingCaptures()),
+    || Boolean(overlay.briefingCaptures()) || comms.sayCaptures() || !mapSurfaces.fullmapBox.hidden,
   // Out of the way of the spawn screen, the Escape menu and the loading one.
   covered: () => !level.worldReady || deployScreen.deployActive() || pageConsole.escMenuCaptures()
     || Boolean(overlay.briefingCaptures()) || Boolean(overlay.loadingCaptures()),
@@ -3939,6 +3968,9 @@ const provingPage = PROVING ? createProvingGroundPage({
   snapPresentation: () => localLook.snapPresentation(),
   capture: () => pageInput.capture(),
   release: () => pageInput.release(),
+  get captured() { return pageInput.captured; },
+  get paused() { return pageInput.gamePaused; },
+  setPaused: on => pageInput.setGamePaused(on),
   wantVehicle: params.get('vehicle'),
   // The dogfight school (features/dogfight-school): the lesson to fly when
   // the man first stands, the aircraft he holds, and the bot the school
@@ -3953,7 +3985,8 @@ const provingPage = PROVING ? createProvingGroundPage({
   arena: params.get('arena'),
   get aircraft() { return localPlayer.aircraft; },
   localId: LOCAL_PLAYER,
-  aceBot: () => referee.bots[0] ?? null,
+  // With no pilot in the custom mix, flyLesson reopens with a school ace.
+  aceBot: () => RANGE_BOTS?.air === 0 ? null : referee.bots[0] ?? null,
   // The school's wingmen: the player's side's bots (`?wingmen=`).
   wingBots: () => referee.bots.filter(b => b.team !== (level.extras?.provingGround?.team === 2 ? 1 : 2)),
   // A wingman into a seat: `pilot` of a free aircraft of `template` (one of
@@ -3998,37 +4031,11 @@ const provingPage = PROVING ? createProvingGroundPage({
   // (`kit-drops-page.js` `placeKit`, no clock on them), restocked when taken.
   placeKit: (kit, place, opts) => kitDrops.placeKit(kit, place, opts),
   kitLies: id => kitDrops.objectLies(id),
-  // The enemy's pilots: a bot standing at the far end is put in the nearest
-  // free aircraft of the enemy airfield (`proving-ground.js`, role
-  // `enemyAir`), the referee's own seat entry, so the range has a plane in
-  // the air to shoot down; when it falls he spawns again and the pad stands
-  // the plane again, and he is put back in. Returns how many were seated.
-  pilotBots: () => {
-    if (!level.world || !referee.bots.length) return 0;
-    const planes = new Set((level.spawnersRoot?.children ?? [])
-      .filter(n => n.userData?.provingGround === 'enemyAir').map(n => n.uuid));
-    if (!planes.size) return 0;
-    const free = botUnits.candidates().filter(c => !c.occupiedBy && c.isRoot && planes.has(c.vehicleId));
-    let seated = 0;
-    const enemy = level.extras?.provingGround?.team === 2 ? 1 : 2;
-    for (const bot of referee.bots) {
-      if (!free.length) break;
-      // The player's side's bots are the school's wingmen (`seatWing`).
-      if (bot.vehicle || bot.team !== enemy) continue;
-      const armor = level.world.armorOf?.(bot.playerId);
-      if (!armor || armor.destroyed) continue;
-      const p = bot.getPosition?.();
-      if (!p) continue;
-      // A fighter first (the dogfight school's ace wants one), the nearest of
-      // those.
-      const dist = c => Math.hypot(c.pos[0] - p[0], c.pos[2] - p[2]);
-      const rank = c => fighterRank(c.node?.name ?? c.template ?? '');
-      free.sort((a, b) => rank(a) - rank(b) || dist(a) - dist(b));
-      const cand = free.shift();
-      if (referee.enterVehicle(bot, cand)) seated++;
-    }
-    return seated;
-  },
+  // A new life or a newly respawned pad can fill a vacancy in either row.
+  pilotBots: () => seatRangeBots({
+    world: level.world, referee, botUnits, fighterRank, botMix: RANGE_BOTS,
+    enemy: level.extras?.provingGround?.team === 2 ? 1 : 2,
+  }),
 }) : null;
 // `?spawn=<point>` on the proving ground: the man stands up at that point as
 // soon as the level is playable, with no READY to click and no spawn screen
@@ -4214,6 +4221,7 @@ if (!manifest.length) {
       only: params.get('arena') === 'dogfight' ? 'air' : null,
       // The school's wingmen (`?wingmen=`): a plane of the player's type each.
       wingAir: WINGMEN,
+      botCount: BOT_COUNT, botMix: RANGE_BOTS, botUnits,
       // Every models tree the page draws from, the mod's first: what the
       // battle fields beyond its pads (a carrier's aircraft).
       catalogue: () => Promise.all(poseBases(MODELS_BASE).map(base => fetch(`${base}/models.json${bust()}`)

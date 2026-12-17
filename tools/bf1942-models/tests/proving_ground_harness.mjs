@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import {
   PG, battleTemplates, buildProvingGroundScene, catalogueTemplates, drawsMesh, floorTiles, provingGroundLayout, provingGroundReport,
-  provingGroundUrl, START_POINTS, vehicleClass, vehiclesByLevel,
+  provingGroundUrl, rangeBotMix, seatRangeBots, START_POINTS, vehicleClass, vehiclesByLevel,
 } from './proving-ground.js';
 import { CAMERA_MODES, cameraModeFrom, isTank, kitFactions, mergeProbes, pickPosedPair, tabVehicles } from './controls-kits.js';
 import { KNOCK, knockState, segmentHit, silhouetteTargets } from './proving-targets.js';
@@ -72,9 +72,18 @@ const vehicles = [
 ];
 const placed = provingGroundLayout(vehicles, { team: 2 });
 out.layout = placed;
+const mix = { air: 8, land: 4, foot: 20 };
+const mixed = provingGroundLayout(vehicles, { team: 2, botMix: mix });
+out.mixedPads = mixed.filter(p => p.role.startsWith('enemy'));
+out.mixedStatic = mixed.filter(p => !p.role.startsWith('enemy'));
+out.noPlanes = provingGroundLayout(vehicles.filter(v => v.cls !== 'air'), { botMix: mix })
+  .filter(p => p.role === 'enemyAir').length;
 
 // --- report ------------------------------------------------------------------------
 const report = provingGroundReport(battle, placed, { team: 2 });
+const full = provingGroundReport(battle, mixed, { team: 2, botMix: mix, botCount: 32 });
+out.botSpawns = full.soldierSpawns.filter(s => s.team === 1).map(s => s.position);
+out.botMix = full.provingGround.botMix;
 out.report = {
   level: report.level,
   worldSize: report.worldSize,
@@ -189,6 +198,48 @@ out.url = provingGroundUrl('../', { map: 'Kursk', team: 2, soldiers: 8, mod: 'fh
 out.urlVanilla = provingGroundUrl('../', { map: 'Wake', base: 'http://x/play/index.html' });
 out.urlVehicle = provingGroundUrl('../', { map: 'Wake', vehicle: 'Spitfire', soldiers: 2, base: 'http://x/play/index.html' });
 out.urlSpawn = provingGroundUrl('../', { map: 'Wake', spawn: 'Silhouettes', base: 'http://x/play/index.html' });
+out.urlMixed = provingGroundUrl('../', { map: 'Wake', botMix: mix, base: 'http://x/play/index.html' });
+out.mixes = [
+  new URL(out.urlMixed).searchParams,
+  new URL(out.url).searchParams,
+  new URLSearchParams('botCount=17&airBots=0&landBots=0'),
+  new URLSearchParams('botCount=99&airBots=6.9&landBots=45'),
+  new URLSearchParams('botCount=8&airBots=-2&landBots=no'),
+  new URLSearchParams('botCount=1&airBots=0&landBots=1&dogfight=loop'),
+  new URLSearchParams('botCount=2&airBots=0&landBots=2&arena=dogfight'),
+].map(rangeBotMix);
+
+// A busy and then a wrecked seat, a killed bot, a school wingman and
+// the player's own pads must not shift the pilot/driver/foot assignments.
+{
+  const bots = [1, 2, 2, 2, 2].map((team, playerId) => ({ team, playerId, getPosition: () => [0, 0, 0] }));
+  const seat = (role, kind, name, x) => ({ node: { userData: { provingGround: role }, name }, isRoot: true, kind, pos: [x, 0, 0] });
+  const driver = seat('enemyLand', 'tank', 'driver', 10);
+  const seats = [
+    seat('target', 'tank', 'target', 1), seat('garage', 'tank', 'garage', 1), seat('airfield', 'air', 'player', 1),
+    seat('enemyAir', 'air', 'bomber', 3), seat('enemyAir', 'air', 'fighter', 5),
+    { ...seat('enemyLand', 'tank', 'passenger', 1), isRoot: false },
+    { ...seat('enemyLand', 'tank', 'taken', 1), occupiedBy: 'someone' },
+    { ...seat('enemyLand', 'tank', 'other-side', 1), hullTeam: 1 }, driver,
+  ];
+  let dead = 1;
+  const env = {
+    enemy: 2, botMix: { air: 1, land: 1, foot: 2 }, fighterRank: name => name === 'fighter' ? 0 : 1,
+    botUnits: { candidates: () => seats }, world: { armorOf: id => ({ destroyed: id === dead }) },
+    referee: { bots, enterVehicle(bot, cand) { bot.vehicle = cand; cand.occupiedBy = bot.playerId; return true; } },
+  };
+  const tick = () => ({ pilots: seatRangeBots(env), seats: bots.map(b => b.vehicle?.node.name ?? null) });
+  out.seating = [tick()];
+  dead = null;
+  out.seating.push(tick());
+  bots[2].vehicle = null;
+  seats.pop();
+  out.seating.push(tick());
+  seats.push({ ...driver, occupiedBy: null });
+  out.seating.push(tick());
+  env.botMix = null;
+  out.seating.push(tick());
+}
 out.startPoints = START_POINTS.map(p => p.id);
 
 // --- the arsenal ---------------------------------------------------------------------------------

@@ -33,6 +33,7 @@ HARNESS = Path(__file__).resolve().parent / "proving_ground_harness.mjs"
 MODULES = {
     "proving-ground.js": VIEWER / "proving-ground.js",
     "proving-ground-page.js": VIEWER / "proving-ground-page.js",
+    "proving-hit-view.js": VIEWER / "proving-hit-view.js",
     "controls-kits.js": VIEWER / "controls-kits.js",
     "proving-targets.js": VIEWER / "proving-targets.js",
     # The dogfight school's lesson book (the page loads the rest of the
@@ -98,6 +99,15 @@ class BattleTests(_Harness):
 
 
 class LayoutTests(_Harness):
+    def test_custom_mix_adds_enemy_drives_without_using_targets_or_the_players_pads(self) -> None:
+        pads = self.results["mixedPads"]
+        self.assertEqual(8, sum(p["role"] == "enemyAir" for p in pads))
+        self.assertEqual(4, sum(p["role"] == "enemyLand" for p in pads))
+        self.assertEqual(12, len({(p["x"], p["z"]) for p in pads}))
+        self.assertTrue(all(p["team"] == 1 and p["yaw"] == 180 for p in pads))
+        self.assertEqual([p for p in self.results["layout"] if p["role"] != "enemyAir"], self.results["mixedStatic"])
+        self.assertEqual(0, self.results["noPlanes"])
+
     def test_the_garage_the_airfield_two_target_rows_and_the_enemys_airfield(self) -> None:
         roles = [p["role"] for p in self.results["layout"]]
         self.assertEqual(3, roles.count("garage"))
@@ -132,6 +142,10 @@ class LayoutTests(_Harness):
 
 
 class ReportTests(_Harness):
+    def test_a_full_roster_has_distinct_spawns_and_the_bots_can_read_their_roles(self) -> None:
+        self.assertEqual(32, len({tuple(p) for p in self.results["botSpawns"]}))
+        self.assertEqual({"air": 8, "land": 4, "foot": 20}, self.results["botMix"])
+
     def test_the_battle_lends_its_name_damage_and_material_tables(self) -> None:
         r = self.results["report"]
         self.assertEqual("Aberdeen", r["level"])
@@ -289,6 +303,30 @@ class HitZoneTests(_Harness):
 
 
 class FrontEndTests(_Harness):
+    def test_custom_counts_travel_to_the_range_as_a_total_and_two_vehicle_quotas(self) -> None:
+        from urllib.parse import parse_qs, urlsplit
+        query = parse_qs(urlsplit(self.results["urlMixed"]).query)
+        self.assertEqual(["32"], query["botCount"])
+        self.assertEqual(["8"], query["airBots"])
+        self.assertEqual(["4"], query["landBots"])
+
+    def test_custom_roles_preserve_foot_only_and_leave_school_and_old_links_automatic(self) -> None:
+        self.assertEqual([
+            {"air": 8, "land": 4, "foot": 20}, None,
+            {"air": 0, "land": 0, "foot": 17},
+            {"air": 6, "land": 26, "foot": 0},
+            {"air": 0, "land": 0, "foot": 8}, None, None,
+        ], self.results["mixes"])
+
+    def test_bot_roles_survive_death_and_the_loss_and_return_of_an_enemy_vehicle(self) -> None:
+        self.assertEqual([
+            {"pilots": 0, "seats": [None, None, "driver", None, None]},
+            {"pilots": 1, "seats": [None, "fighter", "driver", None, None]},
+            {"pilots": 0, "seats": [None, "fighter", None, None, None]},
+            {"pilots": 0, "seats": [None, "fighter", "driver", None, None]},
+            {"pilots": 1, "seats": [None, "fighter", "driver", "bomber", None]},
+        ], self.results["seating"])
+
     def test_each_battles_vehicles_from_the_catalogue(self) -> None:
         c = self.results["catalogue"]
         self.assertEqual([{"name": "Spitfire", "cls": "air"}], c["battle_of_britain"])

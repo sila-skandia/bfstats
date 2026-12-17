@@ -44,6 +44,8 @@ export const PG = Object.freeze({
   /** Where the enemy's aircraft park, metres down range: the far end's
    *  own airfield, where its soldiers spawn, so a bot can take one. */
   ENEMY_AIR_RANGE: 560,
+  /** A separate motor pool for the requested drivers, beyond the targets. */
+  ENEMY_LAND_RANGE: 440,
   /** The silhouette range's lane, x: right of the centre lane, short of
    *  the airfield (`proving-targets.js`). */
   SILHOUETTE_X: 1024 + 90,
@@ -53,7 +55,7 @@ export const PG = Object.freeze({
   SPACING: 32,
   /** Tiles a side. */
   TILES: 4,
-  /** Most vehicles one row holds. */
+  /** Maximum number of types per display row. */
   ROW_MAX: 14,
   /** Half the combat area's side, metres from the floor's middle. A level
    *  that declares no area is bounded by its terrain (`combat-area.js`
@@ -142,7 +144,8 @@ function footprint(node) {
  * aircraft park at the far end. A ship has no water to float in and is left
  * out.
  */
-export function provingGroundLayout(vehicles, { team = 1, rows = PG.ROWS, wingAir = 0 } = {}) {
+export function provingGroundLayout(vehicles, { team = 1, rows = PG.ROWS, wingAir = 0,
+                                             botMix = null, botVehicles = vehicles } = {}) {
   const enemy = team === 1 ? 2 : 1;
   const land = vehicles.filter(v => v.cls === 'land').slice(0, PG.ROW_MAX);
   const air = vehicles.filter(v => v.cls === 'air').slice(0, PG.ROW_MAX);
@@ -165,10 +168,20 @@ export function provingGroundLayout(vehicles, { team = 1, rows = PG.ROWS, wingAi
   // wingman has a plane of the player's own type to take.
   for (let k = 0; k < wingAir; k++) row(air, PG.LINE_Z + 40 + 30 * k, 'wingAir', team, 0, 8, PG.LINE_X + 300);
   for (const range of rows) row(land, PG.LINE_Z - range, 'target', enemy, 180, 10, PG.LINE_X);
-  // The enemy's aircraft at the far end, nose toward the firing line: an
-  // enemy pilot's plane to shoot down (a bot spawning there takes one,
-  // bot-units.js `candidates`), stood again by its pad when it falls.
-  row(air, PG.LINE_Z - PG.ENEMY_AIR_RANGE, 'enemyAir', enemy, 180, 8, PG.LINE_X - 300);
+  // Keep the usual airfield (the school uses it too). For an exact mix,
+  // repeat eligible types to give each pilot or driver a pad of their own.
+  // A battle without that type leaves the bots on foot.
+  const enemyAir = [...air];
+  const enemyLand = [];
+  if (botMix) {
+    const pilots = botVehicles.filter(v => v.cls === 'air');
+    const drivers = botVehicles.filter(v => v.cls === 'land');
+    const ready = air.filter(v => pilots.includes(v)).length;
+    for (let i = 0; pilots.length && i < botMix.air - ready; i++) enemyAir.push(pilots[i % pilots.length]);
+    for (let i = 0; drivers.length && i < botMix.land; i++) enemyLand.push(drivers[i % drivers.length]);
+  }
+  row(enemyAir, PG.LINE_Z - PG.ENEMY_AIR_RANGE, 'enemyAir', enemy, 180, 8, PG.LINE_X - 300);
+  row(enemyLand, PG.LINE_Z - PG.ENEMY_LAND_RANGE, 'enemyLand', enemy, 180, 8, PG.LINE_X);
   return out;
 }
 
@@ -179,7 +192,7 @@ export function provingGroundLayout(vehicles, { team = 1, rows = PG.ROWS, wingAi
  * written in. `placed` is `provingGroundLayout`'s answer. The round never
  * ends: the tickets do not bleed and the bases cannot change hands.
  */
-export function provingGroundReport(source, placed, { team = 1 } = {}) {
+export function provingGroundReport(source, placed, { team = 1, botCount = 0, botMix = null } = {}) {
   const enemy = team === 1 ? 2 : 1;
   const H = PG.FLOOR;
   const lineZ = PG.LINE_Z;
@@ -215,8 +228,7 @@ export function provingGroundReport(source, placed, { team = 1 } = {}) {
   ];
   // Soldiers: the firing line's eight a step behind the garage, facing down
   // range; four at each station, off the lane's centre so a round fired
-  // down it meets nobody; the enemy's twelve spread across the far end,
-  // facing back.
+  // down it meets nobody; one spot per enemy at the far end, facing back.
   const soldierSpawns = [];
   let spawnId = 1;
   for (let i = 0; i < 8; i++) {
@@ -239,9 +251,12 @@ export function provingGroundReport(source, placed, { team = 1 } = {}) {
       rotation: [0, 0, 0], group: 13, spawnId: spawnId++, team, paratrooper: false,
     });
   }
-  for (let i = 0; i < 12; i++) {
+  // Fit larger rosters into the same frontage without stacking bots on top
+  // of each other. Keep the existing twelve positions for smaller groups.
+  const farEndCount = Math.max(12, count(botCount));
+  for (let i = 0; i < farEndCount; i++) {
     soldierSpawns.push({
-      name: `FarEnd_${i + 1}`, position: [PG.LINE_X - 110 + i * 20, H, enemyZ],
+      name: `FarEnd_${i + 1}`, position: [PG.LINE_X - 110 + i * 220 / (farEndCount - 1), H, enemyZ],
       rotation: [180, 0, 0], group: enemy, spawnId: spawnId++, team: enemy, paratrooper: false,
     });
   }
@@ -253,9 +268,9 @@ export function provingGroundReport(source, placed, { team = 1 } = {}) {
     // engine's abandon clock (`deployables.js` `AbandonClock`), short. A
     // target is never abandoned: it costs nothing to stand away from its
     // pad, so only rounds destroy it.
-    timeToLive: p.role === 'target' || p.role === 'enemyAir' ? 0 : 30,
-    distance: p.role === 'target' || p.role === 'enemyAir' ? 1e6 : 25,
-    damageWhenLost: p.role === 'target' || p.role === 'enemyAir' ? 0 : 100,
+    timeToLive: p.team === enemy ? 0 : 30,
+    distance: p.team === enemy ? 1e6 : 25,
+    damageWhenLost: p.team === enemy ? 0 : 100,
     templates: { 1: p.template, 2: p.template },
   }));
   const keep = ['damage', 'materialDiffuse', 'alphaBlend', 'depthWriteOff', 'alphaLodDistance',
@@ -318,7 +333,7 @@ export function provingGroundReport(source, placed, { team = 1 } = {}) {
       vehicles: source?.sounds?.vehicles ?? [],
       flags: null,
     },
-    provingGround: { team, source: source?.level ?? null },
+    provingGround: { team, source: source?.level ?? null, ...(botMix ? { botMix } : {}) },
   });
   return report;
 }
@@ -509,6 +524,7 @@ export async function loadVehicles(templates, load) {
  */
 export function provingGroundEntry(source, { mapsBase, bust = () => '', team = 1,
                                              fetchJson = url => fetch(url).then(r => r.json()),
+                                             botCount = 0, botMix = null, botUnits = null,
                                              catalogue = async () => [], only = null, wingAir = 0 } = {}) {
   let battle = null;
   let report = null;
@@ -520,7 +536,7 @@ export function provingGroundEntry(source, { mapsBase, bust = () => '', team = 1
     synthetic: {
       async report() {
         battle = await fetchJson(`${mapsBase}/${source.report}${bust()}`);
-        report = provingGroundReport(battle, [], { team });
+        report = provingGroundReport(battle, [], { team, botCount, botMix });
         return report;
       },
       async scene(load, extras, progress = () => {}) {
@@ -541,8 +557,20 @@ export function provingGroundEntry(source, { mapsBase, bust = () => '', team = 1
           try { return await load(template); } finally { progress(++done, templates.length); }
         };
         const { models, list } = await loadVehicles(templates, counted);
-        const placed = provingGroundLayout(list, { team, wingAir });
-        const full = provingGroundReport(battle, placed, { team });
+        // Resolve the same drive kind and AI as the referee. A fixed gun,
+        // for instance, belongs in the garage but cannot take a driver.
+        let botVehicles;
+        if (botUnits && (botMix?.land || botMix?.air)) {
+          await botUnits.loadAi();
+          botVehicles = list.filter(v => {
+            const node = models.get(lower(v.template));
+            if (!botUnits.aiOf(node)) return false;
+            const kind = botUnits.kindOf(node);
+            return v.cls === 'air' ? kind === 'air' : kind === 'tank' || kind === 'ground';
+          });
+        }
+        const placed = provingGroundLayout(list, { team, wingAir, botMix, botVehicles });
+        const full = provingGroundReport(battle, placed, { team, botCount, botMix });
         const minimap = provingGroundMinimap(placed, { team });
         for (const target of new Set([report, extras])) {
           if (!target) continue;
@@ -651,14 +679,70 @@ export function vehiclesByLevel(rows) {
   return out;
 }
 
+/** The page's bot cap. The total includes the pilots and drivers. */
+export const RANGE_BOT_LIMIT = 32;
+const count = value => Math.max(0, Math.min(RANGE_BOT_LIMIT, Math.trunc(Number(value)) || 0));
+
+/** No quotas means automatic seating, including the school's ace and wingmen.
+ *  Explicit zeros, on the other hand, mean everybody stays on foot. */
+export function rangeBotMix(params) {
+  if ((!params.has('airBots') && !params.has('landBots')) || params.get('arena') === 'dogfight'
+      || ['school', 'dogfight', 'course', 'wingmen'].some(key => params.has(key))) return null;
+  const total = count(params.get('botCount'));
+  const air = Math.min(total, count(params.get('airBots')));
+  const land = Math.min(total - air, count(params.get('landBots')));
+  return { air, land, foot: total - air - land };
+}
+
+/** Seat the enemy bots on the range and after respawns. The roster order
+ *  is stable across lives: pilots first (the school's ace is first), then
+ *  drivers. Count dead and seated bots in their slot so a wreck or a death
+ *  never turns an infantry bot into another driver. Return pilots seated. */
+export function seatRangeBots({ world, referee, botUnits, enemy, botMix, fighterRank }) {
+  if (!world || !referee.bots.length || (botMix && !botMix.air && !botMix.land)) return 0;
+  const free = botUnits.candidates().filter(c => c.isRoot && !c.occupiedBy && c.upright !== false
+    && (!c.hullTeam || c.hullTeam === enemy));
+  const planes = free.filter(c => c.node?.userData?.provingGround === 'enemyAir');
+  const vehicles = botMix?.land ? free.filter(c => c.node?.userData?.provingGround === 'enemyLand'
+    && (c.kind === 'ground' || c.kind === 'tank')) : [];
+  let slot = 0;
+  let pilots = 0;
+  for (const bot of referee.bots) {
+    if (bot.team !== enemy) continue;
+    const pilot = !botMix || slot < botMix.air;
+    if (botMix && slot >= botMix.air + botMix.land) break;
+    slot++;
+    const seats = pilot ? planes : vehicles;
+    if (bot.vehicle || !seats.length) continue;
+    const armor = world.armorOf?.(bot.playerId);
+    if (!armor || armor.destroyed) continue;
+    const p = bot.getPosition?.();
+    if (!p) continue;
+    const dist = c => Math.hypot(c.pos[0] - p[0], c.pos[2] - p[2]);
+    const rank = c => pilot ? fighterRank(c.node?.name ?? c.template ?? '') : 0;
+    seats.sort((a, b) => rank(a) - rank(b) || dist(a) - dist(b));
+    while (seats.length) {
+      if (!referee.enterVehicle(bot, seats.shift())) continue;
+      if (pilot) pilots++;
+      break;
+    }
+  }
+  return pilots;
+}
+
 /** The address ENTER opens: the construct over `map`, from `root`. */
-export function provingGroundUrl(root, { map, team = 1, soldiers = 0, mod = null, vehicle = null, spawn = null, school = null,
+export function provingGroundUrl(root, { map, team = 1, soldiers = 0, botMix = null, mod = null, vehicle = null, spawn = null, school = null,
                                           base = globalThis.location?.href }) {
   const url = new URL(`${root}map.html`, base);
   url.searchParams.set('proving', '1');
   url.searchParams.set('map', map);
   url.searchParams.set('team', String(team === 2 ? 2 : 1));
-  url.searchParams.set('botCount', String(Math.max(0, soldiers | 0)));
+  const total = botMix ? count(botMix.air) + count(botMix.land) + count(botMix.foot) : soldiers;
+  url.searchParams.set('botCount', String(count(total)));
+  if (botMix) {
+    url.searchParams.set('airBots', String(count(botMix.air)));
+    url.searchParams.set('landBots', String(count(botMix.land)));
+  }
   url.searchParams.set('botSkill', '0.5');
   if (mod) url.searchParams.set('mod', mod);
   // The machine to be seated in as soon as the man stands (`proving-ground-page.js`).

@@ -595,7 +595,7 @@ function spawnTracer(guns, muzzle, group, bright, barrel = 0, lit = false) {
               hold: t.hold ?? 0.08, fade: t.fade ?? 0.12 };
     }
   }
-  guns.tracers.push({
+  const tracer = {
     vis,
     mesh,
     pool,
@@ -638,14 +638,17 @@ function spawnTracer(guns, muzzle, group, bright, barrel = 0, lit = false) {
     // Where the round left: `FireArms::fireBarrel`'s `Projectile+0x134`,
     // the point a hit's damage arc looks at (ledger HFD-4).
     origin: [_origin.x, _origin.y, _origin.z],
-  });
+  };
+  guns.tracers.push(tracer);
+  // The Range needs the launch even if the round is recycled this tick.
+  // _launchDir is scratch: the observer must copy it before returning.
+  guns.onLaunch?.(tracer, _launchDir);
   // The round's own script, its passing crack (ledger SND-19, SND-37), for a
   // round someone else fired: the page hands it to `passing-rounds.js`, which
   // flies a point down its line for as long as it lives. A drawn shell carries
   // its script on its body (`spawnProjectile`); a bullet is a tracer, so it
   // goes here. `land()` on the handle ends it where the tracer strikes.
   if (group.replay && guns.onBullet) {
-    const tracer = guns.tracers[guns.tracers.length - 1];
     const ttl = tracer.ttl;
     tracer.passing = guns.onBullet(group, tracer.origin, velocity, ttl) || null;
   }
@@ -1015,6 +1018,7 @@ function spawnProjectile(guns, muzzle, group, spec, barrel = 0) {
     if (recycled) guns.retireRound?.(recycled);
   }
   guns.projectiles.push(shot);
+  guns.onLaunch?.(shot, shot.aimDir);
 }
 
 /**

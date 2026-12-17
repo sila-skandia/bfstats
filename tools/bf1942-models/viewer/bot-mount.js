@@ -196,7 +196,9 @@ export function bailAllowedAt(nav, pos, unit) {
 export function urgencyChange(bot, mod, now) {
   // A garrison post (doctrine-garrison.js, INVENTION) does not Change: the
   // post seats him at the flag's gun, or keeps him on foot at the flag.
-  if (bot.waypoints?.kind === 'WPPost') {
+  // On the range an explicit bot mix likewise owns the seats. Leave the
+  // motor pool, target rows and player's vehicles alone between assignments.
+  if (bot.waypoints?.kind === 'WPPost' || bot.world?.extras?.provingGround?.botMix) {
     bot._changeResult = null;
     bot.changedTarget.Change = false;
     return 0;

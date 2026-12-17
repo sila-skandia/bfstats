@@ -31,7 +31,7 @@ import { createMenuPack } from './menu-pack.js';
 import { widenBox } from './stage.js';
 import { elementVisible, inRect, paintElement, stageScale, toVirtual } from './menu-screen.js';
 import { hudPaths as plainHudPaths } from '../hud-pack.js';
-import { provingGroundUrl, START_POINTS, vehiclesByLevel } from '../proving-ground.js';
+import { provingGroundUrl, RANGE_BOT_LIMIT, START_POINTS, vehiclesByLevel } from '../proving-ground.js';
 import { firstLoadable } from '../level-art.js';
 import { drillArt } from './drill-art.js';
 
@@ -40,8 +40,8 @@ export { provingGroundUrl, vehiclesByLevel };
 /** The panel's box in the menu's 800x600, as REPLAY's feed. */
 const BOX = [24, 90, 752, 492];
 const GUTTER = 8;
-/** How many of the enemy's soldiers the range offers. */
-export const SOLDIER_STEPS = [0, 4, 8, 16];
+/** Quick totals keep automatic seating. Custom counts can use every number. */
+export const SOLDIER_STEPS = [0, 4, 8, 16, 24, RANGE_BOT_LIMIT];
 /** The loadout last picked, kept in this browser. */
 const LOADOUT_KEY = 'bf42.range.loadout';
 
@@ -223,6 +223,16 @@ const STYLE = `
 .pgm-seg button[aria-pressed="true"] { background: var(--pgm-khaki); color: var(--pgm-khaki-ink); }
 .pgm-seg button small { display: block; margin-top: 2px; font: 700 9px/1 'Trebuchet MS', sans-serif; letter-spacing: .08em; opacity: .75; }
 .pgm-seg button:focus-visible, .pgm-enter:focus-visible { outline: 1px solid var(--pgm-gold); outline-offset: 1px; }
+.pgm-seg[data-field="soldiers"] { align-self: stretch; }
+.pgm-seg[data-field="soldiers"] button { flex: 1; min-width: 30px; padding: 4px; }
+.pgm-bot-toggle { display: flex; gap: 6px; align-items: center; color: var(--pgm-ink); cursor: pointer; }
+.pgm-bot-toggle input { margin: 0; accent-color: var(--pgm-green); }
+.pgm-bot-total { color: var(--pgm-green); font-weight: 700; margin-left: auto; }
+.pgm-bot-total.over { color: #ff9982; }
+.pgm-bot-mix { display: grid; grid-template-columns: 1fr minmax(82px, 1fr) 1fr; gap: 6px; color: var(--pgm-muted); font-size: 12px; }
+.pgm-bot-mix select { display: block; width: 100%; margin-top: 3px; padding: 4px; border-radius: 4px;
+  border: 1px solid var(--pgm-edge); font: 700 14px/1.2 'Trebuchet MS', sans-serif; background: var(--pgm-deep); color: var(--pgm-ink); color-scheme: dark; }
+.pgm-bot-mix small { grid-column: 1 / -1; font-size: 12px; }
 .pgm-vehicles { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .pgm-vehicles li { padding: 3px 8px; border: 1px solid var(--pgm-edge); border-radius: 4px; color: var(--pgm-ink);
   font: 700 11px/1.2 'Trebuchet MS', sans-serif; letter-spacing: .04em; }
@@ -261,6 +271,17 @@ const STYLE = `
   .pgm-cards { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
   .pgm-hero { height: 96px; }
   .pgm-hints { display: none; }
+}
+/* Leave room to edit all three counts together on short screens. */
+@media (max-height: 540px) and (min-width: 480px) {
+  .pgm-loadout { grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr); grid-template-rows: minmax(0, 1fr); }
+}
+@media (max-height: 540px) {
+  .pgm-hero { height: 60px; }
+  .pgm-hero-text { bottom: 6px; }
+  .pgm-battle { font-size: 15px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pgm-hero-kicker, .pgm-hints { display: none; }
+  .pgm-deploy { padding-block: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pgm-root *, .pgm-root *::before, .pgm-root *::after { animation: none !important; transition: none !important; }
@@ -307,7 +328,7 @@ export function createProvingGroundScreen({
   let hover = null;
   const pack = createMenuPack({ url: packUrl, bust, onImage: () => paintSoon(), env: { get hover() { return hover; } } });
 
-  const state = { view: 'modes', map: null, team: 1, soldiers: 4, filter: '', spawn: 'FiringLine' };
+  const state = { view: 'modes', map: null, team: 1, soldiers: 4, botMix: null, filter: '', spawn: 'FiringLine' };
   const catalogues = new Map();   // models base -> Promise<Map>
   /** map (lowercased) -> the vehicles the loadout brings, once read. */
   let arsenal = null;
@@ -384,19 +405,27 @@ export function createProvingGroundScreen({
             </div>
           </div>
           <div class="pgm-brief-body">
-            <p class="pgm-lede">Every kit and vehicle this battle hands out, on the range's floor. Press B on the range for
-              the arsenal: a faction, then a kit, and it is in your hands; pick a vehicle and you are in its seat.</p>
+            <p class="pgm-lede">Press B on the range to switch kits or jump into a vehicle from this battle.</p>
             <div class="pgm-field"><span class="pgm-label">Your side</span>
               <div class="pgm-seg" data-field="team"><button type="button" data-v="1">Axis<small data-nat="axis"></small></button><button type="button" data-v="2">Allied<small data-nat="allied"></small></button></div></div>
             <div class="pgm-field"><span class="pgm-label">Start at <small>(M on the range to move)</small></span>
               <div class="pgm-seg" data-field="spawn">${START_POINTS.map(p => `<button type="button" data-v="${p.id}">${p.label}</button>`).join('')}</div></div>
-            <div class="pgm-field"><span class="pgm-label">Enemy soldiers down range <small>(they move and shoot, and cannot hurt you)</small></span>
-              <div class="pgm-seg" data-field="soldiers">${SOLDIER_STEPS.map(n => `<button type="button" data-v="${n}">${n || 'None'}</button>`).join('')}</div></div>
+            <div class="pgm-field"><span class="pgm-label">Enemy bots <small>(their shots cannot hurt you)</small></span>
+              <div class="pgm-seg" data-field="soldiers">${SOLDIER_STEPS.map(n => `<button type="button" data-v="${n}">${n || 'None'}</button>`).join('')}</div>
+              <label class="pgm-bot-toggle"><input type="checkbox">Choose bot roles
+                <span class="pgm-bot-total" aria-live="polite" hidden></span></label>
+              <div class="pgm-bot-mix" hidden>
+                ${[['foot', 'On foot'], ['land', 'Land vehicles'], ['air', 'Aircraft']].map(([role, label]) =>
+                  `<label>${label}<select name="${role}">${Array.from({ length: RANGE_BOT_LIMIT + 1 }, (_, i) => `<option>${i}</option>`).join('')}</select></label>`).join('')}
+                <small></small>
+              </div></div>
             <div class="pgm-field"><span class="pgm-label">Vehicles on the floor</span>
               <ul class="pgm-vehicles" role="list"></ul><span class="pgm-note" hidden></span></div>
             <div class="pgm-field"><span class="pgm-label">On the range</span>
               <dl class="pgm-keys">
-                <kbd>B</kbd><span>the arsenal: a faction, a kit, a vehicle</span>
+                <kbd>B</kbd><span>pick a kit or vehicle from the arsenal</span>
+                <kbd>I</kbd><span>inspect your last hit</span>
+                <kbd>Shift + I</kbd><span>inspect the last hit you took</span>
                 <kbd>H</kbd><span>the collision mesh, coloured by how many hits of your weapon each part takes</span>
                 <kbd>U</kbd><span>mark where your next round lands</span>
                 <kbd>J</kbd><span>clear the paths and the hit log</span>
@@ -419,6 +448,8 @@ export function createProvingGroundScreen({
     modes: $('.pgm-modes'), loadout: $('.pgm-loadout'), hints: $('.pgm-hints'),
     search: $('.pgm-search'), count: $('.pgm-count'), cards: $('.pgm-cards'),
     hero: $('.pgm-hero img'), battle: $('.pgm-battle'), sides: $('.pgm-sides'),
+    totals: $('[data-field="soldiers"]'), custom: $('.pgm-bot-toggle input'),
+    mix: $('.pgm-bot-mix'), total: $('.pgm-bot-total'), mixNote: $('.pgm-bot-mix small'),
     vehicles: $('.pgm-vehicles'), note: $('.pgm-note'), enter: $('.pgm-enter'), deployName: $('.pgm-deploy-name'),
   };
 
@@ -628,6 +659,25 @@ export function createProvingGroundScreen({
     return arsenal;
   }
 
+  function renderBotMix() {
+    const mix = state.botMix;
+    ui.totals.hidden = !!mix;
+    ui.mix.hidden = ui.total.hidden = !mix;
+    const total = mix ? mix.air + mix.land + mix.foot : state.soldiers;
+    const over = total > RANGE_BOT_LIMIT;
+    ui.total.classList.toggle('over', over);
+    ui.total.textContent = over ? `Reduce by ${total - RANGE_BOT_LIMIT}` : `${total} / ${RANGE_BOT_LIMIT} bots`;
+    ui.enter.disabled = !rowOf(state.map) || over;
+    if (!mix) return;
+    // The catalogue is a hint. The battle can also supply unlisted vehicles.
+    const listed = arsenal?.get(state.map?.toLowerCase());
+    const missing = [];
+    if (mix.air && listed?.length && !listed.some(v => v.cls === 'air')) missing.push('aircraft');
+    if (mix.land && listed?.length && !listed.some(v => v.cls === 'land')) missing.push('land vehicles');
+    ui.mixNote.textContent = (missing.length ? `No ${missing.join(' or ')} listed for this battle. ` : '')
+      + 'Bots without a vehicle stay on foot until a seat opens.';
+  }
+
   function renderDetail() {
     const row = rowOf(state.map);
     ui.battle.textContent = row ? row.title : 'No battles in this game yet';
@@ -647,7 +697,7 @@ export function createProvingGroundScreen({
       ui.hero.hidden = true;
       ui.hero.removeAttribute('src');
     }
-    ui.enter.disabled = !row;
+    renderBotMix();
     for (const nat of rootEl.querySelectorAll('[data-nat]')) nat.textContent = nationName(row?.nations?.[nat.dataset.nat]);
     for (const seg of rootEl.querySelectorAll('.pgm-seg')) {
       const value = String(state[seg.dataset.field]);
@@ -735,8 +785,8 @@ export function createProvingGroundScreen({
     return url;
   }
 
-  const launchUrl = () => (state.map ? provingGroundUrl(root, {
-    map: state.map, team: state.team, soldiers: state.soldiers, spawn: state.spawn,
+  const launchUrl = () => (state.map && !ui.enter.disabled ? provingGroundUrl(root, {
+    map: state.map, team: state.team, soldiers: state.soldiers, botMix: state.botMix, spawn: state.spawn,
     mod: mod() && !mod().vanilla ? mod().id : null,
   }) : null);
 
@@ -767,6 +817,18 @@ export function createProvingGroundScreen({
   });
   ui.cards.addEventListener('dblclick', e => { if (e.target.closest('.pgm-card')) start(); });
   ui.search.addEventListener('input', () => { state.filter = ui.search.value; renderList(); });
+  ui.custom.addEventListener('change', () => {
+    state.botMix = ui.custom.checked ? { foot: state.soldiers, land: 0, air: 0 } : null;
+    if (state.botMix) {
+      for (const select of ui.mix.querySelectorAll('select')) select.value = String(state.botMix[select.name]);
+    }
+    renderBotMix();
+    if (state.botMix) ui.mix.scrollIntoView({ block: 'nearest' });
+  });
+  ui.mix.addEventListener('change', e => {
+    state.botMix[e.target.name] = Number(e.target.value);
+    renderBotMix();
+  });
   ui.enter.addEventListener('click', start);
 
   rootEl.addEventListener('keydown', e => {

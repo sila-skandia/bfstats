@@ -86,7 +86,7 @@ name the battle. Ships are left out: the floor has no water.
 | Target rows | every land vehicle again at 100 m and 250 m, turned to face the line, the other side's |
 | Contest | a neutral, capturable flag at 200 m with no spawns |
 | Stations | the player's own locked points at 50, 90 and 240 m down range, 4 spawns each, so the spawn map offers them (`PG.STATIONS`) |
-| Far end | the enemy's base at 600 m, locked, 12 spawns |
+| Far end | the enemy's base at 600 m, locked, 12 to 32 distinct spawns |
 | Silhouette range | plywood men on posts at 25 to 500 m down a lane 90 m right of the centre, named TOTO and FUCKFACE in turn on their boards (The Pacific's recruits), with a spawn point of their own at the line (`proving-targets.js`) |
 | Enemy airfield | the battle's aircraft again at the far end, the enemy's, nose toward the line: the enemy's soldiers are put in them and fly; a pad stands one again six seconds after it falls |
 
@@ -104,6 +104,18 @@ screen's tab is not settled when the level loads). With only locked bases they
 stood still. The neutral Contest flag is what walks them up the range, and
 they fire. Tickets are 999 and never bleed, so the round does not end.
 
+**Choose bot roles** on the loadout screen splits a total of up to 32
+between aircraft, land vehicles and infantry. The link carries `botCount`,
+`airBots` and `landBots`. The remainder stay on foot. With no role options
+the range seats pilots automatically as before. The school, arena, courses
+and wingmen keep their own seating rules.
+
+The range adds enemy pads for the chosen mix, repeating vehicles that the
+battle supplies and the AI can operate. Drivers have their own motor pool
+440 m down the range, away from the static targets and the player's garage.
+`seatRangeBots` keeps each bot's role across deaths and tries again when
+a seat opens. If the battle lacks a suitable vehicle the bot stays on foot.
+
 ### Harmless
 
 The bots shoot blanks. Their rays still fire, flash, sound and fly past
@@ -119,34 +131,32 @@ shoots still dies.
 
 ### The instruments (`viewer/proving-ground-page.js`)
 
-- **Paths and the hit log.** Every round of the player's (`isLocalGroup`: the
-  hand weapon's group or a seat he holds) is found new on `guns.projectiles` /
-  `guns.tracers`, sampled every frame into a line, and finished by
-  `guns.onImpact` (chained after the page's own pricing). Where it stops, a
-  small dot and a row in the hit log, the pane on the right under the
-  minimap, newest first (`logRow`): what it met and where (the vehicle and
-  the face, or the soldier and the bone), the hit points taken and what is
-  left, the angle's share, the range, the flight time and the fall below the
-  launch line. A round that leaves the lists with no impact ran out its fuse
-  in the air, and its row says so: that is the weapon's reach, measured. A
-  round that met the floor says "floor" and how far it fell, which is the
-  Panzerfaust's lesson. Rows that hurt something are red, the floor and the
-  fuse muted. There is no text in the world any more: the first pass hung a
-  tag sprite at every impact point, and on a vehicle at 25 m it covered the
-  target.
-- **The hit card.** A hit on a vehicle draws it at the top of the log: the
-  hull's collision parts, copied once per hull into the hull's own frame
-  (`cardModelFor`), in a second small WebGL scene on the card's canvas
-  (`cardRenderer`, made the first time it is needed). Every part is coloured
-  by the band this round's attacker material puts it in (`headOn`, the same
-  price as the collision mesh's), the struck part is the one of the impact's
-  material nearest the point and glows red, a dot marks the point and a line
-  the round's last metres in (the trace's last sample to the stop). The camera
-  stands on the round's side, a little above, looking at the hull's middle,
-  and swings slowly so the model reads as a solid. Under it: the part, the
-  cost and what is left, and the weakest part for this weapon
-  (`weakestPart`), which is the intelligence asked for: "Weakest for this
-  weapon: rear armour, 1 hit". A soldier hit shows its words only.
+- **Paths and the hit log.** `guns.onLaunch` starts a trace immediately,
+  including for a round that lands before the first HUD frame. Its stamp
+  identifies the same shot at impact even after a seat change. The final
+  segment also checks the plywood lane. The log shows the newest shot first,
+  including floor strikes and rounds that expired in flight. J clears the
+  paths, both hit indicators and the log.
+- **The hit card.** The right-hand card shows the last target hit. It marks
+  the contact on the vehicle's collision parts, the soldier's body region
+  or the plywood board. Click the card, a hit in the log or the spotter
+  inset to inspect that shot. I opens the latest hit during mouse look.
+- **Incoming hits.** A separate indicator on the left reports the player's
+  body region or vehicle part. Click it or press Shift+I to inspect the
+  latest incoming hit. `proving-incoming.js` checks direct contacts with
+  the player and their occupied vehicle, respecting cover and leaving
+  practice damage at zero. Incoming hits never replace the outgoing log.
+- **Full-screen review.** The range pauses while the review is open. Drag
+  to rotate, adjust Zoom or Reset view, and press Esc to return. The review
+  shows the game's contact point and available shot data, including launch
+  elevation, impact angle from the surface normal, the game's angle
+  multiplier, distance, flight time, drop and HP. Body contacts come from
+  the simulation's hit volumes. `proving-hit-view.js` captures the actual
+  textured model and pose before damage can replace it. Geometry and
+  textures are shared with the live scene. Only the review's copies move.
+  For vehicles, toggle Armour overlay, highlight one region or use Separate
+  parts. If a model is unavailable the review keeps the recorded details
+  and shows why the picture is missing.
 - **Spawn anywhere.** The owner, after the first teleport pass: "I can
   still only spawn at the one location". The spawn screen's map had one
   point of his, and the keys were not where he looked. The range's stations
@@ -303,7 +313,8 @@ Two traps, both found in the page:
     then the battle's initials; the two nations; how many land and air
     vehicles the catalogue gives it), and a briefing beside them: the
     battle's loading screen, the side (with its nation), where to start,
-    enemy soldiers (0, 4, 8, 16), the vehicles, the keys, and DEPLOY.
+    enemy soldiers (0, 4, 8, 16, 24 or 32, default 4), the optional role
+    counts, the vehicles, the keys, and DEPLOY.
     Arrow keys move through the cards, Enter picks and Enter again deploys,
     double-click deploys, Escape goes back to the drills. The last loadout is
     kept in this browser (`bf42.range.loadout`).
@@ -408,8 +419,15 @@ V on the range (or the DOGFIGHT SCHOOL card on the front end's tab) opens the do
 school: air combat moves and their counters, replayed on the battle's own
 fighter and then flown against a bot ace, with a coach on screen. It is its
 own feature: `features/dogfight-school`. It reaches into this page for the
-fighters on the two airfields, the bot to be the ace (`pilotBots` now seats a
-fighter before a bomber), and the player's seat.
+fighters on the two airfields, the bot to be the ace (`seatRangeBots` prefers
+a fighter to a bomber), and the player's seat.
+
+## Range checks
+
+From `tools/bf1942-models`, run `python3 -m unittest discover -s tests -p 'test_proving*.py'`
+for the layout, bot roles and incoming contacts. Run `node tests/proving_hits_browser.mjs`
+with the UI's Playwright installation to check launches, log entries,
+model textures, soldier poses, review controls and the narrow HUD offline.
 
 ## Checked (vanilla, 2026-11-06, in the page)
 
@@ -426,8 +444,7 @@ fighter before a bomber), and the player's seat.
 - Coral Sea: the B17, BF109, Mustang, Spitfire and Stuka come from the
   catalogue. The Spitfire taxis to 53 m/s, lifts on the stick, loops and
   meets the floor.
-- 6 bots spawn at the far end and walk up toward the Contest flag. They shot
-  the player down to 30 hp from about 350 m.
+- 6 bots spawn at the far end and walk up toward the Contest flag. Bot hits have since become harmless.
 - FHSW Arnhem 1944: the construct fields Arnhem's Puma, Panzer III and IV,
   JagdPanther, StuG, Panther, half-tracks, 6-pounder and MGs. Arnhem's own
   German AT kit (`3German_ATPanzerfaust100`) holds the Panzerfaust 100. Fired
@@ -465,7 +482,7 @@ fighter before a bomber), and the player's seat.
 - Hit zones price head-on hits. The angle term is on the tag of a real hit
   only.
 - Soldiers as static targets (dummies) would need a bot that holds still.
-  Today the choice is none, or bots that walk and shoot blanks.
+  The live bots move and shoot blanks.
 - Changing battle or side means going back to the tab: Escape, then the menu.
   The arsenal changes the kit, not the side.
 - The arsenal's racks are text. The kits' and weapons' icons are in the HUD

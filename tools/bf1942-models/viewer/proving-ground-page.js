@@ -38,12 +38,7 @@ import { PG, PG_COLOURS } from './proving-ground.js';
 import { createSilhouetteRange, SILHOUETTE, SILHOUETTE_LANE_X } from './proving-targets.js';
 import { fighterRank, lessonById, jetName } from './dogfight-lessons.js';
 
-// Remaster mode (features/remaster-browser) runs on three's WebGPU build,
-// which has no WebGLRenderer: a side view then takes a WebGPU renderer from
-// the remaster's hooks. Without the remaster this is the WebGLRenderer it was.
-const remasterSideRenderer = options => globalThis.bfRemasterHooks?.sideRenderer?.(options)
-  ?? new THREE.WebGLRenderer(options);
-
+import { bodyDiagram, bodyRegion, captureAppearance, createHitView, shotAngles, targetDiagram } from './proving-hit-view.js';
 
 /** Where the kit bench stands: at the firing range's point, a step behind the line. */
 export const BENCH = Object.freeze({ x: SILHOUETTE_LANE_X, z: PG.LINE_Z + 7, height: 0.86, spacing: 1.6, depth: 1.2 });
@@ -170,7 +165,7 @@ export function predictImpact(origin, dir, speed, g, ttl, floor, step = 1 / 120)
 }
 
 const fmtM = m => (m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`);
-const fmtS = s => `${s.toFixed(s < 10 ? 2 : 1)} s`;
+const fmtS = s => s > 0 && s < 0.01 ? `${(s * 1000).toFixed(1)} ms` : `${s.toFixed(s < 10 ? 2 : 1)} s`;
 const fmtHp = hp => (hp >= 10 ? hp.toFixed(0) : hp.toFixed(1));
 const fmtDrop = d => `${d < 10 ? d.toFixed(1) : Math.round(d)} m`;
 
@@ -209,7 +204,7 @@ export function logRow(result, weapon = null) {
     const title = h.where ? `${h.what} · ${h.where}` : h.what;
     if (h.silhouette) return { kind: 'hit', title, detail: `${by}down · ${range}` };
     if (h.damage > 0) {
-      const left = h.soldier ? '' : ` · ${fmtHp(Math.max(0, h.left ?? 0))}/${fmtHp(h.max ?? 0)} left`;
+      const left = h.soldier || !(h.max > 0) ? '' : ` · ${fmtHp(Math.max(0, h.left ?? 0))}/${fmtHp(h.max ?? 0)} left`;
       const angle = h.angle != null && h.angle < 0.995 ? ` · angle x${h.angle.toFixed(2)}` : '';
       return { kind: 'hit', title, detail: `${by}-${fmtHp(h.damage)} hp${left}${angle} · ${range}` };
     }
@@ -407,13 +402,15 @@ export function createProvingGroundPage(page) {
         <button type="button" class="pg-btn pg-paths-btn" aria-pressed="true" title="Draw each round's path and where it stopped (T)">
           <i></i><span>PATHS</span><kbd>T</kbd></button>
         <button type="button" class="pg-btn pg-mesh-btn" aria-pressed="false" title="Colour every vehicle by what the weapon in hand does to each part (H)">
-          <i></i><span>COLLISION MESH</span><kbd>H</kbd></button>
+          <i></i><span>MESH</span><kbd>H</kbd></button>
       </span>
     </div>
-    <div class="pg-card" hidden>
+    <button type="button" class="pg-card" hidden aria-haspopup="dialog">
       <canvas class="pg-card-canvas" width="296" height="176" aria-hidden="true"></canvas>
-      <div class="pg-card-text"><b class="pg-card-title"></b><small class="pg-card-detail"></small><small class="pg-card-weak"></small></div>
-    </div>
+      <span class="pg-card-summary"><span class="pg-diagram"></span>
+        <span class="pg-card-text"><b class="pg-card-title"></b><small class="pg-card-detail"></small><small class="pg-card-weak"></small></span></span>
+      <span class="pg-inspect">Inspect hit <kbd>I</kbd></span>
+    </button>
     <ol class="pg-log-rows" role="list"></ol>
     <div class="pg-log-empty">Fire at something. Every round you land is written here: what you hit, where, and what it cost.</div>`;
   page.stage.appendChild(log);
@@ -426,185 +423,259 @@ export function createProvingGroundPage(page) {
   const rows = [];   // { el, row, n }
   let shotCount = 0;
 
-  function logShot(result, weaponTemplate) {
-    const row = logRow(result, weaponTemplate);
+  const cardEl = log.querySelector('.pg-card');
+  const cardCanvas = log.querySelector('.pg-card-canvas');
+  const cardUi = { title: log.querySelector('.pg-card-title'), detail: log.querySelector('.pg-card-detail'),
+                   weak: log.querySelector('.pg-card-weak'), diagram: log.querySelector('.pg-diagram') };
+  const view = createHitView(cardCanvas);
+  const received = document.createElement('button');
+  received.type = 'button';
+  received.className = 'pg-received';
+  received.hidden = true;
+  received.setAttribute('aria-haspopup', 'dialog');
+  received.innerHTML = `<span class="pg-diagram"></span><span><b></b><small>No damage · Inspect <kbd>Shift I</kbd></small></span>`;
+  const receivedCanvas = cardCanvas.cloneNode(false);
+  received.prepend(receivedCanvas);
+  // Independent poses: the player can enter a vehicle they just hit.
+  // The second renderer is lazy and the incoming preview only redraws on a hit.
+  const receivedView = createHitView(receivedCanvas);
+  panel.appendChild(received);
+  let lastHit = null, lastReceived = null;
+  let receivedUntil = 0;
+
+  function contact(hit, record, direction, appearance, { target, point, renderer = view } = {}) {
+    const shape = renderer.snapshot(hit.vehicle, record, direction, defense => {
+      const damage = record.attacker == null ? null : headOn(record.attacker, defense);
+      const hits = hitsToDestroy(hit.max || vehicleMaxHp(hit.vehicle), damage);
+      return { defense, hits, damage, color: hitBand(hits)?.color ?? IMMUNE,
+               label: materialName(defense, page.guns.materials) };
+    }, appearance);
+    let diagram = hit.soldier ? bodyDiagram(hit.where) : '';
+    let offset = '';
+    if (target) {
+      const y = (point.y - PG.FLOOR - SILHOUETTE.postHeight) / SILHOUETTE.height;
+      diagram = targetDiagram(0.5 + (point.x - target.x) / SILHOUETTE.width, 1 - y);
+      offset = spotWords(point.toArray(), [target.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height * (1 - 185 / 330), target.z]);
+    }
+    const title = hit.where ? `${hit.what} · ${hit.where}` : hit.what;
+    return { hit, title, shape, diagram, offset };
+  }
+
+  function logShot(result, trace, info, point, direction) {
+    const row = logRow(result, trace.weapon);
     const n = ++shotCount;
     const li = document.createElement('li');
     li.className = `pg-log-row is-${row.kind}`;
-    li.innerHTML = `<span class="pg-log-n">${n}</span><div><b>${esc(row.title)}</b><small>${esc(row.detail)}</small></div>`;
+    const text = `<span class="pg-log-n">${n}</span><span><b>${esc(row.title)}</b><small>${esc(row.detail)}</small></span>`;
+    const entry = { el: li, row, n };
+    if (result.hit) {
+      const item = info?.target
+        ? contact(result.hit, { point: point.toArray() }, direction, captureAppearance(info.target.plank), { target: info.target, point })
+        : contact(result.hit, info?.record, direction, info?.appearance);
+      item.n = n;
+      item.result = result;
+      item.weapon = prettyName(trace.weapon);
+      item.angles = shotAngles(trace.aimDir ?? trace.v0, direction, result.hit.soldier ? null : info?.record?.normal);
+      li.innerHTML = `<button type="button" title="Inspect hit ${n}">${text}</button>`;
+      li.firstElementChild.addEventListener('click', () => inspect(item));
+      lastHit = item;
+      showCard(item);
+    } else {
+      li.innerHTML = text;
+    }
     logRows.prepend(li);
-    rows.unshift({ el: li, row, n });
+    rows.unshift(entry);
     while (rows.length > LOG_MAX) rows.pop().el.remove();
+    logRows.scrollTop = 0;
     logEmpty.hidden = true;
-    return row;
+  }
+
+  function showCard(item) {
+    const { hit, shape } = item;
+    cardUi.title.textContent = item.title;
+    cardUi.detail.textContent = hit.silhouette ? `Down · ${item.offset}`
+      : logRow(item.result).detail;
+    const weakest = shape && weakestPart([...shape.regions.values()]);
+    cardUi.weak.textContent = weakest
+      ? `Weakest · ${weakest.label} · ${weakest.hits} head-on ${weakest.hits === 1 ? 'hit' : 'hits'}` : '';
+    cardUi.diagram.innerHTML = item.diagram;
+    cardEl.hidden = false;
+    view.present(shape);
+  }
+
+  // Bot contacts get a separate indicator. A burst should never replace
+  // the player's last shot or insert imaginary damage in the outgoing log.
+  function noteIncoming(record) {
+    if (ARENA || school?.isOpen || dogfight?.active || course?.active || page.covered?.() || review.open) return;
+    const hit = describeHit(record);
+    if (!hit) return;
+    hit.damage = 0;
+    if (hit.soldier) hit.what = 'You';
+    const direction = record.travel ? new THREE.Vector3(...record.travel)
+      : record.origin ? new THREE.Vector3(...record.point).sub(new THREE.Vector3(...record.origin)) : null;
+    lastReceived = contact(hit, record, direction, appearanceAt(record), { renderer: receivedView });
+    lastReceived.weapon = prettyName(record.stamp?.weapon);
+    lastReceived.received = true;
+    lastReceived.distance = record.travelled;
+    if (!hit.soldier && record.travel) lastReceived.angles = shotAngles(null, direction, record.normal);
+    received.querySelector('b').textContent = `Hit taken · ${hit.soldier ? hit.where : lastReceived.title}`;
+    received.querySelector('.pg-diagram').innerHTML = lastReceived.diagram;
+    received.hidden = false;
+    received.classList.remove('is-past');
+    receivedView.present(lastReceived.shape);
+    receivedUntil = spotClock + 5;
   }
 
   function clearLog() {
     for (const r of rows) r.el.remove();
     rows.length = 0;
     logEmpty.hidden = false;
+    lastHit = lastReceived = null;
+    received.hidden = cardEl.hidden = true;
+    view.present(null);
+    receivedView.present(null);
   }
 
-  // --- the hit card ---------------------------------------------------------------
-  // The struck vehicle's collision model, its own small scene: every part a
-  // copy of a collision mesh in the hull's frame, coloured by the band this
-  // weapon puts it in, the struck one lit, the hit a dot and the round's last
-  // metres a line in. Seen from the round's side, a little above, and
-  // swinging gently so the depth reads.
-  const cardEl = log.querySelector('.pg-card');
-  const cardCanvas = log.querySelector('.pg-card-canvas');
-  const cardUi = { title: log.querySelector('.pg-card-title'), detail: log.querySelector('.pg-card-detail'), weak: log.querySelector('.pg-card-weak') };
-  let cardGl = null;
-  const cardModels = new WeakMap();
-  let cardLive = null;      // { model, centre, radius, view, age }
-  function cardRenderer() {
-    if (cardGl) return cardGl;
-    let renderer;
-    try {
-      renderer = remasterSideRenderer({ canvas: cardCanvas, alpha: true, antialias: true, powerPreference: 'low-power' });
-    } catch { return null; }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(cardCanvas.width, cardCanvas.height, false);
-    renderer.setClearColor(0x000000, 0);
-    const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xeafff3, 0x33423a, 2.4));
-    const key = new THREE.DirectionalLight(0xffffff, 2.6);
-    key.name = 'key';
-    scene.add(key);
-    const camera = new THREE.PerspectiveCamera(32, cardCanvas.width / cardCanvas.height, 0.05, 500);
-    cardGl = { renderer, scene, camera, key, held: null };
-    return cardGl;
-  }
-  /** The vehicle's collision parts in its own frame, built once per hull. */
-  function cardModelFor(vehicle) {
-    if (cardModels.has(vehicle)) return cardModels.get(vehicle);
-    vehicle.updateMatrixWorld(true);
-    const inv = new THREE.Matrix4().copy(vehicle.matrixWorld).invert();
-    const group = new THREE.Group();
-    const parts = [];
-    const bounds = new THREE.Box3();
-    vehicle.traverse(obj => {
-      if (!obj.isMesh || !obj.geometry?.userData?.collision) return;
-      // A collision mesh carries no normals (nothing in the world shades
-      // it); the card's lit material needs them, on a copy.
-      let geometry = obj.geometry;
-      if (!geometry.attributes.normal) {
-        geometry = geometry.clone();
-        geometry.userData = {};
-        geometry.computeVertexNormals();
-      }
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
-        color: IMMUNE, shininess: 18, transparent: true, opacity: 0.92, side: THREE.DoubleSide,
-      }));
-      _m.multiplyMatrices(inv, obj.matrixWorld);
-      _m.decompose(mesh.position, mesh.quaternion, mesh.scale);
-      mesh.updateMatrix();
-      // The part's edges, so each box reads as a box whatever its colour.
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20),
-        new THREE.LineBasicMaterial({ color: 0xc9ffe2, transparent: true, opacity: 0.45 }));
-      mesh.add(edges);
-      group.add(mesh);
-      const box = new THREE.Box3().setFromObject(mesh);
-      bounds.union(box);
-      parts.push({ mesh, defense: obj.geometry.userData.defenseMaterial, box });
-    });
-    const marker = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10),
-      new THREE.MeshBasicMaterial({ color: 0xff3b2a, depthTest: false }));
-    marker.renderOrder = 5;
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-      new THREE.LineBasicMaterial({ color: 0xff6a5a, depthTest: false }));
-    line.renderOrder = 5;
-    group.add(marker, line);
-    const centre = bounds.isEmpty() ? new THREE.Vector3() : bounds.getCenter(new THREE.Vector3());
-    const radius = bounds.isEmpty() ? 3 : Math.max(1, bounds.getBoundingSphere(new THREE.Sphere()).radius);
-    const model = { group, parts, marker, line, centre, radius };
-    cardModels.set(vehicle, model);
-    return model;
-  }
-  /** Where the round stopped on `vehicle`, seen on the card. `record` is the
-   *  impact, `incoming` the round's last direction in the world. */
-  function showCard(vehicle, record, incoming, hit) {
-    const gl = cardRenderer();
-    if (!gl || !vehicle) { cardCanvas.hidden = true; return; }
-    const model = cardModelFor(vehicle);
-    if (!model.parts.length) { cardCanvas.hidden = true; return; }
-    cardCanvas.hidden = false;
-    vehicle.updateMatrixWorld(true);
-    const inv = _m.copy(vehicle.matrixWorld).invert();
-    const point = new THREE.Vector3(...record.point).applyMatrix4(inv);
-    const dir = incoming ? incoming.clone().transformDirection(inv).normalize() : new THREE.Vector3(0, 0, 1);
-    // The struck part: the nearest of the material's parts to the point.
-    let struck = null;
-    let nearest = Infinity;
-    for (const part of model.parts) {
-      const d = part.box.distanceToPoint(point) + (part.defense === record.material ? 0 : 100);
-      if (d < nearest) { nearest = d; struck = part; }
+  // The chosen canvas moves into a native dialog. Pause only a running Range,
+  // release mouse look, and restore both states on dismissal.
+  const review = document.createElement('dialog');
+  review.className = 'pg-review';
+  review.setAttribute('aria-labelledby', 'pg-review-title');
+  review.innerHTML = `
+    <header><div><span class="pg-review-kicker"></span><h2 id="pg-review-title"></h2></div>
+      <button class="pg-btn pg-close" type="button" autofocus>Close <kbd>Esc</kbd></button></header>
+    <div class="pg-review-body">
+      <div class="pg-review-visual">
+        <div class="pg-review-scene"></div>
+        <div class="pg-review-controls">
+          <div><span>Drag to rotate</span>
+            <button class="pg-btn pg-armour" aria-pressed="false" type="button">Armour overlay</button>
+            <button class="pg-btn pg-reset" type="button">Reset view</button></div>
+          <label>Separate parts<input class="pg-spread" type="range" min="0" max="150" value="0"></label>
+          <label>Zoom<input class="pg-zoom" type="range" min="65" max="250" value="100"></label>
+        </div>
+      </div>
+      <div class="pg-review-info"><dl></dl><p class="pg-no-model" hidden>The model is unavailable for this hit.</p>
+        <section><h3>Armour regions</h3><p>Choose a region to highlight it. Select it again to show all parts.</p>
+          <div class="pg-regions"></div></section>
+      </div>
+    </div>`;
+  page.stage.appendChild(review);
+  const find = selector => review.querySelector(selector);
+  const spread = find('.pg-spread'), zoom = find('.pg-zoom');
+  let resume = false, recapture = false, inspecting = null;
+  const reviewView = () => inspecting?.received ? receivedView : view;
+
+  const degrees = angle => `${Math.abs(angle) < 0.05 ? '0.0' : angle.toFixed(1)}°`;
+  function details(item) {
+    const { hit, result, angles, shape } = item;
+    const facts = [];
+    const fact = (key, value) => facts.push(`<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`);
+    if (item.weapon) fact('Weapon', item.weapon);
+    if (hit.silhouette) fact('From centre', item.offset);
+    else fact('Damage', item.received ? 'None · practice' : `${fmtHp(hit.damage)} hp`);
+    if (hit.soldier && shape) fact('Marker', hit.where === 'body' ? 'Body contact' : 'Hit joint');
+    if (hit.max > 0) fact('HP left', `${fmtHp(Math.max(0, hit.left))} / ${fmtHp(hit.max)}`);
+    if (result) {
+      fact('Range', fmtM(result.flew));
+      fact('Flight time', fmtS(result.time));
+      fact('Drop', fmtDrop(result.drop));
+    } else if (Number.isFinite(item.distance)) fact('Distance', fmtM(item.distance));
+    if (angles?.launch != null) fact('Launch elevation', degrees(angles.launch));
+    if (angles?.impact != null) fact('Impact from normal', degrees(angles.impact));
+    if (!item.received && hit.angle != null) fact('Angle multiplier', `×${hit.angle.toFixed(2)}`);
+    find('dl').innerHTML = facts.join('');
+    find('.pg-review-info').scrollTop = find('.pg-review-body').scrollTop = 0;
+    const regions = find('.pg-regions');
+    regions.replaceChildren();
+    find('section').hidden = !shape?.regions.size;
+    if (!shape?.regions.size) return;
+    const zones = [...shape.regions.values()];
+    for (const zone of zones) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-pressed', 'false');
+      const value = item.received || zone.damage == null ? '' : `${fmtHp(zone.damage)} hp head-on`;
+      const label = zones.some(z => z !== zone && z.label === zone.label)
+        ? `${zone.label} (#${zone.defense})` : zone.label;
+      button.innerHTML = `<i style="background:#${zone.color.toString(16).padStart(6, '0')}"></i>
+        <span>${esc(label)}${zone.defense === shape.material ? ' · HIT' : ''}</span><small>${value}</small>`;
+      button.addEventListener('click', () => {
+        const active = button.getAttribute('aria-pressed') !== 'true';
+        for (const other of regions.children) other.setAttribute('aria-pressed', String(active && other === button));
+        armour.setAttribute('aria-pressed', String(active));
+        reviewView().change({ armour: active, focus: active ? zone.defense : null });
+      });
+      regions.append(button);
     }
-    // Every part priced for this round's attacker material.
-    const att = record.attacker ?? null;
-    const maxHp = vehicleMaxHp(vehicle);
-    const priced = model.parts.map(part => {
-      const damage = att == null ? null : headOn(att, part.defense);
-      const hits = hitsToDestroy(maxHp, damage);
-      const band = hitBand(hits);
-      part.mesh.material.color.setHex(band?.color ?? IMMUNE);
-      part.mesh.material.emissive.setHex(part === struck ? 0xb3281c : 0x000000);
-      part.mesh.material.opacity = part === struck ? 1 : 0.8;
-      return { defense: part.defense, hits, damage };
-    });
-    const r = model.radius;
-    model.marker.position.copy(point);
-    model.marker.scale.setScalar(r * 0.035);
-    const from = point.clone().addScaledVector(dir, -r * 0.9);
-    model.line.geometry.setFromPoints([from, point]);
-    // From the round's side, a little above, looking at the hull's middle.
-    const view = dir.clone().negate();
-    view.y = Math.max(view.y, 0) + 0.45;
-    view.normalize();
-    if (gl.held !== model.group) {
-      gl.scene.remove(...gl.scene.children.filter(c => c.isGroup));
-      gl.scene.add(model.group);
-      gl.held = model.group;
-    }
-    cardLive = { model, view, age: 0 };
-    renderCard(0);
-    const weakest = weakestPart(priced);
-    const tables = page.guns.materials;
-    cardUi.title.textContent = hit.where ? `${hit.what} · ${hit.where}` : hit.what;
-    cardUi.detail.textContent = logRow({ flew: 0, time: 0, drop: 0, expired: false, hit }, null).detail.replace(/ · 0 m · 0\.00 s$/, '');
-    if (weakest && weakest.defense !== record.material) {
-      cardUi.weak.textContent = `Weakest for this weapon: ${materialName(weakest.defense, tables)}, ${weakest.hits} ${weakest.hits === 1 ? 'hit' : 'hits'}`;
-    } else if (weakest) {
-      const n = Number.isFinite(weakest.hits) ? weakest.hits : null;
-      cardUi.weak.textContent = n ? `This is the weakest part for this weapon: ${n} head-on ${n === 1 ? 'hit' : 'hits'} to destroy` : '';
+  }
+
+  const armour = find('.pg-armour');
+  armour.addEventListener('click', () => {
+    const active = armour.getAttribute('aria-pressed') !== 'true';
+    armour.setAttribute('aria-pressed', String(active));
+    for (const button of find('.pg-regions').children) button.setAttribute('aria-pressed', 'false');
+    reviewView().change({ armour: active, focus: null });
+  });
+
+  function resetView() {
+    spread.value = 0;
+    zoom.value = 100;
+    for (const button of find('.pg-regions').children) button.setAttribute('aria-pressed', 'false');
+    const visible = reviewView().present(inspecting.shape, true);
+    find('section p').hidden = !visible;
+    find('.pg-review-controls').hidden = !visible;
+    find('.pg-review-visual').hidden = !visible;
+    for (const button of find('.pg-regions').children) button.disabled = !visible;
+    find('.pg-no-model').hidden = visible;
+    armour.hidden = !inspecting.shape?.regions.size;
+    armour.setAttribute('aria-pressed', 'false');
+    spread.parentElement.hidden = !inspecting.hit.vehicle || inspecting.shape?.appearance?.parts.length < 2;
+  }
+
+  function inspect(item) {
+    if (!item || review.open || log.hidden || arsenalOpen || school?.isOpen || page.keyboardTaken?.()) return;
+    inspecting = item;
+    recapture = page.captured ?? !!document.pointerLockElement;
+    resume = !page.paused && !!page.setPaused?.(true);
+    page.release?.();
+    find('.pg-review-kicker').textContent = item.received ? 'HIT TAKEN' : `HIT REVIEW  /  #${item.n}`;
+    find('h2').textContent = item.title;
+    find('.pg-review-scene').appendChild(item.received ? receivedCanvas : cardCanvas);
+    details(item);
+    review.showModal();
+    resetView();
+  }
+
+  function closeReview() {
+    if (!review.open) return;
+    review.close();
+    if (inspecting.received) {
+      received.prepend(receivedCanvas);
+      receivedView.present(lastReceived?.shape);
     } else {
-      cardUi.weak.textContent = 'This weapon does nothing to any part of it';
+      cardEl.prepend(cardCanvas);
+      view.present(lastHit?.shape);
     }
-    cardEl.hidden = false;
+    inspecting = null;
+    if (resume) page.setPaused(false);
+    if (recapture) page.capture?.();
   }
-  function showSoldierCard(hit) {
-    cardCanvas.hidden = true;
-    cardLive = null;
-    cardUi.title.textContent = hit.where ? `${hit.what} · ${hit.where}` : hit.what;
-    cardUi.detail.textContent = hit.silhouette ? 'down' : hit.damage > 0 ? `-${fmtHp(hit.damage)} hp` : 'no damage';
-    cardUi.weak.textContent = '';
-    cardEl.hidden = false;
-  }
-  function renderCard(dt) {
-    if (!cardLive || cardCanvas.hidden || log.hidden) return;
-    const gl = cardGl;
-    const { model, view } = cardLive;
-    cardLive.age += dt;
-    // A slow swing about the hull, so the model reads as a solid.
-    const swing = Math.sin(cardLive.age * 0.7) * 0.35;
-    _v.copy(view).applyAxisAngle(_up, swing);
-    gl.camera.position.copy(model.centre).addScaledVector(_v, model.radius * 2.6);
-    gl.camera.lookAt(model.centre);
-    gl.key.position.copy(gl.camera.position).add(_up.clone().multiplyScalar(model.radius));
-    gl.key.target = model.group;
-    gl.renderer.render(gl.scene, gl.camera);
-  }
-  const _up = new THREE.Vector3(0, 1, 0);
+  cardEl.addEventListener('click', () => inspect(lastHit));
+  received.addEventListener('click', () => inspect(lastReceived));
+  spread.addEventListener('input', () => reviewView().change({ spread: spread.valueAsNumber / 100 }));
+  zoom.addEventListener('input', () => reviewView().change({ zoom: zoom.valueAsNumber / 100 }));
+  find('.pg-reset').addEventListener('click', resetView);
+  find('.pg-close').addEventListener('click', closeReview);
+  review.addEventListener('cancel', e => { e.preventDefault(); closeReview(); });
+  review.addEventListener('keydown', e => {
+    // The browser may keep focus on Close until the next paint.
+    if (!review.open) return;
+    e.stopPropagation();
+    if (e.code === 'Escape' || e.code === 'KeyI' && !e.repeat) { e.preventDefault(); closeReview(); }
+  });
+  review.addEventListener('keyup', e => { if (review.open) e.stopPropagation(); });
+  review.addEventListener('wheel', e => { if (review.open) e.stopPropagation(); });
 
   // --- the spotter --------------------------------------------------------------
   // After a round lands, a second look at what it landed on, from a few
@@ -617,12 +688,17 @@ export function createProvingGroundPage(page) {
   spotterEl.hidden = true;
   spotterEl.innerHTML = `<div class="pg-spotter-label"><b>SPOTTER</b><span></span></div><div class="pg-spotter-cross"></div>`;
   page.stage.appendChild(spotterEl);
+  const spotButton = document.createElement('button');
+  spotButton.type = 'button';
+  spotButton.setAttribute('aria-label', 'Inspect hit');
+  spotButton.addEventListener('click', () => inspect(spot?.item));
+  spotterEl.appendChild(spotButton);
   const spotterLabel = spotterEl.querySelector('.pg-spotter-label span');
   const spotCam = new THREE.PerspectiveCamera(24, 1.6, 0.1, 800);
   let spot = null;        // { until, centre: Vector3, look: Vector3, node?, camLocal?, lookLocal? }
   const SPOT_HOLD = 4.5;
   let spotClock = 0;
-  function showSpot(centre, point, { radius = 1, label = '', node = null } = {}) {
+  function showSpot(centre, point, { radius = 1, label = '', node = null, item = null } = {}) {
     const c = centre.clone();
     const d = Math.max(3.2, radius * 2.6);
     const look = c.clone().lerp(point, 0.35);
@@ -641,6 +717,8 @@ export function createProvingGroundPage(page) {
       spotCam.lookAt(look);
       spot = { until: spotClock + SPOT_HOLD, centre: c, look };
     }
+    spot.item = item;
+    spotButton.hidden = !item || !!dogfight?.active || !!course?.active;
     spotterLabel.textContent = label;
     spotterEl.hidden = false;
     spotterEl.classList.remove('is-fading');
@@ -798,7 +876,6 @@ export function createProvingGroundPage(page) {
 
   // --- paths ------------------------------------------------------------------
   const traces = [];
-  const seen = new WeakSet();
   // The paths and their dots can be put away (T): on the firing line the
   // dots of the last rounds sit between the shooter and the plywood, and
   // the follow-up shots were hard to see past them. The log and the spotter
@@ -825,7 +902,18 @@ export function createProvingGroundPage(page) {
   const lessonKey = group => weaponName(group) ?? group;
   let lastGroup = null;
 
-  function startTrace(shot) {
+  // A launch and its impact can both precede the HUD's next frame. Keep
+  // the launch direction and the initial velocity (including platform motion)
+  // before the first flight step. Ownership stays with the firer at launch.
+  function localRound(group, stamp) {
+    return !group?.replay && (stamp?.firer != null ? stamp.firer === page.localId : page.isLocalGroup(group));
+  }
+
+  page.guns.onLaunch = (shot, aimDir) => {
+    if (localRound(shot.group, shot.stamp)) startTrace(shot, aimDir);
+  };
+
+  function startTrace(shot, aimDir) {
     const origin = shot.origin ? new THREE.Vector3(...shot.origin) : roundAt(shot, new THREE.Vector3());
     const v0 = shot.velocity ? shot.velocity.clone() : new THREE.Vector3();
     const geometry = new THREE.BufferGeometry();
@@ -839,11 +927,11 @@ export function createProvingGroundPage(page) {
     root.add(line);
     const trace = {
       shot, group: shot.group, weapon: weaponName(shot.group), origin, v0, line, positions, count: 0,
+      aimDir: aimDir?.clone() ?? v0.clone().normalize(),
       age: 0, done: false, doneAge: 0, dot: null, result: null,
     };
     addPoint(trace, origin);
     traces.unshift(trace);
-    while (traces.length > TRACE_MAX) dropTrace(traces.pop());
     // The weapon's launch, for the landing point: the speed it left at,
     // relative to the platform it left (the round inherits its hull's
     // velocity), its fall and its fuse.
@@ -895,12 +983,9 @@ export function createProvingGroundPage(page) {
     if (trace.done) return;
     trace.done = true;
     trace.doneAge = 0;
-    // The round's last direction: from its last sample to where it stopped,
-    // else its launch velocity.
-    const n = trace.count - 1;
-    const incoming = new THREE.Vector3(point.x - trace.positions[n * 3], point.y - trace.positions[n * 3 + 1], point.z - trace.positions[n * 3 + 2]);
-    if (incoming.lengthSq() < 1e-6) incoming.copy(trace.v0);
-    if (incoming.lengthSq() < 1e-6) incoming.set(0, 0, -1);
+    // Read the final velocity before the flight step recycles the round.
+    const incoming = trace.shot.velocity?.clone() ?? trace.v0.clone();
+    if (!incoming.lengthSq()) incoming.copy(point).sub(trace.origin);
     incoming.normalize();
     addPoint(trace, point);
     const flew = Math.hypot(point.x - trace.origin.x, point.z - trace.origin.z);
@@ -915,9 +1000,7 @@ export function createProvingGroundPage(page) {
     trace.dot.position.copy(point);
     trace.dot.visible = pathsOn;
     root.add(trace.dot);
-    logShot(result, trace.weapon);
-    if (result.hit?.soldier || result.hit?.silhouette) showSoldierCard(result.hit);
-    else if (result.hit && info?.record) showCard(result.hit.vehicle, info.record, incoming, result.hit);
+    logShot(result, trace, info, point, incoming);
     spotRound(result, point, info);
   }
 
@@ -930,15 +1013,15 @@ export function createProvingGroundPage(page) {
       const t = info.target;
       const rings = new THREE.Vector3(t.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height * (1 - 185 / 330), t.z);
       const centre = new THREE.Vector3(t.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height / 2, t.z);
-      showSpot(centre, point, { radius: 1.1, label: `${t.name} ${t.range} m · ${spotWords(point.toArray(), rings.toArray())}` });
+      showSpot(centre, point, { radius: 1.1, item: lastHit, label: `${t.name} ${t.range} m · ${spotWords(point.toArray(), rings.toArray())}` });
       return;
     }
     if (hit?.vehicle) {
       const node = hit.vehicle;
       const centre = node.getWorldPosition(new THREE.Vector3());
-      const radius = cardModels.get(node)?.radius ?? 3;
+      const radius = lastHit?.shape?.radius ?? 3;
       centre.y += radius * 0.3;
-      showSpot(centre, point, { radius, node, label: `${hit.what} · ${hit.where}${hit.damage > 0 ? ` · -${fmtHp(hit.damage)} hp` : ''}` });
+      showSpot(centre, point, { radius, node, item: lastHit, label: `${hit.what} · ${hit.where}${hit.damage > 0 ? ` · -${fmtHp(hit.damage)} hp` : ''}` });
       return;
     }
     if (hit || result.expired) return;
@@ -949,23 +1032,21 @@ export function createProvingGroundPage(page) {
       const centre = new THREE.Vector3(t.x, PG.FLOOR + SILHOUETTE.postHeight + SILHOUETTE.height / 2, t.z);
       showSpot(centre, point, { radius: 1.6, label: `${t.name} ${t.range} m · ${missWords(point.toArray(), mark.base.toArray())}` });
     } else {
-      const radius = cardModels.get(mark.node)?.radius ?? 3;
+      const radius = view.radiusOf(mark.node) ?? 3;
       const centre = mark.base.clone();
       centre.y += radius * 0.3;
       showSpot(centre, point, { radius: radius * 1.3, label: `${prettyName(mark.node.name.replace(/_\d+$/, ''))} · ${missWords(point.toArray(), mark.base.toArray())}` });
     }
   }
 
-  /** The round that ended at `point`, among the paths still flying for `group`. */
-  function traceFor(group, point) {
-    let best = null;
-    let bestD = Infinity;
-    for (const trace of traces) {
-      if (trace.done || trace.group !== group) continue;
-      const d = roundAt(trace.shot, _at).distanceTo(point);
-      if (d < bestD) { best = trace; bestD = d; }
-    }
-    return bestD < 80 ? best : null;
+  // map.html gives each launch a fresh stamp. The impact carries the very
+  // same object, so a round already logged on the plywood cannot steal
+  // a later round's trace when it meets the floor. An unstamped round has
+  // its head on the contact point when the flight code calls onImpact.
+  function traceFor(record, point) {
+    return traces.find(t => !t.done && t.group === record.firerGroup && (record.stamp
+      ? t.shot.stamp === record.stamp
+      : !t.shot.stamp && roundAt(t.shot, _at).distanceToSquared(point) < 1e-8));
   }
 
   /** What a landed round met: `{ what, where, damage, left, max, angle,
@@ -974,85 +1055,97 @@ export function createProvingGroundPage(page) {
     if (record.kind === 'endOfLife') return null;
     const damage = record.damage ?? 0;
     const tables = page.guns.materials;
-    const material = materialName(record.material, tables);
+    const material = record.material == null ? 'body' : materialName(record.material, tables);
     if (record.target != null) {
-      return { what: 'soldier', where: record.bone ?? null, damage, soldier: true };
+      return { what: 'soldier', where: bodyRegion(record.bone), damage, soldier: true };
     }
     const vehicle = record.owner >= 0 ? page.level.vehicleDamage?.get(record.owner) : null;
-    if (!vehicle) return null;
-    const node = page.damageVisuals?.get(record.owner)?.node;
-    const label = prettyName(node?.name?.replace(/_\d+$/, '') ?? vehicle.name ?? 'vehicle');
+    const node = record.owner >= 0 ? page.damageVisuals?.get(record.owner)?.node : null;
+    if (!vehicle && !node) return null;
+    const label = prettyName(node?.name?.replace(/_\d+$/, '') ?? vehicle?.name ?? 'vehicle');
     return {
       what: label, where: material, damage,
-      left: vehicle.armor?.hitPoints ?? 0, max: vehicle.armor?.maxHitPoints ?? 0,
+      left: vehicle?.armor?.hitPoints ?? 0, max: vehicle?.armor?.maxHitPoints ?? 0,
       angle: record.incidence ?? null, soldier: false, vehicle: node ?? null,
     };
   }
 
-  // The page's own impact handler prices the round first; this reads after.
+  function appearanceAt(record) {
+    const node = record.target != null ? page.soldierModel?.(record.target, record.seated)
+      : page.damageVisuals?.get(record.owner)?.node;
+    return captureAppearance(node);
+  }
+
+  // Capture before damage can swap a wreck or detach a killed bot's rig.
+  // Read HP after the page has handled the contact.
   const pageImpact = page.guns.onImpact;
   page.guns.onImpact = (record, hit) => {
+    const local = localRound(record.firerGroup, record.stamp);
+    const point = local && new THREE.Vector3(...record.point);
+    const trace = local && traceFor(record, point);
+    const appearance = trace && record.kind !== 'endOfLife' ? appearanceAt(record) : null;
     pageImpact?.(record, hit);
-    if (!page.isLocalGroup(record.firerGroup)) return;
-    const point = new THREE.Vector3(...record.point);
-    const trace = traceFor(record.firerGroup, point);
     if (!trace) return;
-    finishTrace(trace, point, { expired: record.kind === 'endOfLife', hit: describeHit(record), record });
+    // The flight step ran to the end of the tick, but the record's distance
+    // stops at contact. Subtract the unused part of that step from the clock.
+    const { shot } = trace;
+    const excess = shot.travelled - record.travelled;
+    const speed = shot.velocity?.length();
+    const age = (shot.age ?? trace.age) - (excess > 0 && speed > 0 ? excess / speed : 0);
+    if (crossedSilhouette(trace, point, age)) return;
+    finishTrace(trace, point, { expired: record.kind === 'endOfLife', hit: describeHit(record), record, appearance });
   };
 
   // The silhouette range (`proving-targets.js`), built with the floor.
   let silhouettes = null;
-  const _prev = new THREE.Vector3();
 
-  /** New rounds of the player's, sampled along their paths; one gone from
-   *  the guns with no impact ran out its fuse where it was last seen. A
-   *  step that crosses a standing silhouette knocks it and ends the path
-   *  there: the plywood is the page's, not the world's, so the round itself
-   *  flies on. */
+  // Test every segment including the last one, which the flight code
+  // removes from its lists before the next frame. The plywood stops the
+  // Range's trace only. The game round itself keeps flying.
+  function crossedSilhouette(trace, point, age) {
+    const from = trace.age;
+    trace.age = Math.max(from, age);
+    if (!silhouettes) return false;
+    const n = (trace.count - 1) * 3;
+    const prev = trace.positions.subarray(n, n + 3);
+    const knocked = silhouettes.hits(prev, point.toArray());
+    if (!knocked) return false;
+    const t = knocked.target;
+    // The board lies in a plane of constant z.
+    trace.age = from + (trace.age - from) * (t.z - prev[2]) / (point.z - prev[2]);
+    finishTrace(trace, new THREE.Vector3(...knocked.point),
+                { hit: { what: t.name, where: `${t.range} m`, damage: 1, silhouette: true, soldier: false }, target: t });
+    return true;
+  }
+
   function sampleRounds() {
-    const live = new Set();
-    for (const list of [page.guns.projectiles, page.guns.tracers]) {
-      for (const shot of list ?? []) {
-        if (!shot?.mesh || !page.isLocalGroup(shot.group)) continue;
-        live.add(shot);
-        if (!seen.has(shot)) {
-          seen.add(shot);
-          startTrace(shot);
-        }
-      }
-    }
+    const live = new Set(page.guns.projectiles);
+    for (const shot of page.guns.tracers ?? []) live.add(shot);
     for (const trace of traces) {
       if (trace.done) continue;
       if (live.has(trace.shot)) {
-        trace.age = trace.shot.age ?? trace.age;
         roundAt(trace.shot, _at);
-        if (silhouettes && trace.count > 0) {
-          const n = trace.count - 1;
-          _prev.set(trace.positions[n * 3], trace.positions[n * 3 + 1], trace.positions[n * 3 + 2]);
-          const knocked = silhouettes.hits([_prev.x, _prev.y, _prev.z], [_at.x, _at.y, _at.z]);
-          if (knocked) {
-            const t = knocked.target;
-            finishTrace(trace, new THREE.Vector3(...knocked.point),
-                        { hit: { what: t.name, where: `${t.range} m`, damage: 1, silhouette: true, soldier: false }, target: t });
-            continue;
-          }
-        }
-        addPoint(trace, _at);
+        if (!crossedSilhouette(trace, _at, trace.shot.age ?? trace.age)) addPoint(trace, _at);
       } else {
         // Recycled without an impact: the fuse, mid-air.
         const n = trace.count - 1;
-        const p = new THREE.Vector3(trace.positions[n * 3], trace.positions[n * 3 + 1], trace.positions[n * 3 + 2]);
+        const p = new THREE.Vector3().fromArray(trace.positions, n * 3);
         finishTrace(trace, p, { expired: true });
       }
+    }
+    // Limit the history, never discard a round still in flight in a burst.
+    for (let i = traces.length - 1; i >= TRACE_MAX; i--) {
+      if (traces[i].done) dropTrace(traces.splice(i, 1)[0]);
     }
   }
 
   function clearTraces() {
     for (const trace of traces) dropTrace(trace);
     traces.length = 0;
+    closeReview();
     clearLog();
-    cardEl.hidden = true;
-    cardLive = null;
+    spot = null;
+    spotterEl.hidden = true;
   }
 
   // --- the weapon in hand -------------------------------------------------------
@@ -1278,7 +1371,7 @@ export function createProvingGroundPage(page) {
       <div class="pg-arsenal-foot">
         <span class="pg-log-btns">
           <button type="button" class="pg-btn pg-paths-toggle" aria-pressed="true"><i></i><span>PATHS</span><kbd>T</kbd></button>
-          <button type="button" class="pg-btn pg-mesh-toggle" aria-pressed="false"><i></i><span>COLLISION MESH</span><kbd>H</kbd></button>
+          <button type="button" class="pg-btn pg-mesh-toggle" aria-pressed="false"><i></i><span>MESH</span><kbd>H</kbd></button>
         </span>
         <span class="pg-foot-keys"><kbd>X</kbd> stand where you aim <kbd>U</kbd> landing point <kbd>J</kbd> clear <kbd>B</kbd> close</span>
       </div>
@@ -1514,7 +1607,8 @@ export function createProvingGroundPage(page) {
     if (course?.key(e)) return;
     // The range's own keys are for the floor, which the arena has not got.
     if (ARENA) return;
-    if (e.code === 'KeyH') showZones(!zonesOn);
+    if (e.code === 'KeyI') inspect(e.shiftKey ? lastReceived : lastHit ?? lastReceived);
+    else if (e.code === 'KeyH') showZones(!zonesOn);
     else if (e.code === 'KeyU') predictOn = !predictOn;
     else if (e.code === 'KeyJ') clearTraces();
     else if (e.code === 'KeyB') openArsenal();
@@ -1941,8 +2035,8 @@ export function createProvingGroundPage(page) {
     if (built && wantSchool != null && !held) { openSchool(wantSchool || null); wantSchool = null; }
     // Under the minimap, whose box the HUD sizes.
     const mm = document.getElementById('minimap');
-    const top = mm && !mm.hidden && mm.offsetHeight ? mm.offsetTop + mm.offsetHeight + 10 : 44;
-    if (top !== logTop) { logTop = top; log.style.top = `${top}px`; }
+    const top = mm && !mm.hidden && mm.offsetHeight ? mm.offsetTop + mm.offsetHeight + 28 : 44;
+    if (top !== logTop) { logTop = top; log.style.setProperty('--pg-log-top', `${top}px`); }
     if (queued) {
       const ready = page.soldier && !page.soldierDead && !page.occupancy;
       if (ready || --queued.tries <= 0) {
@@ -1968,7 +2062,8 @@ export function createProvingGroundPage(page) {
     silhouettes?.tick(dt);
     spotTick(dt);
     stockBench(dt);
-    renderCard(dt);
+    if (!log.hidden && !review.open) view.draw(dt);
+    if (lastReceived) received.classList.toggle('is-past', spotClock >= receivedUntil);
     const group = currentGroup();
     setText(ui.weapon, prettyName(weaponName(group)) || '-');
     const r = rangefinder();
@@ -2014,6 +2109,7 @@ export function createProvingGroundPage(page) {
     planes, setPlane, get plane() { return templateOf(myPlane()); },
     get seatedIn() { return page.occupancy?.root ? templateOf(page.occupancy.root) : null; },
     noteImpact: (record, firerId) => dogfight?.noteImpact(record, firerId),
+    noteIncoming,
     clearTraces,
     showZones,
     openArsenal,
@@ -2042,20 +2138,7 @@ export function createProvingGroundPage(page) {
         attacker: attackerOf(currentGroup()),
       };
     },
-    /** For the tests: the card drawn now, and how many of its pixels carry
-     *  anything (a model that draws nothing reads 0). */
-    cardSnapshot: () => {
-      if (!cardGl || !cardLive) return null;
-      renderCard(0);
-      const gl = cardGl.renderer.getContext();
-      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
-      const px = new Uint8Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      let lit = 0;
-      for (let i = 3; i < px.length; i += 4) if (px[i] > 0) lit++;
-      return { width: w, height: h, lit, parts: cardLive.model.parts.length, radius: cardLive.model.radius,
-               centre: cardLive.model.centre.toArray(), camera: cardGl.camera.position.toArray() };
-    },
+    cardSnapshot: () => reviewView().pixels(),
     /** For the tests: the landing point's answer now. */
     predictNow: () => ({ visible: marker.visible, position: marker.position.toArray() }),
   };

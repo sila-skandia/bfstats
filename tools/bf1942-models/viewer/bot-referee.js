@@ -288,7 +288,8 @@ export function lineOfSight(collider, from, to) {
  *    `onEject(bot, weapon)` (the clip of an `ejectClipTime` weapon has left it),
  *    `launchRound(bot, stats)` (true: the caller put this
  *    round in flight and bills its landing, so it is not resolved here; the
- *    page's rocket launchers, the runner has none), `onHit(bot, hit)`,
+ *    page's rocket launchers, the runner has none), `onRound(bot, stats,
+ *    round, hit)` (one instant ray, with its body contact or null), `onHit(bot, hit)`,
  *    `damageTarget(hit, bot, at)` (true: the caller billed a non-bot target),
  *    `damageHull(bot, damage, opts)` (true: a mounted bot's hull took it),
  *    `defaultAttackerPos()`, `onHurt(bot, lost)`, `onDeath(bot, attackerId,
@@ -1453,7 +1454,7 @@ export function createBotReferee(env) {
                                       deviationIndex(botInputIndex(bot), barrels, barrel), stats?.reach ?? null);
       // The round is an object of its own in the game, and its script
       // sounds where it flies (ledger SND-19, SND-37): a passing crack.
-      env.onRound?.(bot, stats, referee.lastRound);
+      env.onRound?.(bot, stats, referee.lastRound, hit);
       if (!hit) continue;
       bot.recordHit(hit.targetId);
       env.onHit?.(bot, hit);
