@@ -142,10 +142,10 @@ export function followLead(lead, sample) {
 // the lead takes the change back only at its filter's pace, so the drawn
 // clock ran 30-70 ms ahead of retail's for about a second, every ten seconds
 // or so (lab, 100 ms round trip).
-export function clientClockShift({ tick, acked, sent, pageNow }) {
+export function clientClockShift({ tick, acked, sent, pageNow, pending = Math.max(0, sent - acked) }) {
   if (!Number.isInteger(tick) || !Number.isInteger(acked) || !Number.isInteger(sent)
       || !Number.isFinite(pageNow)) return null;
-  return (tick + Math.max(0, sent - acked)) / SERVER_TICK_HZ - pageNow;
+  return (tick + pending) / SERVER_TICK_HZ - pageNow;
 }
 /** `followLead`'s filter for the shift: a share of each sample, a jump taken
  *  whole (a round restart resets the tick; a hitch, a respawn after a long
@@ -174,6 +174,20 @@ export function nlerpQ(a, b, k) {
   return q.map((v) => v / n);
 }
 
+// Keep angular speed constant through a large change in heading. For almost
+// identical samples, normalized lerp avoids dividing by a very small sine.
+export function slerpQ(a, b, k) {
+  if (k === 0) return a;
+  if (k === 1) return b;
+  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  if (Math.abs(dot) > 0.9995) return nlerpQ(a, b, k);
+  const angle = Math.acos(Math.abs(dot));
+  const scale = 1 / Math.sin(angle);
+  const x = Math.sin((1 - k) * angle) * scale;
+  const y = Math.sin(k * angle) * scale * (dot < 0 ? -1 : 1);
+  return [x * a[0] + y * b[0], x * a[1] + y * b[1], x * a[2] + y * b[2], x * a[3] + y * b[3]];
+}
+
 export const qMul = (a, b) => [
   a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
   a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -198,4 +212,87 @@ export function extrapolateQ(a, b, k) {
   const r = qMul(b, qConj(a));
   if (Math.abs(r[3]) < Math.SQRT1_2) return b;
   return qMul(qPow(r, k), b);
+}
+
+// Transform a point by a unit quaternion, without introducing a scene
+// dependency in the relay reader.
+function rotated(q, x, y, z) {
+  const a = 2 * (q[1] * z - q[2] * y);
+  const b = 2 * (q[2] * x - q[0] * z);
+  const c = 2 * (q[0] * y - q[1] * x);
+  return [x + q[3] * a + q[1] * c - q[2] * b,
+          y + q[3] * b + q[2] * a - q[0] * c,
+          z + q[3] * c + q[0] * b - q[1] * a];
+}
+
+// A local walker is ahead of the remote draw by interpolationTime. Bring
+// only the ship underfoot and objects travelling with it to that time.
+// A 15 m/s deck at the initial 200 ms delay otherwise trails by 3 m.
+export function createDeckDraw(tracks, sample) {
+  const identity = [0, 0, 0, 1];
+  let deck = null;
+  return {
+    step(id, reach, fresh, now, t, lead) {
+      if (t == null || (deck && tracks.get(deck.id) !== deck.track)) deck = null;
+      if (t == null) return null;
+      if (id != null && deck?.id !== id && tracks.has(id)) {
+        deck = { id, track: tracks.get(id), reach: Math.max(60, reach), weight: fresh ? 1 : 0,
+                 now, lastOn: now, offset: [0, 0, 0], spin: identity };
+      }
+      if (!deck) return null;
+      const d = deck;
+      if (id === d.id) d.lastOn = now;
+      // Keep a jump on board. Ease boarding and departure over one second.
+      const dt = Math.max(0, now - d.now);
+      d.now = now;
+      const weight = Math.max(0, Math.min(1, d.weight + (now - d.lastOn < 1.5 ? dt : -dt)));
+      if (!weight && now - d.lastOn >= 1.5) { deck = null; return null; }
+      const at = sample(d.id, t), before = sample(d.id, t - 0.4);
+      if (!at || !before) { deck = null; return null; }
+      // At 30 Hz, a 16-record ring may retain less than 400 ms behind a
+      // delayed draw. Measure the span actually available.
+      const span = Math.max(1 / SERVER_TICK_HZ, at.at - before.at);
+      const v = [(at.x - before.x) / span, (at.y - before.y) / span, (at.z - before.z) / span];
+      // Reject discontinuities, then ease noisy speed and turn measurements.
+      if (Math.hypot(...v) > 50) v.fill(0);
+      const delta = qMul(at.q, qConj(before.q));
+      const turn = Math.abs(delta[3]) < Math.cos(0.15) ? identity : qPow(delta, lead / span);
+      const ease = d.at ? 1 - Math.exp(-4 * dt) : 1;
+      const shift = [0, 0, 0];
+      for (let i = 0; i < 3; i++) {
+        const prior = d.offset[i] * d.weight;
+        d.offset[i] += (v[i] * lead - d.offset[i]) * ease;
+        shift[i] = d.offset[i] * weight - prior;
+      }
+      d.spin = slerpQ(d.spin, turn, ease);
+      d.turn = slerpQ(identity, d.spin, weight);
+      d.weight = weight;
+      d.at = at;
+      d.v = v;
+      d.t = t;
+      return shift;
+    },
+
+    carry(id, xf, t) {
+      const d = deck;
+      if (!d || !xf || !d.weight || tracks.get(d.id) !== d.track || Math.abs(t - d.t) > 0.05) return xf;
+      const { at, v, weight, offset } = d;
+      const dx = xf.x - at.x, dy = xf.y - at.y, dz = xf.z - at.z;
+      let speed = xf.speed;
+      if (id !== d.id) {
+        const [x, y, z] = rotated(qConj(at.q), dx, dy, dz);
+        if (y < -30 || y > 50 || x * x + z * z > d.reach * d.reach) return xf;
+        // A passing aircraft can be in the deck's bounds for a few frames.
+        const before = sample(id, t - 0.2);
+        if (!before) return xf;
+        const vx = (xf.x - before.x) / 0.2 - v[0], vy = (xf.y - before.y) / 0.2 - v[1];
+        const vz = (xf.z - before.z) / 0.2 - v[2];
+        if (Math.hypot(vx, vy, vz) > 8) return xf;
+        speed = Math.hypot(vx, vz);
+      }
+      const [x, y, z] = rotated(d.turn, dx, dy, dz);
+      return { ...xf, x: at.x + x + offset[0] * weight, y: at.y + y + offset[1] * weight,
+               z: at.z + z + offset[2] * weight, q: qMul(d.turn, xf.q), speed };
+    },
+  };
 }

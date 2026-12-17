@@ -181,6 +181,7 @@ export class KitAmmo {
 
   /** A new life: a new kit, nothing carried over. */
   reset() {
+    this.serverSupplyUntil = 0;
     this.#entries.clear();
   }
 
@@ -230,7 +231,7 @@ export class KitAmmo {
    *  with no row is one its owner never raised, and comes up full on its first
    *  raise here as it would have there. */
   adopt(rows) {
-    this.#entries.clear();
+    this.reset();
     for (const row of rows ?? []) {
       if (!row?.name) continue;
       const entry = new AmmoEntry(row.name, null);

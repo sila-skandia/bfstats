@@ -124,3 +124,35 @@ export function hideOutsideView(camera, roots) {
   if (!hidden) return null;
   return () => { for (const child of hidden) child.visible = true; };
 }
+
+/**
+ * Remote foot rigs have no reliable bind-pose bounds (pose-compose.js).
+ * Use the same conservative volume as the local bots, including prone
+ * poses and gear. Seat bodies belong to hulls and are outside this pass.
+ * Hide just the rig for the main draw, leaving the slot's visibility,
+ * animation, sounds and collision capsules alone.
+ */
+export function hideRemoteBodies(camera, root) {
+  lastHidden = 0;
+  if (!enabled || !camera?.projectionMatrix || !root?.children.length) return null;
+  camera.updateMatrixWorld();
+  root.updateWorldMatrix(true, false);
+  _viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  _frustum.setFromProjectionMatrix(_viewProj);
+  _sphere.radius = 3.5;
+  let hidden = null;
+  for (const body of root.children) {
+    if (!body.visible || !body.userData.remoteFootBody || !body.children.length) continue;
+    _sphere.center.copy(body.position).applyMatrix4(root.matrixWorld);
+    _sphere.center.y += 1;
+    if (_frustum.intersectsSphere(_sphere)) continue;
+    for (const rig of body.children) {
+      if (!rig.visible) continue;
+      rig.visible = false;
+      (hidden ??= []).push(rig);
+    }
+  }
+  lastHidden = hidden?.length ?? 0;
+  if (!hidden) return null;
+  return () => { for (const rig of hidden) rig.visible = true; };
+}

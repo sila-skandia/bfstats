@@ -633,7 +633,8 @@ export function createRoundEnd(page) {
     sprite: name => page.sprite?.(name) ?? null,
   });
 
-  function open(round) {
+  function open(round, refresh = false) {
+    const previous = refresh ? roundEnd.model : null;
     const result = debriefingOf({ winner: round.winner, victoryType: round.victoryType,
                                   localTeam: page.localTeam(),
                                   objective: round.gamePlayMode === GAME_PLAY_MODE.objective });
@@ -647,7 +648,7 @@ export function createRoundEnd(page) {
     if (!page.roomJoined) {
       round.giveMedals?.(everyone.filter(p => p.key != null).map(p => ({ id: p.key, team: p.team })));
     }
-    const players = bestPlayers(everyone);
+    const players = previous?.players ?? bestPlayers(everyone);
     const vars = debriefingVars(plate.variables(), {
       title: words.title,
       tickets: page.tickets?.() ?? null,
@@ -655,15 +656,18 @@ export function createRoundEnd(page) {
     });
     roundEnd.model = { result, words, players, vars, winner: round.winner, victoryType: round.victoryType,
                        reason: round.endReason, music: result?.music ?? null };
-    page.clearWorld?.();
+    if (!refresh) page.clearWorld?.();
     roundEnd.shown = true;
     openedFor = round;
     // A campaign mission ends on the single-player plate instead, which
     // applies the campaign's score rule (campaign-debriefing.js).
     if (page.campaign) page.campaign.show(roundEnd.model, round);
     else plate.show(roundEnd.model);
-    page.releasePointer?.();
-    if (result?.music) page.playRoundMusic?.(result.music);
+    if (!refresh) page.releasePointer?.();
+    if (previous?.music !== result?.music) {
+      if (previous?.music) page.stopRoundMusic?.();
+      if (result?.music) page.playRoundMusic?.(result.music);
+    }
   }
 
   function close() {
@@ -685,6 +689,8 @@ export function createRoundEnd(page) {
     if (!round) return;
     if (!roundEnd.shown && round.status === 'endGame') open(round);
     if (!roundEnd.shown) return;
+    if (page.roomJoined && round.status === 'endGame'
+        && (roundEnd.model.winner !== round.winner || roundEnd.model.victoryType !== round.victoryType)) open(round, true);
     // In a room the restart is the server's row, which turns the round back
     // to Playing; the screen waits for it rather than restarting here.
     if (round.restartDue() && !page.roomJoined) {

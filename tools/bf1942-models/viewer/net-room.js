@@ -8,6 +8,9 @@ import * as THREE from 'three';
 import { createRoomClient } from './netcode-client.js';
 import { createRelayClient, VIEW_PITCH_PER_AIM } from './net-relay.js';
 import { createServerStatics } from './server-statics.js';
+import { createKitSync } from './relay-kit-ammo.js';
+import { glbJson } from './tank-launchers.js';
+import { fetchFirst, weaponUrls } from './pose-bases.js';
 import { createRemoteRounds } from './net-remote-rounds.js';
 import { createHandRounds } from './net-hand-rounds.js';
 import { createRemoteRenderer, heldHullIds } from './netcode-render.js';
@@ -16,7 +19,7 @@ import { fireArmsOrder, reconcileGun } from './gun-sync.js';
 import { createServerEntities } from './server-entities.js';
 import { createServerSpawnGroups, knownGroups } from './server-spawn-groups.js';
 import { deltaRotation } from './correction-blend.js';
-import { CORRECTION_Y_TOLERANCE, createAimReconciler, createHullReconciler, createReconciler } from './netcode-reconcile.js';
+import { CORRECTION_Y_TOLERANCE, createAimReconciler, createHullReconciler, createPredictionGuard, createReconciler } from './netcode-reconcile.js';
 import { classifyRoot, DRIVE_KINDS, surveyVehicle } from './seat-survey.js';
 import { heldSlotsOf } from './spawned-craft.js';
 import { turnCarriedRunningGear } from './carried-wheels.js';
@@ -29,7 +32,7 @@ import { createInputPacer } from './input-pace.js';
 import { createInputIndex } from './input-index.js';
 import { createStatusMessage, stepStatusMessage } from './status-message.js';
 import { closeNotice, createRoomHostClient, joinExtras, roomStore } from './room-host-client.js';
-import { indexRelayCopies, indexSceneCopies } from './relay-copies.js';
+import { indexRelayCopies, indexSceneCopies, relayCopiesByTemplate } from './relay-copies.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -397,8 +400,8 @@ export function createNetRoom(page) {
   // the plan the module hands back.
   room.netReconciler = null;
   const netTickPoses = [];
-  /** Numbers per tick in `netTickPoses` (local-look.js capturePresentationTick). */
-  const TICK_POSE = 31;
+  /** Entries per tick in `netTickPoses` (local-look.js capturePresentationTick). */
+  const TICK_POSE = 32;
   /** The seated rig's axis angles at the end of each tick ride
    *  `SEAT_AIM_SLOTS` numbers of a tick's pose from offset 15 (NaN past the
    *  rig's axes); its speed registers, held inputs and HP-15 scale ride
@@ -408,6 +411,7 @@ export function createNetRoom(page) {
   room.netLastCorrection = null;
   room.netCorrectionCount = 0;
   room.netHardCorrectionCount = 0;
+  room.netReplays = room.netRecoveries = 0;
   /** The last twelve corrections worth seeing (netJumps), for `__net().jumps`. */
   room.netJumps = [];
   /** Per acknowledged tick, the server's own view advance split into its body
@@ -597,6 +601,11 @@ export function createNetRoom(page) {
    *  another of the server's vehicles. */
   const RELAY_BIND = 25;
   const relayBound = new Map(); // levelNode -> room id
+  function relayCandidates(want) {
+    const index = hullIndex();
+    index.byTemplate ??= relayCopiesByTemplate(index.byLevel, node => page.templateNameOf(node));
+    return index.byTemplate.get(want) ?? [];
+  }
   function relayNodeFor(v) {
     const pose = room.roomClient?.remoteVehicle?.(v.id);
     if (!pose || !v.template) return null;
@@ -606,16 +615,8 @@ export function createNetRoom(page) {
     // the nearest free copy stands in and is moved to the server's pose.
     let best = null;
     let bestD = Infinity;
-    for (const [levelNode, node] of hullIndex().byLevel) {
+    for (const [levelNode, node] of relayCandidates(want)) {
       if (relayBound.has(levelNode) && relayBound.get(levelNode) !== v.id) continue;
-      if (String(page.templateNameOf(node) || '').toLowerCase() !== want) continue;
-      // The hull itself, not a part of it: every node under a placed
-      // Sherman carries its control tag (lodSherman, ShermanComplex,
-      // ShermanEntry, ShermanEngine ...), and the nearest of those to the
-      // server's pose bound a hull to its entry point, a node with no seats
-      // and no drive: the page boarded a "Sherman" that never moved while the
-      // server's drove off (live, 2026-10-16).
-      if (String(page.templateNameOf(node.parent) || '').toLowerCase() === want) continue;
       node.updateWorldMatrix(true, false);
       const e = node.matrixWorld.elements;
       const d = (e[12] - pose.x) ** 2 + (e[13] - pose.y) ** 2 + (e[14] - pose.z) ** 2;
@@ -657,9 +658,7 @@ export function createNetRoom(page) {
     const want = String(v.template).toLowerCase();
     let best = null;
     let bestD = Infinity;
-    for (const [levelNode, node] of hullIndex().byLevel) {
-      if (String(page.templateNameOf(node) || '').toLowerCase() !== want) continue;
-      if (String(page.templateNameOf(node.parent) || '').toLowerCase() === want) continue;
+    for (const [levelNode, node] of relayCandidates(want)) {
       if (node === drivenLevelNode || node === page.occupancy?.root) continue;
       node.updateWorldMatrix(true, false);
       const e = node.matrixWorld.elements;
@@ -1608,8 +1607,8 @@ export function createNetRoom(page) {
     room.serverEntities = null;
     room.roomClient?.close();
     room.roomClient = null;
+    resetPrediction();
     room.netReconciler = null;
-    netTickPoses.length = 0;
     room.netLastCorrection = null;
     room.netJumps.length = 0;
     room.netAckTrace.length = 0;
@@ -1710,6 +1709,8 @@ export function createNetRoom(page) {
       comms.playerChat(who(row.slot), row.text, { teamOnly: !!row.team });
     } else if ((row.type === 'team' || row.type === 'join') && row.slot != null
                && (row.team === 1 || row.team === 2)) {
+      // The initial roster describes players already on the field.
+      if (relayUrl && !client.worldReady?.()) return;
       // A player took a side (client event 0x36): `name joined the axis
       // team`, to everyone, the player's own page included. A room's join
       // row carries the side the room gave the newcomer.
@@ -1790,7 +1791,11 @@ export function createNetRoom(page) {
   room.sendChat = (text, team = false) => {
     const client = room.roomClient;
     if (!room.roomJoined || typeof client?.chat !== 'function' || !String(text ?? '').trim()) return false;
-    if (relayUrl) client.chat(text, team);
+    if (relayUrl) {
+      // Match the 63 single-byte characters other players will receive.
+      text = Array.from(String(text)).slice(0, 63).join('').replace(/[^ -~\u00a0-\u00ff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/gu, '?');
+      client.chat(text, team);
+    }
     else if (sayQueue.add({ text, team: !!team }, sayNow())) pumpSay();
     const side = client.hello?.team ?? 0;
     const me = { id: client.slot, key: `slot:${client.slot}`, name: room.roomName, team: side, local: true };
@@ -1867,6 +1872,7 @@ export function createNetRoom(page) {
    *  `createHullReconciler`). Against the present pose instead, the round
    *  trip read as error: 2 m at 12 m/s, the hull dragged back as it drove. */
   const hullLedger = createHullReconciler();
+  const hullGuard = createPredictionGuard();
   /** Word serial -> the driven drive's `tickId` that word's tick ran as, for
    *  `TrackedVehicle.rewind`. */
   const hullTickOfSeq = new Map();
@@ -2144,7 +2150,10 @@ export function createNetRoom(page) {
     // again starts fresh.
     if (!relayUrl && occ.activeSeatId !== occ.rootId) { room.netHullRoot = null; return; }
     const id = netVehicleIdFor(occ.root);
-    const pose = id != null ? room.roomClient.remoteVehicle(id) : null;
+    const ack = room.roomClient.selfPlayer?.()?.ack ?? 0;
+    const acked = room.roomClient.selfHull?.();
+    const exact = acked && acked.id === id && acked.ack === ack ? acked : null;
+    const pose = (relayUrl && exact) || (id != null ? room.roomClient.remoteVehicle(id) : null);
     if (!pose) return;
     // Just seated: the page's parked copy can stand a metre or two from the
     // server's hull and holds no prediction yet, so it starts from the
@@ -2154,12 +2163,20 @@ export function createNetRoom(page) {
     // A drive that has gone non-finite is put back where the server has it.
     const lost = !Number.isFinite(st.position.x + st.position.y + st.position.z);
     if (lost) room.netHullBad = (room.netHullBad ?? 0) + 1;
-    if (fresh || lost) {
+    function startHull() {
+      hullGuard.reset();
+      if (relayUrl) {
+        if (occ.drive.shipDrive) occ.drive.recordPrediction = true;
+        room.netReconciler?.reset();
+        page.snapPresentation?.();
+        netTickPoses.length = 0;
+      }
       hullLedger.reset();
       hullTickOfSeq.clear();
       st.position.set(pose.x, pose.y, pose.z);
       if (pose.q && st.orientation) st.orientation.set(pose.q[0], pose.q[1], pose.q[2], pose.q[3]);
-      st.velocity?.set(0, 0, 0);
+      if (relayUrl && exact?.v) st.velocity?.set(...exact.v);
+      else st.velocity?.set(0, 0, 0);
       // A ship taken as she runs on keeps her way: the room keeps her one
       // drive (`server/room-ships.mjs` `takeHelm`), and a page that started
       // her from rest was half a metre behind at every ack while its own
@@ -2168,18 +2185,16 @@ export function createNetRoom(page) {
       // The drive's wheels stand on the ground at the pose it was put in
       // (`TrackedVehicle.reanchor`), not on the parked copy's.
       occ.drive.reanchor?.({ rest: true });
+      if (relayUrl && exact?.body) occ.drive.adopt?.(exact.body);
       room.netHullSnaps = (room.netHullSnaps ?? 0) + 1;
       room.netHullCorrection = { id, error: 0, acked: null };
-      return;
     }
+    if (fresh || lost) return startHull();
     // The tick the server's state describes: the newest it acknowledged. The
     // ack row carries the hull's own state at that tick, the
     // whole of what the retail client's readControlObjectState sets:
     // position, rotation and velocity. The newest transform row stands in
     // for an older relay's ack, without a velocity.
-    const ack = room.roomClient.selfPlayer?.()?.ack ?? 0;
-    const acked = room.roomClient.selfHull?.();
-    const exact = acked && acked.id === id && acked.ack === ack ? acked : null;
     // No state AT the acked tick, no correction. The newest transform describes
     // the server's present, and measured against the ledger's entry for `ack`
     // it reads this page's own motion since then as error: 0.3-0.8 m steps at
@@ -2206,6 +2221,16 @@ export function createNetRoom(page) {
       // is not a bounce the next tick answers (`TrackedVehicle.reanchor`).
       if (plan) occ.drive.reanchor?.();
     }
+    if (relayUrl) {
+      const error = plan ? Math.hypot(plan.error, plan.errorY ?? 0)
+        : Math.hypot(st.position.x - exact.x, st.position.y - exact.y, st.position.z - exact.z);
+      const recovery = hullGuard.observe(exact.tick ?? ack, performance.now(), error, !plan, true);
+      if (recovery) {
+        startHull();
+        room.netHullCorrection = { id, error, acked: ack, recovery };
+        return;
+      }
+    }
     if (plan) {
       room.netHullCorrection = { id, ...plan };
       // The drawn hull, its cockpit and every camera on it ease onto the
@@ -2214,7 +2239,7 @@ export function createNetRoom(page) {
       const dq = st.orientation
         ? deltaRotation(was.q, [st.orientation.x, st.orientation.y, st.orientation.z, st.orientation.w], _hullTurn)
         : null;
-      if (!noBlend) page.blendHullCorrection?.(occ.drive, _hullMove, dq);
+      if (!noBlend) page.blendHullCorrection?.(occ.drive, _hullMove, dq, !!relayUrl);
     }
   }
 
@@ -2297,12 +2322,22 @@ export function createNetRoom(page) {
       line?.origin || line?.dir ? line : null).catch(() => {});
   }
 
-  /** The kit row a server's kit name names (its casing is not the files'). */
+  // The server can spell a kit differently from the files. Both the
+  // renderer and the object table consult these names on every frame.
+  let indexedKits = null;
+  const kitNames = new Map();
   function kitRow(kit) {
     const kits = page.loadouts?.kits;
     if (!kits || !kit) return null;
-    const want = String(kit).toLowerCase();
-    const key = Object.keys(kits).find(k => k.toLowerCase() === want);
+    if (indexedKits !== kits) {
+      indexedKits = kits;
+      kitNames.clear();
+      for (const key of Object.keys(kits)) {
+        const name = key.toLowerCase();
+        if (!kitNames.has(name)) kitNames.set(name, key);
+      }
+    }
+    const key = kitNames.get(String(kit).toLowerCase());
     return key ? kits[key] : null;
   }
 
@@ -2513,16 +2548,19 @@ export function createNetRoom(page) {
   let seatMismatchSince = 0;
   function leaveSeatServerLeft() {
     const self = room.roomClient.selfPlayer?.();
-    if (!page.occupancy || !self?.alive || self.inVehicle) { seatMismatchSince = 0; return; }
+    const wrongHull = self?.inVehicle && page.occupancy && netVehicleIdFor(page.occupancy.root) !== self.vehicleId;
+    if (!page.occupancy || !self?.alive || (self.inVehicle && !wrongHull)) { seatMismatchSince = 0; return; }
     const now = performance.now();
     // With the server giving the seats the page never sits ahead of it, so
     // the server's word is the exit itself: no grace for a round trip.
-    if (!room.serverSeats()) {
+    if (wrongHull || !room.serverSeats()) {
       if (!seatMismatchSince) { seatMismatchSince = now; return; }
-      if (now - seatMismatchSince < 1500) return;
+      if (now - seatMismatchSince < (wrongHull ? 600 : 1500)) return;
     }
     seatMismatchSince = 0;
     leaveSeatQuietly();
+    resetPrediction(false);
+    if (wrongHull) { adoptTried = 0; adoptServerSeat(self); }
     room.netSeatLeft = (room.netSeatLeft ?? 0) + 1;
   }
 
@@ -2588,7 +2626,7 @@ export function createNetRoom(page) {
       // `?yTol=` moves the line for a measurement.
       const yTol = Number.parseFloat(page.params.get('yTol'));
       room.netReconciler = relayUrl
-        ? createReconciler({ smoothing: 1, facing: 'acked',
+        ? createReconciler({ relay: true, smoothing: 1, facing: 'acked',
                              yTolerance: Number.isFinite(yTol) ? yTol : CORRECTION_Y_TOLERANCE })
         : createReconciler();
       room.roomRenderer = createRemoteRenderer({
@@ -2633,13 +2671,7 @@ export function createNetRoom(page) {
         // as a bot does (bot-visuals.js). The kit is the server's template
         // name, whose casing the kit files do not share.
         soldierTemplateFor: team => page.soldierTemplateFor?.({ team }) ?? null,
-        kitPrimary: kit => {
-          const kits = page.loadouts?.kits;
-          if (!kits || !kit) return null;
-          const want = String(kit).toLowerCase();
-          const key = Object.keys(kits).find(k => k.toLowerCase() === want);
-          return key ? (kits[key].primary ?? null) : null;
-        },
+        kitPrimary: kit => kitRow(kit)?.primary ?? null,
         soldierDress: page.soldierDress ?? null,
         // What he actually holds, so the body is built on that grip rather
         // than always on the kit's primary.
@@ -2693,12 +2725,7 @@ export function createNetRoom(page) {
         cutVehicleAudio: node => page.cutVehicleAudio?.(node),
         // The mod's own kit list, so a dropped kit is never mistaken for a
         // hull when the server sends no class for it.
-        isKit: tmpl => {
-          const kits = page.loadouts?.kits;
-          if (!kits || !tmpl) return false;
-          const want = String(tmpl).toLowerCase();
-          return Object.keys(kits).some(k => k.toLowerCase() === want);
-        },
+        isKit: tmpl => !!kitRow(tmpl),
       }) : null;
       // A room flies its seat guns itself too and names each pull the same
       // way (`server/room-guns.mjs`, a `shot` row with `seat`), so another
@@ -2861,6 +2888,8 @@ export function createNetRoom(page) {
         // The round's end and the restart are the server's (ROUND-9): the
         // page's round takes the result and its debriefing shows it; the
         // restart row puts the field back the way the server has it.
+        if (relayUrl && ((row.type === 'killed' && row.slot === room.roomClient.slot)
+            || row.type === 'restart' || (row.type === 'roundEnd' && !row.refresh))) resetPrediction();
         if (row.type === 'roundEnd') page.roundEndRow?.(row);
         if (row.type === 'restart') {
           page.restartRow?.(row);
@@ -2896,7 +2925,7 @@ export function createNetRoom(page) {
             return;
           }
           room.roomRenderer?.reset();
-          room.netReconciler?.reset();
+          resetPrediction();
           // Out of any seat the old round left him in, and the copy he drove
           // off the field: the restart's own rows stand the new round's hulls
           // (`server-entities.js`), as they would for a page that joined now.
@@ -3007,6 +3036,8 @@ export function createNetRoom(page) {
       // player's snapshot position is the hull's.
       room.roomClient.onsnapshot = snap => {
         followRoomTick(snap.tick);
+        if (relayUrl && [2, 5].includes(room.roomClient.gameStatus?.())) return;
+        if (relayUrl && room.netHullRoot && !page.occupancy) resetPrediction(false);
         if (relayUrl && page.occupancy) { followServerSeat(); correctDrivenHull(); }
         // The page's own room server: the hull the player drives is corrected
         // by the same law, against the snapshot's own row of it at the word it
@@ -3135,14 +3166,20 @@ export function createNetRoom(page) {
           room.netAckTrace[room.netAckTrace.length - 1].at = performance.now?.() ?? Date.now();
           if (room.netAckTrace.length > 24) room.netAckTrace.shift();
         }
+        const wasX = page.soldier.x, wasY = page.soldier.y, wasZ = page.soldier.z;
         const plan = room.netReconciler?.accept(self, page.soldier);
         if (!plan) return;
-        const wasX = page.soldier.x, wasY = page.soldier.y, wasZ = page.soldier.z;
-        netPlaceSoldier(plan.x, plan.hard || plan.yTaken ? plan.y : null, plan.z);
+        if (!plan.replayedMotion) {
+          netPlaceSoldier(plan.x, plan.hard || plan.yTaken ? plan.y : null, plan.z);
+          if (plan.hard && self.motion?.vel) {
+            Object.assign(page.soldier.body.velocity, self.motion.vel);
+            page.soldier.body.grounded = Math.abs(self.motion.vel.y) < .5;
+          }
+        }
         // Raised onto the server's surface: the fall the page was in is not
         // the server's (retail takes the state's velocities with its
         // position), so it does not land him on the deck at that speed.
-        if (plan.yTaken && !plan.hard && plan.y > wasY) {
+        if (!plan.replayedMotion && plan.yTaken && !plan.hard && plan.y > wasY) {
           const v = page.soldier.body?.body?.velocity;
           if (v && v.y < 0) v.y = 0;
         }
@@ -3151,7 +3188,7 @@ export function createNetRoom(page) {
         // it instead of jumping (correction-blend.js). A hard correction is a
         // different event (a respawn, a push out of geometry) and snaps.
         if (plan.hard) page.snapPresentation?.();
-        else if (!noBlend) page.blendFootCorrection?.(page.soldier.x - wasX, page.soldier.y - wasY, page.soldier.z - wasZ);
+        else if (!noBlend) page.blendFootCorrection?.(page.soldier.x - wasX, page.soldier.y - wasY, page.soldier.z - wasZ, plan.blendLimit);
         // The facing: the one divergence that grows without bound if nothing
         // repairs it (netcode-reconcile.js's `yawDeltaOf`). Against a real
         // server it is the retail client's law: the server's view yaw at the
@@ -3178,7 +3215,8 @@ export function createNetRoom(page) {
           if (e && e.seq === self.ack) {
             e.yaw = +((plan.yawDelta * 180) / Math.PI).toFixed(2);
             e.pitch = +((plan.pitchDelta * 180) / Math.PI).toFixed(2);
-            e.err = +plan.error.toFixed(2);
+            // Keep sub-centimetre residuals for comparison with server traces.
+            e.err = plan.error;
             // The vertical error at the same ack, in mm (the y law's measure).
             e.dy = Number.isFinite(plan.yError) ? Math.round(plan.yError * 1000) : null;
             // The page's own facing advance between the same two acks, so the
@@ -3205,11 +3243,13 @@ export function createNetRoom(page) {
           });
           if (room.netJumps.length > 12) room.netJumps.shift();
         }
-        room.netLastCorrection = { error: plan.error, hard: plan.hard,
+        room.netLastCorrection = { error: plan.error, hard: plan.hard, recovery: plan.recovery,
                               replayed: plan.replayed, acked: plan.acked,
                               yawDelta: plan.yawDelta, pitchDelta: plan.pitchDelta };
         room.netCorrectionCount++;
         if (plan.hard) room.netHardCorrectionCount++;
+        if (plan.replayedMotion) room.netReplays++;
+        if (plan.recovery) room.netRecoveries++;
       };
       room.roomClient.onclosed = code => {
         const wasIn = room.roomJoined;
@@ -3496,6 +3536,9 @@ export function createNetRoom(page) {
         authority: !!room.serverAuthority,
         entities: room.serverEntities?.debug?.() ?? null,
       });
+      // Sampling input must not bind every vehicle or read the skeleton of
+      // every remote soldier on a crowded server.
+      window.__netInputTrace = () => room.netAckTrace.map(({ seq, err, dy }) => ({ seq, err, dy }));
       window.__net = () => ({
         levelChanges: room.levelChanges ?? 0,
         // The remotes' drawn hit capsules, which the page's own hand-weapon
@@ -3545,6 +3588,7 @@ export function createNetRoom(page) {
         // Times the zoom latch took the server's word (keepZoomWithServer).
         zoomFixes: room.netZoomFixes ?? 0,
         hardCorrections: room.netHardCorrectionCount,
+        motionReplays: room.netReplays, recoveries: room.netRecoveries,
         jumps: room.netJumps.map(({ at, ...rest }) => rest),
         trace: room.netAckTrace.map(({ at, view, body, twist, ...rest }) => ({ ...rest, tw: rest.tw })),
         // The driven hull against the server's (correctDrivenHull).
@@ -3779,6 +3823,35 @@ export function createNetRoom(page) {
   const ITEM_SETTLE_MS = 300;
   let itemApartSince = null;
   let lastItemPressSeq = 0;
+
+  function resetPrediction(resetPace = true) {
+    room.netReconciler?.reset();
+    room.netHullRoot = null;
+    seatMismatchSince = 0;
+    hullGuard.reset();
+    hullLedger.reset();
+    hullTickOfSeq.clear();
+    aimLedger.reset();
+    aimLedgerRig = null;
+    pendingPress = {};
+    lastItemPressSeq = 0;
+    itemApartSince = zoomApartSince = null;
+    if (resetPace) { pacer.reset(); paceCallAt = null; }
+    page.snapPresentation?.();
+    netTickPoses.length = 0;
+  }
+
+  // Read just the model's metadata. No additional scene, textures or animations
+  // are needed to interpret counts for an item the soldier has yet to raise.
+  const syncKit = createKitSync(page, async name => {
+    const res = await fetchFirst(weaponUrls(page.MODELS_BASE, name, page.bust()));
+    if (!res) return null;
+    const doc = glbJson(await res.arrayBuffer());
+    if (!doc) return null;
+    const data = doc.extras?.weapon ?? doc.scenes?.[doc.scene ?? 0]?.extras?.weapon;
+    return data?.magazine ?? {};
+  });
+
   function keepItemWithServer(now) {
     const server = room.roomClient?.selfItem?.() ?? null;
     const held = page.handSlot ?? null;
@@ -3800,7 +3873,18 @@ export function createNetRoom(page) {
   // state of its own, so it keeps `look`.
   room.sendTickInputs = (ticks, input, look, dt, wire = look) => {
     if (relayUrl && Number.isFinite(wire?.x) && Number.isFinite(wire?.y)) look = wire;
-    if (relayUrl && room.roomJoined) { keepZoomWithServer(performance.now()); keepItemWithServer(performance.now()); }
+    if (relayUrl && room.roomJoined) {
+      if (pendingPress.altFire || input?.altFire) zoomApartSince = null;
+      else keepZoomWithServer(performance.now());
+      if (page.soldier && !page.soldierDead && !page.occupancy && page.optOnFoot?.checked) {
+        syncKit(room.roomClient?.selfKitAmmo?.(), performance.now());
+      }
+      keepItemWithServer(performance.now());
+      if (!page.soldierDead && !page.occupancy && typeof input?.lieLevel === 'boolean') {
+        const prone = room.roomClient.selfProne?.(input.lieLevel);
+        if (typeof prone === 'boolean' && input.prone !== prone) page.adoptProne?.(prone);
+      }
+    }
     paceToServer(dt);
     // Cheap and idempotent: the world is rebuilt at every level load, and
     // this is the one call the page makes every frame with a world up.
@@ -3863,7 +3947,7 @@ export function createNetRoom(page) {
         const at = base + i * TICK_POSE;
         if (seq && i < owed) {
           room.netReconciler?.recordTick(seq, P[at], P[at + 1], P[at + 2], P[at + 3], P[at + 11],
-            Number.isFinite(P[at + 19]) ? { twist: P[at + 19], d: P[at + 20], moving: P[at + 21] === 1 } : null);
+            Number.isFinite(P[at + 19]) ? { twist: P[at + 19], d: P[at + 20], moving: P[at + 21] === 1 } : null, P[at + 31]);
           if (Number.isFinite(P[at + 4])) {
             recordHullTick(seq, P, at + 4, at + 12);
             // This frame's ticks are the drive's last `ticks`, one each.
@@ -3883,13 +3967,15 @@ export function createNetRoom(page) {
     room.syncHulls();
     if (room.roomJoined) { tellReload(); tellStab(); }
     if (room.roomJoined && room.roomRenderer) {
-      room.roomRenderer.update(dt, room.roomClient, performance.now());
-      room.serverEntities?.sync(room.roomClient, performance.now());
+      const drawAt = performance.now();
+      room.serverEntities?.prepareDeck?.(room.roomClient, drawAt, page.soldierDead ? null : page.soldier?.body);
+      room.roomRenderer.update(dt, room.roomClient, drawAt);
+      room.serverEntities?.sync(room.roomClient, drawAt);
       // The deck points ride the server's ships, not the stood-down copies.
       const groups = room.serverSpawnGroups;
       if (groups?.entries && !groups.live && page.extras) groups.realign();
       if (room.serverEntities) page.followServerCarriers?.();
-      room.serverRounds?.update(room.roomClient, performance.now());
+      room.serverRounds?.update(room.roomClient, drawAt);
     }
   };
 

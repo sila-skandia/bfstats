@@ -115,7 +115,8 @@ export function feedFrame(dt, feed) {
  *            the frame that ran it began (net-room.js `sendTickInputs`)
  * update({ rows, now, frameMs, wallMs, hitch }) -> the world clock's rate.
  *   rows     the room client's `inputPath().rows`: `{ n, seq, iq, sq, st,
- *            ld }` per ack, numbered, newest last
+ *            ld }` per ack, numbered, newest last. A measured row can
+ *            also supply backlog, rtt (ms), server tick and receipt t (s).
  *   now      performance.now()
  *   frameMs  this frame's `dt` as the world got it (clamped)
  *   wallMs   this frame's length on the wall clock, unclamped (else frameMs)
@@ -127,6 +128,36 @@ export function feedFrame(dt, feed) {
 export function createInputPacer(opts = {}) {
   const P = { ...INPUT_PACE, ...opts };
   let seen = 0;
+  // A busy server can spend 43 ms on each 1/30 s simulation tick. Even
+  // the slowest normal clock then makes more words than it can run. Use
+  // tick progress over the relay's receipt times (seconds), independent
+  // of when the browser drains the socket. Require two slow intervals so
+  // one delayed packet or an abrupt rise in RTT cannot set the base rate.
+  const clock = [];
+  let serverRate = 1;
+  const rateBetween = (a, b) => (b.tick - a.tick) / (30 * (b.t - a.t));
+  function trackServer(r) {
+    if (!Number.isInteger(r.tick) || r.tick <= 0 || !Number.isFinite(r.t)) return;
+    const last = clock[clock.length - 1];
+    if (last && (r.tick < last.tick || r.t < last.t || r.t - last.t > 1)) {
+      clock.length = 0;
+      serverRate = 1;
+    } else if (last && r.tick === last.tick) return;
+    clock.push(r);
+    if (clock.length > 64) clock.shift();
+    let mid = null;
+    for (let i = clock.length - 2; i >= 0; i--) {
+      const sample = clock[i];
+      if (r.t - sample.t < .65) continue;
+      if (!mid) { mid = sample; continue; }
+      if (mid.t - sample.t < .65) continue;
+      const slow = rateBetween(sample, mid) < .94 && rateBetween(mid, r) < .94;
+      serverRate = slow ? Math.max(.6, rateBetween(sample, r)) : 1;
+      break;
+    }
+  }
+  let leads = [], lastSeq = null, brake = 1;
+  let emptyUntil = -Infinity, recovering = false;
   let win = [];          // { at, ld } newest last
   let target = P.target;
   let lastAt = -Infinity;
@@ -175,28 +206,77 @@ export function createInputPacer(opts = {}) {
     for (const r of rows) {
       if (!(r.n > seen)) continue;
       seen = r.n;
-      lastAt = now;
-      // The wait it would have had, made on time. A row whose word the page
-      // has no lateness for (an older relay's) counts as made on time.
-      if (Number.isFinite(r.ld)) win.push({ at: now, ld: r.ld + (late.get(r.seq) ?? 0) });
+      // Backlog counts actual words after compaction. Keep the normal
+      // frame-cover controller, but drain a hitch surplus before it fills
+      // the server buffer. An unchanged echo is not a second measurement.
+      const measured = Number.isInteger(r.backlog) && r.backlog >= 0 && r.backlog <= 120;
+      const comparable = measured && Number.isInteger(r.seq) && lastSeq != null;
+      if (comparable && r.seq < lastSeq) continue;
+      trackServer(r);
       if (r.st > 0) {
         starvedEvents++;
         // The page's own long frame starves the server whatever the margin,
         // and a word the relay still held is its pacing's, not the margin's.
         if (now - hitchAt > 500 && !(r.iq > 0)) { target = Math.min(P.maxTarget, target + P.bump); bumped++; }
       }
+      // The same echoed word can be accompanied by newly empty ticks.
+      // Release the brake without sampling this word's wait a second time.
+      if (measured && r.st > 0 && r.iq <= 1 && now - hitchAt > 500) {
+        emptyUntil = now + 1000;
+        recovering = true;
+        brake = 1;
+      }
+      if (comparable && r.seq === lastSeq) continue;
+      lastSeq = r.seq;
+      lastAt = now;
+      brake = 1;
+      if (measured) {
+        // A longer round trip puts more words on the wire. Compare with
+        // earlier leads at today's transit cost, or a minimum from before
+        // the change can halve the rate for 60 slow acknowledgements.
+        const transit = r.rtt > 0 ? Math.min(24, r.rtt * .03) : 0;
+        leads.push({ backlog: r.backlog, transit });
+        if (leads.length > 60) leads.shift();
+        let minimum = r.backlog;
+        for (const sample of leads) {
+          minimum = Math.min(minimum, sample.backlog + Math.max(0, transit - sample.transit));
+        }
+        const relative = r.backlog - minimum;
+        const absolute = r.rtt > 0 ? r.backlog - transit - .5 : 0;
+        const surplus = Math.max(relative, absolute) - Math.max(0, stats().cover * .03 - 1);
+        // A batched echo can look like a full buffer even while the
+        // server is running empty. Trust actual empty ticks over an RTT
+        // estimate until a new measurement window or a real local queue.
+        recovering = now < emptyUntil && r.iq <= 1;
+        if (!recovering && surplus > 3.2) brake = Math.max(.5, Math.min(.96, 1 + (1.75 - surplus) * .12));
+      }
+      // The wait it would have had, made on time. A row whose word the page
+      // has no lateness for (an older relay's) counts as made on time.
+      if (Number.isFinite(r.ld)) win.push({ at: now, ld: r.ld + (late.get(r.seq) ?? 0) });
     }
     while (win.length && win[0].at < now - P.windowMs) win.shift();
-    if (now - lastAt > P.staleMs || win.length < P.minRows) {
+    // A batch covering eight ticks at 19 Hz already takes 421 ms. Keep
+    // the measured rate through that interval instead of resetting to 30 Hz
+    // between each pair of packets. A silent connection still times out.
+    const stale = now - lastAt > P.staleMs / serverRate;
+    if (stale || win.length < P.minRows) {
       // No word of the path: keep whatever the page's wall clock gives.
-      if (now - lastAt > P.staleMs) win = [];
-      scale = 1;
+      if (stale) {
+        // Retain tick observations while learning a slow rate. Otherwise
+        // even the first 421 ms interval wipes out the previous sample.
+        if (now - lastAt > 1000) { clock.length = 0; serverRate = 1; }
+        win = []; leads = []; lastSeq = null; brake = 1;
+        recovering = false; emptyUntil = -Infinity;
+      }
+      scale = Math.min(serverRate, brake);
       return scale;
     }
     let m = Infinity;
     for (const w of win) if (w.ld < m) m = w.ld;
     const e = m - (target + stats().cover);
-    scale = 1 - Math.max(-P.maxFast, Math.min(P.maxSlow, e / P.tau));
+    const correction = Math.max(-P.maxFast, Math.min(P.maxSlow, e / P.tau));
+    scale = brake < 1 ? Math.min(brake, serverRate) : serverRate * (1 - correction);
+    if (recovering && now < emptyUntil) scale = Math.max(serverRate, scale);
     return scale;
   };
   out.noteWord = (seq, lateMs) => {
@@ -215,6 +295,7 @@ export function createInputPacer(opts = {}) {
     for (const w of win) if (m === null || w.ld < m) m = w.ld;
     return {
       scale: +scale.toFixed(4),
+      serverRate: +serverRate.toFixed(4),
       target: +target.toFixed(1),
       // The margin it holds: the target plus the frame length it covers.
       margin: +(target + stats().cover).toFixed(1),
@@ -226,6 +307,12 @@ export function createInputPacer(opts = {}) {
       coverMs: l ? +l.coverMs.toFixed(1) : null,
     };
   };
-  out.reset = () => { win = []; scale = 1; lastAt = -Infinity; };
+  out.reset = () => {
+    clock.length = 0; serverRate = 1;
+    win = []; leads = []; lastSeq = null; brake = scale = 1; lastAt = -Infinity;
+    emptyUntil = -Infinity; recovering = false;
+    starvedEvents = bumped = hitches = 0;
+    seen = 0; late.clear(); owed = 0; target = P.target; frames = []; cached = null; lastNow = null; hitchAt = -Infinity;
+  };
   return out;
 }

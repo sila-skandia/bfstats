@@ -315,6 +315,7 @@ export function createRemoteRenderer(ctx) {
   function newSoldier(slot, team, kit = null, held = null) {
     const group = new THREE.Group();
     group.name = `remote soldier ${slot}`;
+    group.userData.remoteFootBody = true;
     group.visible = false;
     root.add(group);
     const s = { slot, team, kit, held, group, rig: null, standIn: null, want: null,
@@ -806,7 +807,8 @@ export function createRemoteRenderer(ctx) {
         // half turn belongs to a raw wire quaternion (the replay's), never to
         // a body yaw: with it in, every remote soldier faced away from where
         // he walked (live relay, 2026-10-16: travel vs drawn facing 180 off).
-        q.setFromEuler(new THREE.Euler(rad(state.pitch ?? 0), rad(state.yaw ?? 0), 0, 'YXZ'));
+        if (state.bodyQ) q.fromArray(state.bodyQ).multiply(SOLDIER_YAW_FLIP);
+        else q.setFromEuler(new THREE.Euler(rad(state.pitch ?? 0), rad(state.yaw ?? 0), 0, 'YXZ'));
       }
       // The speed estimate first, then the clip it chooses: posing before
       // measuring spent last frame's speed on this frame's state, so a gait
@@ -816,7 +818,9 @@ export function createRemoteRenderer(ctx) {
         const dx = state.x - s.lastPos[0];
         const dy = state.y - s.lastPos[1];
         const dz = state.z - s.lastPos[2];
-        const speed = dt > 0 ? Math.hypot(dx, dy, dz) / Math.max(dt, 1e-3) : 0;
+        // Relay gait follows the sampled velocity. A scope return, a turn
+        // on a slope or a smoothed correction can displace a standing man.
+        const speed = state.groundSpeed ?? (dt > 0 ? Math.hypot(dx, dy, dz) / Math.max(dt, 1e-3) : 0);
         // A snappy one-pole estimate. The bands it is compared against are
         // the engine's own speed tables (`remote-gait.js` BANDS).
         s.lastSpeed = s.lastSpeed + (speed - s.lastSpeed) * Math.min(1, dt * 6);
@@ -1046,7 +1050,8 @@ export function createRemoteRenderer(ctx) {
    *  the page's forward convention, the one alive rows are drawn with). */
   function placeCorpse(group, c) {
     group.position.set(c.x, c.y, c.z);
-    group.quaternion.setFromEuler(new THREE.Euler(0, rad(c.yaw ?? 0), 0, 'YXZ'));
+    if (c.bodyQ) group.quaternion.fromArray(c.bodyQ).multiply(SOLDIER_YAW_FLIP);
+    else group.quaternion.setFromEuler(new THREE.Euler(0, rad(c.yaw ?? 0), 0, 'YXZ'));
   }
 
   /**

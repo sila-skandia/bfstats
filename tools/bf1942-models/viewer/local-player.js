@@ -299,6 +299,9 @@ export function createLocalPlayer(page) {
   // consumed this tick (the engine's speed gates read the *input*, not the
   // achieved velocity).
   localPlayer.frameInputLast = null;
+  // A rejected request can change the predicted pose without a key press.
+  // Keep the physical toggle independent for an authority that reads edges.
+  let lieLevel = false;
   localPlayer.prone = false;           // `c_PILie` is a toggle, not a hold
   // The lens every vehicle view looks through: the render view's own 1 rad,
   // 57.30 degrees vertical (`renderer.fieldOfView 1`, VideoDefault.con, ledger
@@ -549,6 +552,7 @@ export function createLocalPlayer(page) {
   };
   /** A fresh body on its feet with `armor`; the death cam lets go of it. */
   localPlayer.revive = armor => {
+    lieLevel = false;
     localPlayer.prone = false;
     localPlayer.soldierArmor = armor;
     localPlayer.soldierDead = false;
@@ -571,7 +575,11 @@ export function createLocalPlayer(page) {
   /** Run the death cam's beat down; returns what is left. */
   localPlayer.runDeathCam = dt => (localPlayer.deathCamTimer -= dt);
   /** `c_PILie` is a toggle. */
-  localPlayer.toggleProne = () => { localPlayer.prone = !localPlayer.prone; };
+  localPlayer.toggleProne = () => {
+    lieLevel = !lieLevel;
+    localPlayer.prone = !localPlayer.prone;
+  };
+  localPlayer.adoptProne = prone => { localPlayer.prone = prone; };
   localPlayer.standUp = () => { localPlayer.prone = false; };
 
   function setOnFoot(on) {
@@ -785,7 +793,7 @@ export function createLocalPlayer(page) {
         // away at full stick crawled at a third of what S gives.
         walk: heldTrigger('c_PIWalk'),
         crouch: heldTrigger('c_PICrouch'),
-        prone: localPlayer.prone,
+        prone: localPlayer.prone, lieLevel,
         jump: heldTrigger('c_PIAction') || page.mobileJumpHeld,
         // `c_PIMenuSelect9`, input bit 22 -> TemplateMessage 18 ->
         // `BFSoldier::setIsParachuting(true)`. It is the kit's ninth item slot

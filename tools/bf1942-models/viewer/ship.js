@@ -124,7 +124,7 @@ import {
 import { DEFAULT_TORQUE, shipSpec } from './ship-spec.js';
 import { heldAxisStep } from './vehicle-base.js';
 import { spawnHoldOf } from './spawned-craft.js';
-import { createShipLaw, shipTick, SHIP_TICK } from './ship-law.js';
+import { createShipLaw, seedShipLaw, shipTick, SHIP_TICK } from './ship-law.js';
 
 // Reading a ship out of its node tree (`hullGeometry`, `shipSpec`) is
 // `ship-spec.js`, re-exported from here.
@@ -961,7 +961,11 @@ export class Ship extends Aircraft {
     // On her ship's davit (`hull-bodies.js` `holdSpawnedCraft` sets her pose and
     // her ship's velocity each tick): her children update, her hull does not
     // move, and a fresh law when she is let go.
-    if (this.held ?? spawnHoldOf(this.node)?.released === false) { this.#heldLaw(dt); return; }
+    if (this.held ?? spawnHoldOf(this.node)?.released === false) {
+      this._seaHistory = null;
+      this.#heldLaw(dt);
+      return;
+    }
     const wasAground = this.aground;
     this._touchedBed = false;
     if (this.law) this.#integrateLaw(dt);
@@ -1000,6 +1004,7 @@ export class Ship extends Aircraft {
     if (ticks > 8) ticks = 8;
     for (let i = 0; i < ticks; i++) {
       if (this.staticBody) { this.#staticTick(); continue; }
+      if (this.recordPrediction) this.tickId = (this.tickId ?? 0) + 1;
       // A hull going down: the offset first, once a tick (`armSinking`).
       if (this.sinking) {
         for (const float of this.floats) {
@@ -1013,7 +1018,8 @@ export class Ship extends Aircraft {
       }
       if (this._beached) this.#leaveTheBed();
       const saved = this.#save();
-      const awake = shipTick(this, law, this.input('c_PIThrottle'), this.input('c_PIYaw'), this.engineRunning !== false);
+      const throttle = this.input('c_PIThrottle'), yaw = this.input('c_PIYaw'), running = this.engineRunning !== false;
+      const awake = shipTick(this, law, throttle, yaw, running);
       // A tick whose step reaches the bed is run again on the beaching
       // model, from where it started. A sleeping root is not tested (TANK-20).
       if (awake && this.deepestContact()) {
@@ -1029,6 +1035,15 @@ export class Ship extends Aircraft {
         // GUN-2), which the root seat's rig leaves to the drive
         // (`vehicle-occupancy.js` `rigFor`), and every ramp and dive plane.
         this.advanceSurfaces(SHIP_TICK);
+        if (this.recordPrediction && !this.sinking) {
+          const history = this._seaHistory ??= [];
+          const word = history.length < 96 ? {} : history.shift();
+          word.id = this.tickId;
+          word.throttle = throttle; word.yaw = yaw; word.running = running;
+          word.trim = this._trims.map(f => f.angle);
+          word.state = this.#save(word.state ?? null);
+          history.push(word);
+        }
       }
     }
     if (!this._beached) {
@@ -1065,6 +1080,7 @@ export class Ship extends Aircraft {
   /** One tick of the page's own beaching model (`Aircraft.integrate`'s pedal
    *  path through `hullFloor`, `settle` and `pushOutOfBed`). */
   #beachedTick() {
+    this._seaHistory = null;
     const law = this.law;
     if (!this._beached) {
       this._beached = true;
@@ -1100,14 +1116,50 @@ export class Ship extends Aircraft {
   }
 
   /** The state a law tick changes, to run it again on the beaching model. */
-  #save() {
+  // Under way, correct the acknowledged hull and re-run just the physics.
+  // Keep the helm's current key state, sounds and visible servos untouched.
+  rewind(id, pose) {
+    const history = this._seaHistory;
+    const at = history?.findIndex(word => word.id === id) ?? -1;
+    if (at < 0 || this.sinking || history.at(-1).id !== this.tickId
+        || this.tickId - id !== history.length - 1 - at) return false;
     const s = this.state, law = this.law;
-    const b = this._saved ??= {
+    const before = history[at].state.position;
+    const plan = { error: Math.hypot(pose.x - before.x, pose.z - before.z), errorY: Math.abs(pose.y - before.y) };
+    this.#restore(history[at].state);
+    s.position.set(pose.x, pose.y, pose.z);
+    if (pose.q) s.orientation.fromArray(pose.q).normalize();
+    if (pose.v) s.velocity.fromArray(pose.v);
+    const b = pose.body;
+    if (b?.w) s.angularVelocity.fromArray(b.w);
+    for (const key of ['acc', 'racc', 'fr', 'rfr']) if (b?.[key]) law[key].fromArray(b[key]);
+    if (typeof b?.sleep === 'boolean' && (b.sleep || law.sleepiness <= 0)) seedShipLaw(law, { sleeping: b.sleep });
+    if (Number.isFinite(b?.engine?.revs)) law.revs = b.engine.revs * 1.25;
+    if (Number.isFinite(b?.engine?.load)) law.load = b.engine.load * 1.25;
+    this.#save(history[at].state);
+    for (let i = at + 1; i < history.length; i++) {
+      const word = history[i];
+      for (let j = 0; j < word.trim.length; j++) this._trims[j].angle = word.trim[j];
+      shipTick(this, law, word.throttle, word.yaw, word.running);
+      this.#save(word.state);
+    }
+    this.revs = law.revs;
+    this.load = law.load;
+    s.throttle = law.engine.reg.angle / law.engine.maxRotation;
+    s.airspeed = s.velocity.length();
+    this.applyTransform();
+    return plan;
+  }
+
+  #save(reuse = this._saved) {
+    const s = this.state, law = this.law;
+    const b = reuse ?? {
       position: new THREE.Vector3(), orientation: new THREE.Quaternion(),
       velocity: new THREE.Vector3(), angularVelocity: new THREE.Vector3(),
       acc: new THREE.Vector3(), racc: new THREE.Vector3(), fr: new THREE.Vector3(), rfr: new THREE.Vector3(),
       regs: [],
     };
+    if (reuse === undefined) this._saved = b;
     b.position.copy(s.position); b.orientation.copy(s.orientation);
     b.velocity.copy(s.velocity); b.angularVelocity.copy(s.angularVelocity);
     b.acc.copy(law.acc); b.racc.copy(law.racc); b.fr.copy(law.fr); b.rfr.copy(law.rfr);

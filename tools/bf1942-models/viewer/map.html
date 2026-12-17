@@ -1608,7 +1608,7 @@ const localLook = createLocalLook(bag(
   from(() => freeCamera, `turnLook`),
   from(() => localPlayer, `aircraft car occupancy soldier`),
   from(() => pageInput, `touchFlying`),
-  from(() => room, `netTickPoses roomJoined`),
+  from(() => room, `netTickPoses roomJoined serverAuthority`),
   from(() => seatCamera, `mannedActive view`),
   from(() => soldierKit, `handWeapon isZoomed`),
   {
@@ -2908,6 +2908,12 @@ let pendingRoomEnd = null;
 function roomRoundEnd(row) {
   // A join during the end can land before the level (and its round) has.
   if (!round) { pendingRoomEnd = row; return; }
+  if (row.refresh && round.status === 'endGame') {
+    round.winner = row.winner;
+    round.victoryType = row.victoryType;
+    if (row.roundsWon) round.roundsWon = row.roundsWon;
+    return;
+  }
   if (round.status !== 'playing') return;
   round.endRound(row.winner ?? 0, row.victoryType ?? null, row.reason ?? null);
   if (Number.isFinite(row.restartIn)) round.restartIn = row.restartIn;
@@ -3672,12 +3678,12 @@ const room = createNetRoom(bag(
   from(() => level, `applyVisibility bindDynamicShading collider currentRoot extras groundHeight
     vehicleDamage vehiclePads world worldReady`),
   from(() => localLook, `blendFootCorrection blendHullCorrection snapPresentation`),
-  from(() => localPlayer, `occupancy soldier soldierArmor soldierDead switchSeat`),
+  from(() => localPlayer, `adoptProne occupancy soldier soldierArmor soldierDead switchSeat`),
   from(() => pageConsole, `logToConsole`),
   from(() => pageAudio, `claimVehicleAudio cutVehicleAudio playWorldReload playWorldShot releaseVehicleAudio
     remoteSoldierSoundTick`),
   from(() => pageInput, `captured lockHeld`),
-  from(() => soldierKit, `adoptServerItem handSlot handWeapon loadouts soldierTemplateFor`),
+  from(() => soldierKit, `adoptServerItem handSlot handWeapon loadouts soldierTemplateFor currentKit equipKit kitAmmo kitLife`),
   from(() => footBodies, `soldierDress`),
   from(() => spawning, `deployJoined deployWaiting noteServerSpawnWait openDeploy reaskServerSpawn resumeServerLife setDeployTeam
     standServerSpawn`),
@@ -5054,10 +5060,10 @@ function draw3d() {
   if (remaster) remaster.render({ shadows: videoApply.settings.shadows });
   else {
     shadowPass.update();
-    // A replay's hulls and kits wholly out of view are left out of the main
-    // draw and put back after it (draw-cull.js); the shadow pass above has
-    // drawn from them all. Not in remaster, whose shadows are this render's.
-    const unseen = replayController ? hideOutsideView(camera, replayController.drawnRoots()) : null;
+    // Cull only for the main draw. The shadow pass needs the offscreen
+    // casters, as does remaster, which draws shadows in its own render.
+    const unseen = replayController?.active() ? hideOutsideView(camera, replayController.drawnRoots())
+      : drawCull.hideRemoteBodies(camera, room.roomRenderer?.root);
     try {
       renderer.render(scene, camera);
     } finally {
