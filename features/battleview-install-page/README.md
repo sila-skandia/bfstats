@@ -7,16 +7,9 @@ server admins how to install the server recorder, and where the recordings go
 
 ## What it links to
 
-- BF42++ release `v2.1` (Casqade/bf42plusplus, `CLIENT_TAG`): the download
-  button is that release's `dsound.dll` itself, which goes next to
-  `BF1942.exe`; `plus.recordReplays 1` in the console turns it on and is saved
-  to `bf42++.ini`. Until 2026-11-28 it was our fork's `v2.0-round-replay`
-  (sila-skandia/bf42plus); the recorder was merged upstream on 2026-11-22 and
-  v2.1 is the first official BF42++ that records, so the update note also
-  tells anyone on an official BF42++ older than 2.1 to update. Upstream's
-  release also carries `bf42++.zip` (the `bf42++.exe` launcher, whose dll is the
-  same file); the page still names only `dsound.dll`, since players took the
-  zip by mistake before.
+- The **Install BF42++** button opens the [BF42++ repository](https://github.com/Casqade/bf42plusplus)
+  for installation instructions. The page shows players how to enable recording
+  with `plus.recordReplays 1` and where to find and share their replays.
 - The newest server recorder release (this repo's `recorder-v*`, whichever is
   Latest; since 2026-11-27 the page names no version of its own), under a
   Linux / Windows toggle (2026-11-03). Linux: `recorder.so` loaded with
@@ -30,8 +23,8 @@ server admins how to install the server recorder, and where the recordings go
   it was the cover of recording `ymdy248edr` (Operation Battleaxe on
   MoonGamers.com), linking to that round.
 
-When a BF42++ release moves, change `CLIENT_TAG` at the top of the page. The
-server recorder's button needs no change: it opens `/releases/latest`, and once
+The player link stays the same across releases. The server recorder's button
+opens `/releases/latest`, and once
 the page has asked GitHub's API (`latestServerRelease`) it names the newest
 `recorder-v*` tag and links that release; unanswered (offline, rate-limited)
 the version is left off and the plain link stands
@@ -70,7 +63,9 @@ a choice of the player's own OS, so a Windows player took `WINMM.dll`.
   folder, linking back to the player card.
 - The tabs read "Linux server" / "Windows server".
 
-## One file for players (2026-11-05)
+## Previous player setup (2026-11-05)
+
+The repository link replaced the following setup on 2026-12-17.
 
 The BF42++ release carried two installs of the same DLL: `dsound.dll`, which
 the game loads from its own folder, and `bf42++.zip` (`bf42++.dll` plus the
