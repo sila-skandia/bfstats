@@ -54,6 +54,8 @@ if (STRAFE_SPEED[0] !== DIRECTIONAL_SPEED[1]) {
 
 // Samples are written at up to 10 Hz and only on change (round-replay-capture
 // README sec 9). `replay.js`'s own renderer treats a gap between two samples
+// (one over `GAP_THRESHOLD` below; up to it the renderer reads a straight
+// line too, replay-recording.js `easeStart`, since 2026-12-17)
 // as a hold at the earlier one, then interpolates over only the last
 // `SAMPLE_PERIOD` seconds before the later one -- "not a slow drift across
 // the gap" (README sec 12, "Measured conventions"; `replay.js`'s own
