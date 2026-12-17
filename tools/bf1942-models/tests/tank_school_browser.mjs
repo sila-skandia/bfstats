@@ -76,11 +76,21 @@ try {
   const first = view.locator('[data-pov][aria-pressed="true"]');
   assert.match(await sight.locator('.tks-st-eye').textContent(), /Recorded aim/);
   const shooter = Number(await first.getAttribute('data-pov'));
+  // The selected fight can have the opponent outside the frame or behind cover.
+  const toggle = view.locator('.tks-st-show-marker');
+  const markerHidden = () => sight.locator('.tks-st-marker').evaluate(el => el.hidden);
+  assert.equal(await toggle.isChecked(), true);
+  const initiallyHidden = await markerHidden();
+  await toggle.uncheck();
+  assert.equal(await markerHidden(), true);
+  assert.deepEqual(await frame(), selected);
   const before = await sight.locator('canvas').screenshot();
   await viewpoints.nth(1 - shooter).tap();
   assert.equal(await first.getAttribute('data-pov'), String(1 - shooter));
   assert.deepEqual(await frame(), selected);
   assert.equal(await view.locator('.tks-st-follow').isChecked(), false);
+  assert.equal(await toggle.isChecked(), false);
+  assert.equal(await markerHidden(), true);
   assert.notDeepEqual(await sight.locator('canvas').screenshot(), before, 'Swapping seats changes the rendered frame');
   await sight.locator('.tks-st-look').tap();
   assert.equal(await sight.locator('.tks-st-cross').isVisible(), false);
@@ -89,6 +99,9 @@ try {
   assert.deepEqual(await frame(), selected);
   await view.locator('.tks-st-follow').check();
   assert.equal(await first.getAttribute('data-pov'), String(shooter));
+  await toggle.check();
+  assert.equal(await markerHidden(), initiallyHidden);
+  assert.deepEqual(await frame(), selected);
   await checkMap();
   await view.locator('.tks-st-scrub').press('Home');
   assert.equal(await page.locator('.tks-st-overview .tks-st-scrub').inputValue(), '0');

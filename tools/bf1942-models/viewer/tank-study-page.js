@@ -69,7 +69,10 @@ export const STUDY_HTML = `
               <button type="button" data-pov="0" class="is-a"></button>
               <button type="button" data-pov="1" class="is-b"></button>
             </span>
-            <label><input type="checkbox" class="tks-st-follow" checked> Follow shooter</label>
+            <div class="tks-st-options">
+              <label><input type="checkbox" class="tks-st-follow" checked> Follow shooter</label>
+              <label><input type="checkbox" class="tks-st-show-marker" checked> Target marker</label>
+            </div>
           </div>
           <div class="tks-st-sight" data-status="loading">
             <canvas width="960" height="540" role="img"></canvas>
@@ -77,6 +80,9 @@ export const STUDY_HTML = `
               <path class="tks-st-cross" d="M-18 0h12M6 0h12M0 -18v12M0 6v12"/>
               <path class="tks-st-focus" d="M-10 -8h-4v16h4M10 -8h4v16h-4"/>
             </svg>
+            <span class="tks-st-marker" hidden aria-hidden="true">
+              <svg viewBox="0 0 20 14"><path d="M1 1 10 5 19 1 10 13Z"/></svg>
+            </span>
             <span class="tks-st-eye"></span>
             <span class="tks-st-bearing"></span>
             <button type="button" class="tks-toggle tks-st-look">Look at opponent</button>

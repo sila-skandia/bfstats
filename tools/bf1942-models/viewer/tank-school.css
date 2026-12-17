@@ -467,7 +467,8 @@
 }
 .tks-st-pov button[aria-pressed="true"] { background: var(--st-col); color: #111; }
 .tks-st-views label { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--mm-ink-soft); cursor: pointer; }
-.tks-st-follow { margin: 0; accent-color: var(--mm-accent-soft); }
+.tks-st-options { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.tks-st-options input { margin: 0; accent-color: var(--mm-accent-soft); }
 .tks-st-step { justify-content: space-between; border-bottom: 1px solid var(--mm-rule); padding-bottom: 12px; margin-bottom: 12px; }
 .tks-st-step b { font: 500 12px/1.5 var(--mm-font-mono); text-align: center; }
 .tks-study .tks-st-step button { min-width: 36px; padding: 6px; font-size: 14px; }
@@ -485,6 +486,11 @@
   fill: none; stroke: white; stroke-width: 1.8; filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 1px #0009);
 }
 .tks-st-sight:not(.is-facing) .tks-st-focus, .is-facing .tks-st-cross { display: none; }
+.tks-st-marker {
+  position: absolute; width: clamp(11px, 2.2%, 20px); transform: translate(-50%, calc(-100% - clamp(2px, .4vw, 4px)));
+  pointer-events: none; filter: drop-shadow(0 1px 2px #0009);
+}
+.tks-st-marker svg { display: block; fill: #ffdc61; stroke: #221905; stroke-width: 1.8; stroke-linejoin: round; }
 .tks-st-eye, .tks-st-bearing, .tks-study .tks-st-look {
   position: absolute; background: #10120fdb; padding: 7px 10px; border-radius: 3px; text-shadow: 0 1px 2px #000;
 }

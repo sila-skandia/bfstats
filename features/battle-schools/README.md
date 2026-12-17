@@ -790,8 +790,11 @@ at the fight's start; Matchup the two tanks' matchup.
   previous or next shot. Both playback bars control the same clock.
   **Look at opponent** turns the camera towards the other tank's position
   and replaces the crosshair with brackets. Cover can still block the view.
-  **Back to gun** restores the gun direction. The shot report always
-  describes the shooter, whichever seat is selected.
+  **Back to gun** restores the gun direction. **Target marker** puts a
+  yellow chevron above the other tank. It starts on and remembers the
+  setting in this browser. The marker follows the projected roof and
+  disappears outside the view, in full fog or behind solid scenery.
+  The shot report always describes the shooter, whichever seat is selected.
 - **03 The instruments.** Speed, hull pitch and range over the fight, every
   shot marked (solid if it hit); a click goes there.
 

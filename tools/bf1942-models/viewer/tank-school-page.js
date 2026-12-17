@@ -1860,6 +1860,9 @@ function setView(view) {
   root.scrollTo(0, 0);
   root.querySelector('.tks-main:not([hidden])')?.scrollTo?.(0, 0);
 }
+const showMarker = q('.tks-st-show-marker');
+showMarker.checked = stored(`${KEY}:target-marker`) !== 'off';
+showMarker.addEventListener('change', () => store(`${KEY}:target-marker`, showMarker.checked ? 'on' : 'off'));
 const study = mountStudy(root, {
   loadModel: (template, modId) => loadTankModel(template, null, allMods.find(m => m.id === modId)),
   prettyTank, playerName: decodePlayerName,

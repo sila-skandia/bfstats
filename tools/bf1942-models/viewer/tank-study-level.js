@@ -74,6 +74,20 @@ export async function loadStudyLevel(fight, renderer, signal) {
     scene.clear();
   }
 
+  // Test only the drawn scenery, never the tanks or the tracers. Hidden
+  // collision meshes and alternative LODs must not mask the opponent.
+  const ray = new THREE.Raycaster();
+  function clearSight(from, to) {
+    ray.ray.origin.copy(from);
+    ray.ray.direction.subVectors(to, from).normalize();
+    ray.far = from.distanceTo(to);
+    const hits = [];
+    root.traverseVisible(o => {
+      if (!hits.length && o.isMesh && o.material.depthWrite && !o.material.alphaTest) o.raycast(ray, hits);
+    });
+    return !hits.length;
+  }
+
   function update(camera, timeSeconds) {
     page.simTime = timeSeconds;
     if (camera !== page.camera) {
@@ -142,7 +156,7 @@ export async function loadStudyLevel(fight, renderer, signal) {
     manager.itemEnd('scenery');
     await ready;
     signal?.throwIfAborted();
-    return { scene, update, dispose };
+    return { scene, update, clearSight, dispose };
   } catch (error) {
     dispose();
     if (!signal?.aborted) console.warn('[tank study] level unavailable', row.name, error);

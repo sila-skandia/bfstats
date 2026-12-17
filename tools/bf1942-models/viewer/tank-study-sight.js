@@ -13,8 +13,17 @@ function vehicle(source, scene) {
   if (!source) return null;
   const model = skeletonClone(source);
   model.traverse(o => { if (o.geometry?.userData?.collision) o.visible = false; });
+  // Measure at rest, before the rig moves the hull into the recording.
+  // Exclude hidden effects, collision geometry and projectile meshes.
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3();
+  model.traverseVisible(o => {
+    if (!o.isMesh) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    bounds.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+  });
   scene.add(model);
-  return { model, rig: studyRig(model) };
+  return { model, rig: studyRig(model), roof: bounds.isEmpty() ? LIFT : bounds.max.y };
 }
 
 // Give a bearing relative to the gun even if the other tank is outside the
@@ -32,6 +41,7 @@ export function studySight(root, loadModel) {
   const q = selector => root.querySelector(selector);
   const box = q('.tks-st-sight'), canvas = q('canvas'), wait = q('.tks-st-sight-wait');
   const buttons = [...root.querySelectorAll('[data-pov]')], follow = q('.tks-st-follow');
+  const showMarker = q('.tks-st-show-marker'), marker = q('.tks-st-marker');
   const eye = q('.tks-st-eye'), readout = q('.tks-st-bearing'), look = q('.tks-st-look');
   const camera = new THREE.PerspectiveCamera(57.3, 16 / 9, 0.1, 5000);
   let renderer, request, level, fight, names, studies, tracers, frame;
@@ -40,6 +50,7 @@ export function studySight(root, loadModel) {
   function status(state, message = '') {
     if (box.dataset.status === state && wait.textContent === message) return;
     box.dataset.status = state;
+    if (state !== 'ready') marker.hidden = true;
     wait.hidden = !message;
     wait.textContent = message;
   }
@@ -57,6 +68,20 @@ export function studySight(root, loadModel) {
       }, st.tau, age, st.hit ? TRACER_HIT : TRACER_MISS, { trail: 0 });
     }
     tracers.end();
+  }
+
+  function drawMarker(tank) {
+    marker.hidden = true;
+    if (!showMarker.checked || !tank?.model.visible) return;
+    const roof = tank.model.localToWorld(new THREE.Vector3(0, tank.roof, 0));
+    const p = roof.clone().project(camera);
+    if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || Math.abs(p.z) > 1) return;
+    const fog = level.scene.fog;
+    if (fog && camera.position.distanceTo(roof) >= fog.far) return;
+    if (!level.clearSight(camera.position, roof)) return;
+    marker.style.left = `${(1 + p.x) * 50}%`;
+    marker.style.top = `${(1 - p.y) * 50}%`;
+    marker.hidden = false;
   }
 
   function render() {
@@ -104,6 +129,7 @@ export function studySight(root, loadModel) {
     drawRounds(t);
     level.update(camera, t);
     renderer.render(level.scene, camera);
+    drawMarker(tanks[other]);
     status('ready');
   }
 
@@ -175,6 +201,7 @@ export function studySight(root, loadModel) {
     refresh();
   }));
   follow.addEventListener('change', () => { facing = false; refresh(); });
+  showMarker.addEventListener('change', refresh);
   look.addEventListener('click', () => { facing = !facing; refresh(); });
 
   // Avoid loading a full level for readers who stay on the fight map.
