@@ -62,19 +62,8 @@ const cinematicShots: Media[] = [
 const lightbox = ref<Media | null>(null)
 const open = (m: Media) => { lightbox.value = m }
 
-// BF42++ for players is one file: the button downloads dsound.dll itself rather
-// than opening the release, whose source archives only muddied which file to take.
-// Moves with LATEST in tools/bf1942-models/viewer/recorder-update.js, which tells an
-// uploader whose recording came from an older build to update
-// (features/recorder-update-notice; test_recorder_update.py holds them together).
-// The recorder is part of BF42++ itself since v2.1 (Casqade/bf42plusplus, merged
-// from sila-skandia/bf42plus on 2026-11-22), so the download is the official release.
-const CLIENT_TAG = 'v2.1'
-const CLIENT_DLL = `https://github.com/Casqade/bf42plusplus/releases/download/${CLIENT_TAG}/dsound.dll`
-const CLIENT_RELEASE = `https://github.com/Casqade/bf42plusplus/releases/tag/${CLIENT_TAG}`
+const CLIENT_REPO = 'https://github.com/Casqade/bf42plusplus'
 const DISCORD_INVITE = 'https://discord.gg/6saqqTTYEM'
-// The DLL needs Microsoft's C++ runtime; the 32-bit one, as the game is 32-bit.
-const VC_REDIST = 'https://aka.ms/vs/17/release/vc_redist.x86.exe'
 // The server recorder: always the newest recorder-v* release, never a tag written
 // here. Every recorder release is published as the repository's Latest
 // (.github/workflows/recorder.yml), so the button opens /releases/latest from the
@@ -257,7 +246,7 @@ const snippets = {
     <section id="bv-install" ref="install" class="bv-install" aria-labelledby="bv-install-title">
       <div class="mm-eyebrow" id="bv-install-title">Install BattleView</div>
       <p class="bv-pick" data-testid="battleview-pick">
-        <strong>Playing?</strong> You want BF42++: one file in your game folder that records the rounds you play.
+        <strong>Playing?</strong> You only need BF42++.
         <strong>Running a dedicated server?</strong> The server recorder goes on the server and records everyone on it.
         Players don't need it.
       </p>
@@ -266,41 +255,27 @@ const snippets = {
         <section class="mm-article-card mm-prose" aria-labelledby="bv-client" data-testid="battleview-client-card">
           <div class="mm-article-card__kicker">For players</div>
           <h2 id="bv-client" class="mm-article-card__title">Record your gameplay</h2>
-          <p>
-            BF42++ records the rounds you play, from your own game, on any server. If you've seen the BF2 recorder and
-            replayer, it's very similar.
-          </p>
-          <div class="bv-dl">
-            <a :href="CLIENT_DLL" class="mm-download" data-testid="battleview-client-download">
-              <i class="pi pi-download" aria-hidden="true" />
-              <span>Download dsound.dll</span>
-            </a>
-            <span class="bv-dl__meta">BF42++ 2.1, the official release · the only file you need</span>
-          </div>
-          <p class="bv-only bv-update" data-testid="battleview-client-update">
-            <i class="pi pi-refresh" aria-hidden="true" />
-            <span>
-              <strong>Already have BF42++?</strong> If you installed it before 18 October 2026, download it again and
-              replace your <code>dsound.dll</code>. Older builds don't record crouching, lying down, firing or reloading on
-              Forgotten Hope and other big mods, so soldiers stand upright and slide along the ground in the replay.
-              Recording is part of the official BF42++ from 2.1, so an official BF42++ older than 2.1 doesn't record at
-              all: update that one too.
-              <a :href="CLIENT_RELEASE" target="_blank" rel="noopener">What's new</a>.
-            </span>
-          </p>
+          <p>BF42++ records the rounds you play on any server.</p>
+          <a
+            :href="CLIENT_REPO"
+            class="mm-download"
+            target="_blank"
+            rel="noopener"
+            data-testid="battleview-client-install"
+          >
+            <i
+              class="pi pi-github"
+              aria-hidden="true"
+            />
+            <span>Install BF42++</span>
+          </a>
 
           <ol class="mm-steps">
             <li>
-              <span class="mm-steps__head">Install</span>
-              Copy <code>dsound.dll</code> into your Battlefield 1942 folder, next to <code>BF1942.exe</code>, and start
-              the game as usual. Already have a <code>dsound.dll</code> there, from an audio fix like DSOAL? Rename yours to
-              <code>dsound_next.dll</code> first and BF42++ loads it for you.
-            </li>
-            <li>
-              <span class="mm-steps__head">Turn it on</span>
-              In game, press <code>~</code> (the key below Esc) to open the console, and type:
+              <span class="mm-steps__head">Turn on recording</span>
+              In game, press <code>~</code> (the key below Esc) to open the console and enter this command.
               <MmCodeBlock :code="snippets.client" />
-              It's saved, so it stays on until you set it to 0.
+              Recording stays on until you set it to 0.
             </li>
             <li>
               <span class="mm-steps__head">Share it</span>
@@ -310,29 +285,6 @@ const snippets = {
               <a :href="DISCORD_INVITE" target="_blank" rel="noopener noreferrer">our Discord</a>.
             </li>
           </ol>
-
-          <div class="bv-why" data-testid="battleview-client-why">
-            <h3 class="bv-why__title">Why dsound.dll?</h3>
-            <p>
-              <code>dsound.dll</code> is DirectSound, the part of Windows that plays the game's sound.
-              <code>BF1942.exe</code> loads it every time it starts, and Windows looks in the game's own folder before
-              its system folder. So a file named <code>dsound.dll</code> next to <code>BF1942.exe</code> gets loaded and
-              run by the game.
-            </p>
-            <p>
-              BF42++ uses that to hook into the game. It hands every sound call on to the real DirectSound, so your audio
-              works as before, and from inside the game it records the round. That's also why an existing
-              <code>dsound.dll</code> becomes <code>dsound_next.dll</code>: BF42++ passes the sound to that file
-              instead of to Windows'.
-            </p>
-          </div>
-
-          <p class="bv-note" data-testid="battleview-client-help">
-            Game won't start, with an error about <code>MSVCP140.dll</code>? Install Microsoft's
-            <a :href="VC_REDIST" rel="noopener">Visual C++ runtime (x86)</a>, the 32-bit one even on 64-bit Windows. On
-            Wine, add <code>dsound</code> to the DLL overrides in <code>winecfg</code>. To remove BF42++, delete
-            <code>dsound.dll</code>.
-          </p>
         </section>
 
         <section class="mm-article-card mm-prose" aria-labelledby="bv-server" data-testid="battleview-server-card">
@@ -660,40 +612,6 @@ const snippets = {
 }
 .bv-pick strong { color: var(--mm-ink); font-weight: 600; }
 
-/* The player download: the one file, and what it is. */
-.bv-dl {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-.bv-dl__meta {
-  font-family: var(--mm-font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--mm-ink-muted);
-}
-
-/* Why the player recorder is called dsound.dll: a short aside under the steps. */
-.bv-why {
-  margin-top: 18px;
-  padding: 12px 14px;
-  background: var(--mm-bg-mute);
-  font-size: 13.5px;
-  line-height: 1.6;
-}
-.bv-why__title {
-  margin: 0 0 6px;
-  font-family: var(--mm-font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--mm-accent-soft);
-}
-.bv-why p { margin: 0 0 8px; }
-.bv-why p:last-child { margin-bottom: 0; }
-
 .bv__grid > section { scroll-margin-top: 80px; }
 .bv__grid {
   margin-top: 16px;
@@ -733,10 +651,6 @@ const snippets = {
   color: var(--mm-ink-muted);
 }
 .bv-note__hash { word-break: break-all; }
-
-/* Under the download: a player on an old build is told to take it again. */
-.bv-update { margin: 14px 0 0; }
-.bv-update strong { color: var(--mm-ink); font-weight: 600; }
 
 /* The Discord: one strip after the install cards, where a stuck player ends up. */
 .bv-community {

@@ -135,30 +135,24 @@ test.describe('BattleView replays', () => {
     await expect(download).toHaveAttribute('href', 'https://github.com/sila-skandia/bfstats/releases/latest')
   })
 
-  // The release also carried a loader zip, and players took it: the button is the one file.
-  test("the player download is dsound.dll itself, not the release page", async ({ page }) => {
+  test('players install BF42++ from its repository and can turn on recording', async ({ page }) => {
     await stub(page, [], [])
 
     await page.goto('/battleview')
 
-    const download = page.getByTestId('battleview-client-download')
-    await expect(download).toHaveText('Download dsound.dll')
-    await expect(download).toHaveAttribute('href', /\/releases\/download\/v[^/]+\/dsound\.dll$/)
-    await expect(page.getByTestId('battleview-client-card')).not.toContainText('.zip')
-    await expect(page.getByTestId('battleview-client-why')).toContainText('DirectSound')
+    const player = page.getByTestId('battleview-client-card')
+    await expect(player.getByRole('link', { name: 'Install BF42++' }))
+      .toHaveAttribute('href', 'https://github.com/Casqade/bf42plusplus')
+    await expect(player.locator('a[href*="/releases"]')).toHaveCount(0)
+    await expect(page.locator('#bv-install')).not.toContainText(/dsound/i)
+    await expect(player).toContainText('plus.recordReplays 1')
   })
 
-  // Players on a build from before 2026-10-18 record FHSW rounds with no stances: the card says to update,
-  // and the Discord is one click away for anyone stuck.
-  test('players are told to update an old BF42++ and can join the Discord', async ({ page }) => {
+  test('players can join the Discord from the page and the sharing instructions', async ({ page }) => {
     await stub(page, [], [])
 
     await page.goto('/battleview')
 
-    const update = page.getByTestId('battleview-client-update')
-    await expect(update).toContainText('Already have BF42++?')
-    await expect(update.getByRole('link', { name: "What's new" }))
-      .toHaveAttribute('href', /github\.com\/Casqade\/bf42plusplus\/releases\/tag\/v[^/]+$/)
     const join = page.getByTestId('battleview-discord-join')
     await expect(join).toHaveText('Join Discord')
     await expect(join).toHaveAttribute('href', /^https:\/\/discord\.gg\//)

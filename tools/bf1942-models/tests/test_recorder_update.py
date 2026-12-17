@@ -11,7 +11,6 @@ checked in a browser.
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import unittest
@@ -19,7 +18,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HARNESS = HERE / "recorder_update_harness.mjs"
-BATTLEVIEW = HERE.parents[2] / "ui" / "src" / "views" / "v4" / "BattleViewV4.vue"
 
 
 def run_harness() -> dict:
@@ -71,16 +69,12 @@ class RecorderUpdateTests(unittest.TestCase):
     def test_it_shows_nothing_without_a_page(self) -> None:
         self.assertFalse(self.results["shownWithoutDocument"])
 
-    def test_the_release_matches_the_battleview_page(self) -> None:
-        """BattleView's download button and this note name the same release."""
+    def test_update_links_point_to_the_announced_bf42plus_release(self) -> None:
         latest = self.results["latest"]
         self.assertGreater(latest["fixes"], 0)
-        self.assertIn(latest["tag"], latest["dll"])
-        self.assertIn(latest["tag"], latest["release"])
-        page = BATTLEVIEW.read_text(encoding="utf-8")
-        tag = re.search(r"const CLIENT_TAG = '([^']+)'", page)
-        self.assertIsNotNone(tag)
-        self.assertEqual(tag.group(1), latest["tag"])
+        releases = "https://github.com/Casqade/bf42plusplus/releases"
+        self.assertEqual(latest["dll"], f"{releases}/download/{latest['tag']}/dsound.dll")
+        self.assertEqual(latest["release"], f"{releases}/tag/{latest['tag']}")
 
 
 if __name__ == "__main__":

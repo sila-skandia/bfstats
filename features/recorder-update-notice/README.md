@@ -37,28 +37,27 @@ never held the data, so the fix is to tell them.
 - All three upload paths call it once the upload has succeeded: Share in the
   replay (`replay-social.js`), Share in the feed and Share several in the feed
   (`play/recordings-feed.js`). It never blocks or fails an upload.
-- `/battleview` (`ui/src/views/v4/BattleViewV4.vue`): an "Already have
-  BF42++?" note under the download, a Discord link in the top bar and in the
-  Share step, and a Join the BattleView Discord strip after the install cards.
+- The [BattleView page](../../ui/src/views/v4/BattleViewV4.vue) links to the
+  BF42++ repository for installation. Players can reach Discord from the top
+  bar, the Share step and the strip after the install cards.
 
 ## Cutting a new BF42++ release
 
-Move `LATEST` in `recorder-update.js` (tag, release links, the fix list) and
-`CLIENT_TAG` in `BattleViewV4.vue` together. Releases are BF42++'s own since
+Update the tag, release links and fix list in `LATEST` in `recorder-update.js`.
+Releases are BF42++'s own since
 v2.1 (Casqade/bf42plusplus, 2026-11-23). Move `LATEST.built` to the release's
 `build` stamp only when the release records something older builds leave out:
 v2.1 kept `v2.0-round-replay`'s Oct 18 stamp, since all it changed in a
 recording was dropping the server's duplicate chat fragments, and a working
 2.0 install should not be told to update.
-`test_recorder_update.py` fails when the two tags differ. Read the stamp from
-the release asset: `strings -a dsound.dll | grep -E '^[A-Z][a-z]{2} [ 0-9]{2} 20'`.
+Read the stamp from the release asset with `strings -a dsound.dll | grep -E '^[A-Z][a-z]{2} [ 0-9]{2} 20'`.
 
 ## Verification
 
 - `tools/bf1942-models/tests/test_recorder_update.py`: no stamp, before,
   same day, later, unreadable, server recorder, header parsing, and the
-  BattleView tag matching.
-- `ui/e2e/battleview-replays.spec.ts`: the update note and the three Discord
+  release links.
+- `ui/e2e/battleview-replays.spec.ts`: the BF42++ repository link and the three Discord
   links.
 - In a browser (2026-11-07): on the replay feed the card shows for a no-stamp
   and a Sep 27 header, not for the release's stamp or a server recording.
