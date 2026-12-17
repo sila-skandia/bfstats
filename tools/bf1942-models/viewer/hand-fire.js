@@ -328,6 +328,7 @@ export function createHandFire(page) {
     // one round per barrel for a multi-barrel weapon with no
     // `setAsynchronyFire` (BOMB-1), one for a `blastAmmoCount` salvo, whose
     // pellets are one shell (BOMB-13), and none for an unlimited one.
+    hw.lastShotAt = performance.now();
     if (Number.isFinite(hw.rounds)) hw.rounds = Math.max(0, hw.rounds - handCharge(group, rounds));
     // The barrel's heat, once a pull however many barrels it fired: one add
     // in `FireArms::Fire`, after the barrel loop (ledger GUN-14). A grenade's

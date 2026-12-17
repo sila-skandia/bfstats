@@ -529,7 +529,7 @@ export function createServerEntities(ctx) {
     const own = ctx.ownId?.() ?? null;
     const seen = new Set();
     for (const [id, v] of client.vehicles ?? []) {
-      if (!v?.template || !isHull(v) || client.playerOwned?.(id)) continue;
+      if (!v?.template) continue;
       // Out of this client's ghost scope, or never in it: retail has the
       // object disabled, off the grid it draws and collides from, so the
       // page has no entity for it either (no model, no collider, no Armor).
@@ -548,7 +548,7 @@ export function createServerEntities(ctx) {
       // stutter. Left out of `seen`, so the drop-loop below takes this entity
       // and its collider away while the page owns it; a fresh one returns from
       // the object table the moment the page gets out.
-      if (id === driven) continue;
+      if (id === driven || !isHull(v) || client.playerOwned?.(id)) continue;
       seen.add(id);
       const e = ensure(id, v.template, v.gen ?? 0);
       // The server's live transform where it sends one; otherwise the pose
@@ -592,6 +592,29 @@ export function createServerEntities(ctx) {
       voice(e, v, !!live?.occupied, dt);
     }
     for (const id of [...entities.keys()]) if (!seen.has(id)) drop(id);
+  }
+
+  // Called once before drawing either passengers or hulls. The collision
+  // owner is the actual floor found by the walker's contact test. A player
+  // riding in a seat has no floor contact and uses his ship instead.
+  let lastBody = null, spawnedAt = 0;
+  function prepareDeck(client, nowMs, body) {
+    if (!client?.prepareDeck || disposed) return;
+    if (body !== lastBody) { lastBody = body; spawnedAt = nowMs; }
+    const own = ctx.ownId?.();
+    let deck = null;
+    if (own != null) {
+      if (own !== ctx.drivenId?.()) deck = entities.get(own);
+    } else if (body?.floorOwner >= 0) {
+      for (const e of entities.values()) if (e.owner === body.floorOwner) { deck = e; break; }
+    }
+    if (deck?.group.userData.physics?.vehicleCategory !== 'VCSea'
+        || client.vehicles.get(deck.id)?.gen !== deck.gen) deck = null;
+    const shift = client.prepareDeck(deck?.id, deck?.radius, nowMs - spawnedAt < 2000, nowMs);
+    // Changing the render delay does not accelerate the walker. Apply the
+    // same shift to the previous deck pose used by deckPointVelocity.
+    const prior = deck && shift && body?._deckTrack?.prev.get(deck.owner);
+    if (prior) for (let i = 0; i < 3; i++) prior[12 + i] += shift[i];
   }
 
   function dispose() {
@@ -648,6 +671,6 @@ export function createServerEntities(ctx) {
     return null;
   }
 
-  return { sync, drop, hull, dispose, debug, entities, idForNode, prewarm, pendingNear, hullTemplates,
+  return { sync, prepareDeck, drop, hull, dispose, debug, entities, idForNode, prewarm, pendingNear, hullTemplates,
            entityFor: id => entities.get(id) ?? null };
 }

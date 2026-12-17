@@ -110,6 +110,7 @@ function yawOf(q) {
   return Math.atan2(f.x, -f.z);
 }
 
+let replayed = 0;
 function run(rows, mode) {
   const words = new Map(), phases = new Map(), states = new Map();
   for (const r of rows) {
@@ -122,6 +123,7 @@ function run(rows, mode) {
   // The last word is not scored: the server ran it on as the words stopped.
   const end = Math.max(...words.keys());
   const ship = make(mode !== 'old');
+  ship.recordPrediction = mode === 'lag';
   seed(ship, states.get(start));
   const errs = {};
   const ledger = createHullReconciler();
@@ -149,7 +151,7 @@ function run(rows, mode) {
         const id = tickOf.get(serial - LAG);
         if (!(id != null && mode === 'lag' && ship.rewind?.(id, pose))) {
           if (ledger.accept(pose, serial - LAG, s)) ship.reanchor?.();
-        } else ledger.reset();
+        } else { replayed++; ledger.reset(); }
       }
     }
     const ack = states.get(serial);
@@ -197,4 +199,5 @@ for (const r of FIX.runs) {
     lag: run(r.rows, 'lag'), delta: run(r.rows, 'delta'),
   };
 }
+result.replayed = replayed;
 process.stdout.write(JSON.stringify(result) + '\n');

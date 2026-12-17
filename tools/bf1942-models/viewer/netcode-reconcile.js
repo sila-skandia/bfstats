@@ -117,6 +117,26 @@ export const CORRECTION_Y_TOLERANCE = 1.5;
 // The replay's yaw step, reused.
 const _yaw = { twist: 0, view: 0 };
 
+/** Only distinct authoritative samples count towards a recovery. One late
+ *  frame, a seat transition, or a spawn before its first word is harmless. */
+export function createPredictionGuard() {
+  let reason = null, since = 0, count = 0, last = null;
+  function reset() { reason = last = null; count = 0; }
+  function observe(sample, now, error, missing, vehicle = false) {
+    if (sample == null || sample === last) return null;
+    last = sample;
+    const limit = missing ? 2 : vehicle ? 8 : 3.5;
+    if (!Number.isFinite(error) || error < limit) { reason = null; return null; }
+    const kind = missing ? 'history' : 'divergence';
+    if (kind !== reason) { reason = kind; since = now; count = 0; }
+    count++;
+    if (count < (missing ? 3 : 4) || now - since < (missing ? 350 : 500)) return null;
+    reason = null;
+    return kind;
+  }
+  return { reset, observe };
+}
+
 /**
  * The predictor's side of the correction law.
  *
@@ -151,6 +171,8 @@ const _yaw = { twist: 0, view: 0 };
  *   acked      the seq the plan was measured at (0 when unacknowledged)
  */
 export function createReconciler({
+  relay = false,
+  now = () => performance.now(),
   hardLimit = CORRECTION_HARD_LIMIT,
   smoothing = CORRECTION_SMOOTHING,
   historyTicks = HISTORY_TICKS,
@@ -173,33 +195,36 @@ export function createReconciler({
   // Past this vertical error at the acked tick the authority's height is
   // taken (CORRECTION_Y_TOLERANCE). Infinity, the default, never takes it:
   // the room's own law, where both sides run one build of one module.
-  yTolerance = Infinity,
+  yTolerance = relay ? CORRECTION_Y_TOLERANCE : Infinity,
 } = {}) {
   /** {seq, x, y, z, yaw} per local tick, oldest first. */
   let history = [];
+  let accepted = null;
+  const guard = createPredictionGuard();
   let lastAck = 0;
 
   const out = {};
 
-  out.recordTick = (seq, x, y, z, yaw = null, pitch = null, look = null) => {
+  out.recordTick = (seq, x, y, z, yaw = null, pitch = null, look = null, prediction = null) => {
     if (!Number.isInteger(seq) || !Number.isFinite(x) || !Number.isFinite(z)) return;
-    history.push({ seq, x, y, z, yaw: Number.isFinite(yaw) ? yaw : null, pitch: Number.isFinite(pitch) ? pitch : null,
+    history.push({ seq, x, y, z, prediction, yaw: Number.isFinite(yaw) ? yaw : null, pitch: Number.isFinite(pitch) ? pitch : null,
       // The tick's yaw law: the twist it ended on, the axis it turned by, and
       // whether it moved (`soldierYawStep`), for the replay below.
       look: look && Number.isFinite(look.d) ? { twist: look.twist, d: look.d, moving: !!look.moving } : null });
     if (history.length > historyTicks) history.splice(0, history.length - historyTicks);
   };
 
-  out.reset = () => { history = []; lastAck = 0; };
+  out.reset = () => { history = []; accepted = null; lastAck = 0; guard.reset(); };
 
   /** Unacknowledged local ticks (diagnostics, and the smoke's own read). */
   out.pending = () => history.length;
   out.lastAck = () => lastAck;
 
-  out.accept = ({ x, y, z, yaw = null, viewYaw = null, viewPitch = null, twist = null, ack = 0 }, local) => {
+  out.accept = ({ x, y, z, yaw = null, viewYaw = null, viewPitch = null, twist = null, ack = 0, motion = null, aimOnly = false }, local) => {
     const serverYaw = Number.isFinite(viewYaw) ? viewYaw : yaw;
     if (!Number.isFinite(x) || !Number.isFinite(z) || !local) return null;
     if (!Number.isFinite(local.x) || !Number.isFinite(local.z)) return null;
+    if (relay && ack < lastAck) return null;
     if (Number.isInteger(ack) && ack > lastAck) lastAck = ack;
 
     // The tick the authority's row describes, in the client's own ledger: the
@@ -226,7 +251,26 @@ export function createReconciler({
     // join-time spawn was -- measured at 1103 m on Aberdeen, a jump across the
     // map on the first snapshot of every spawn. The acknowledgement arrives
     // within a round trip and every correction after it is honest.
+    if (relay) {
+      if (at) accepted = at;
+      else if (accepted?.seq === ack) at = accepted;
+      if (motion && ack > 0 && Number.isFinite(y)) {
+        const ref = at ?? local;
+        const error = Math.hypot(x - ref.x, y - ref.y, z - ref.z);
+        const recovery = guard.observe(motion.tick ?? ack, now(), error, !at);
+        if (recovery) {
+          history = [];
+          accepted = null;
+          return { x, y, z, recovery, hard: true, acked: ack, error, replayed: 0,
+            yTaken: true, yError: y - ref.y, yawDelta: 0, pitchDelta: 0 };
+        }
+      }
+    }
     if (!at) return null;
+
+    // A sparse control block can acknowledge a turn without sending a
+    // position. The latest rendered pose belongs to a different tick.
+    if (relay && aimOnly) { x = at.x; y = at.y; z = at.z; }
 
     // The error, where both sides have run the same words.
     const ex = x - at.x;
@@ -273,6 +317,35 @@ export function createReconciler({
     // round leaves the server that far from where the page aims.
     const pitchDelta = facing === 'acked' && Number.isFinite(at.pitch) && Number.isFinite(viewPitch)
       ? (viewPitch * Math.PI / 180 - at.pitch) * yawShare : 0;
+
+    if (relay) {
+      const magnitude = Math.hypot(error, ey);
+      const v = at.prediction?.end.velocity;
+      const velocityError = motion?.vel && v
+        ? Math.hypot(motion.vel.x - v.x, motion.vel.y - v.y, motion.vel.z - v.z) : 0;
+      const hard = error > 4 || takeY;
+      const appliedYaw = ackedYaw ?? yawDeltaOf(serverYaw, local.yaw, 1);
+      const originalYaw = at.yaw;
+      const original = { x: local.x, y: local.y, z: local.z };
+      if (replayTwist != null) at.yaw = serverYaw * Math.PI / 180;
+      else if (at.yaw != null) at.yaw += appliedYaw;
+      if (at.pitch != null) at.pitch += pitchDelta;
+      const replayedMotion = !!(motion && Number.isFinite(y) && (magnitude > .01 || velocityError > .05)
+        && local.body?.replayPrediction?.(at, history, { x, y, z, motion }));
+      const move = magnitude > .08;
+      const correctY = hard || (move && !local.body?.swimming);
+      if (!replayedMotion && !move && !appliedYaw && !pitchDelta && replayTwist == null) return null;
+      const plan = {
+        x: replayedMotion ? local.x : local.x + ex * (hard ? 1 : move ? .30 : 0),
+        z: replayedMotion ? local.z : local.z + ez * (hard ? 1 : move ? .30 : 0),
+        y: replayedMotion ? local.y : correctY ? local.y + ey * (hard ? 1 : .35) : null,
+        yTaken: replayedMotion || correctY, yError: ey, yawDelta: appliedYaw, pitchDelta,
+        twist: replayTwist, replayedYaw: replayTwist != null, error, replayedMotion,
+        hard: hard && !replayedMotion, replayed, acked: at.seq, serverYaw, atYaw: originalYaw * 180 / Math.PI,
+        blendLimit: replayedMotion && magnitude < 1 ? 8 : 2,
+      };
+      return rebase(plan, original);
+    }
 
     if (error > hardLimit) {
       // A different event. Take the authority's position whole, replay on top
@@ -328,8 +401,16 @@ export function createReconciler({
     const dx = plan.x - local.x;
     const dz = plan.z - local.z;
     const dy = Number.isFinite(plan.y) ? plan.y - local.y : 0;
-    if (dx || dy || dz) {
-      for (const h of history) { h.x += dx; h.y += dy; h.z += dz; }
+    if (!plan.replayedMotion && (dx || dy || dz)) {
+      const shift = h => {
+        h.x += dx; h.y += dy; h.z += dz;
+        const state = h.prediction?.end;
+        if (!state) return;
+        for (const v of [state.position, state.previous]) { v.x += dx; v.y += dy; v.z += dz; }
+        state.lastCollisionHeight += dy;
+      };
+      if (accepted) shift(accepted);
+      for (const h of history) shift(h);
     }
     // The facing the same way: the unacknowledged ticks were turned from the
     // old one, and the next acknowledgement is measured against them. A replay

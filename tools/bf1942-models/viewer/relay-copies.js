@@ -42,6 +42,20 @@ export function indexRelayCopies(root) {
   return byLevel;
 }
 
+/** Only a top-level hull can be bound. Its doors and other parts often
+ * repeat its control tag. Keep traversal order for equal-distance matches
+ * and read poses and ownership at lookup time, since both can change. */
+export function relayCopiesByTemplate(byLevel, templateNameOf) {
+  const copies = new Map();
+  for (const [id, node] of byLevel) {
+    const key = String(templateNameOf(node) || '').toLowerCase();
+    if (!key || String(templateNameOf(node.parent) || '').toLowerCase() === key) continue;
+    if (!copies.has(key)) copies.set(key, []);
+    copies.get(key).push([id, node]);
+  }
+  return copies;
+}
+
 /** The index for a page that is not on a real server: the scene's own names
  *  alone (a room names a pad's vehicle by its pad, `net-room.js`
  *  `pageHullOf`). */

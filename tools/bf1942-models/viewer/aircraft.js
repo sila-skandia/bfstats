@@ -1756,7 +1756,7 @@ export class Aircraft extends Vehicle {
   /**
    * The rest of the server's state at a tick, on top of the pose and velocity
    * already set (`net-relay.js` `hullBodyOf`, the page frame): spin, the
-   * accumulators and the sleep flag the root's step spends, and the first
+   * accumulators and the sleep flag the root's step spends, and each
    * Engine's revs, throttle angle and load (each on the wire at 0.8 of its
    * value, the angle over its limit, TANK-28). An aircraft's spin is kept in
    * the world frame.
@@ -1774,9 +1774,16 @@ export class Aircraft extends Vehicle {
       if (body.sleep === true) law.sleepiness = 0;
       else if (body.sleep === false && law.sleepiness <= 0) law.sleepiness = AIR_SLEEP_TICKS;
     }
-    const e = body.engine, engine = this.lawEngines[0];
-    if (e && engine) {
-      if (Number.isFinite(e.revs)) engine.revs = e.revs * ENGINE_WIRE;
+    // As in presentEngines, a rotor with no input need not have a wire
+    // record. Older feeds expose only the first engine.
+    const rows = body.engines ?? (body.engine ? [body.engine] : []);
+    const wired = rows.length ? this.lawEngines.filter(engine => engine.input) : [];
+    const paired = wired.length === rows.length ? wired : this.lawEngines;
+    for (let i = 0; i < rows.length; i++) {
+      const e = rows[i], engine = paired[i];
+      if (!e || !engine) continue;
+      if (e.disabled || e.running === false) engine.revs = 0;
+      else if (Number.isFinite(e.revs)) engine.revs = e.revs * ENGINE_WIRE;
       if (Number.isFinite(e.load)) engine.load = e.load * ENGINE_WIRE;
       if (Number.isFinite(e.roll) && engine.maxRotationZ) engine.roll.angle = e.roll * ENGINE_WIRE * engine.maxRotationZ;
     }

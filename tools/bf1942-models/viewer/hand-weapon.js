@@ -178,6 +178,7 @@ export function createHandWeapon(page) {
     // cancelled the reload, rounds a relay's server never gave.
     // A soldier who is owed nothing gets nothing, and hears nothing: the depot
     // ticks every half second for as long as he stands on it.
+    if (performance.now() < kitAmmo.serverSupplyUntil) return;
     if (!kitAmmo.rearm(types, page.world?.damageTables?.ammoTypes ?? null)) return;
     page.playSupplyGive();
   };
@@ -982,6 +983,7 @@ export function createHandWeapon(page) {
     botKitFor: loadout.botKitFor,
     // The rows the kit he drops carries away: every item he raised this life,
     // as he left it (`kit-ammo.js` `snapshot`).
+    kitAmmo,
     carriedAmmo: () => kitAmmo.snapshot(),
     crosshairEl,
     currentKit: loadout.currentKit,

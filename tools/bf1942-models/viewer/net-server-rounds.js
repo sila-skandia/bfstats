@@ -195,6 +195,11 @@ export function createServerRounds(ctx) {
 
   /** A `projPool` row: the templates the server flies itself. */
   function pool(row) {
+    // Reallocation can happen between frames. The next update can already
+    // contain a different object on this id, even from another template.
+    if (Number.isInteger(row?.netId) && row.count > 0) {
+      for (const id of drawn.keys()) if (id >= row.netId && id < row.netId + row.count) retire(id);
+    }
     if (row?.tmpl) {
       pooled.add(String(row.tmpl).toLowerCase());
       void sourceFor(row.tmpl);   // loaded before the first round is thrown

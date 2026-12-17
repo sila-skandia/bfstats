@@ -64,10 +64,10 @@ export function createCorrectionBlend({
 
   out.active = () => offset.x !== 0 || offset.y !== 0 || offset.z !== 0 || offset.q[3] !== 1;
 
-  out.shift = (dx, dy, dz) => {
+  out.shift = (dx, dy, dz, limit = maxShift) => {
     if (!Number.isFinite(dx + dy + dz)) return false;
     const after = Math.hypot(offset.x - dx, offset.y - dy, offset.z - dz);
-    if (Math.hypot(dx, dy, dz) > maxShift || after > maxShift) {
+    if (Math.hypot(dx, dy, dz) > limit || after > limit) {
       out.reset();
       out.snaps++;
       return false;
@@ -90,10 +90,36 @@ export function createCorrectionBlend({
     return true;
   };
 
+  // A vehicle can accumulate a sustained error through a turn. Saturate
+  // both offsets and let only the excess through. A teleport resets both.
+  out.hull = (dx, dy, dz, q) => {
+    if (!Number.isFinite(dx + dy + dz) || Math.hypot(dx, dy, dz) > 4
+        || (q && (!Number.isFinite(q[0] + q[1] + q[2] + q[3]) || angleOf(q) > 1))) {
+      out.reset(); out.snaps++; return false;
+    }
+    offset.x -= dx; offset.y -= dy; offset.z -= dz;
+    const distance = Math.hypot(offset.x, offset.y, offset.z);
+    if (distance > maxShift) {
+      const f = maxShift / distance;
+      offset.x *= f; offset.y *= f; offset.z *= f;
+    }
+    if (q) {
+      mul(offset.q, [-q[0], -q[1], -q[2], q[3]], offset.q);
+      normalise(offset.q);
+      const angle = angleOf(offset.q);
+      if (angle > maxAngle) slerpToIdentity(offset.q, 1 - maxAngle / angle);
+    }
+    out.blends++;
+    return true;
+  };
+
   out.decay = (dt) => {
     if (!(dt > 0) || !out.active()) return;
     const keep = Math.exp(-dt / tau);
-    offset.x *= keep; offset.y *= keep; offset.z *= keep;
+    // Spread a launch over a longer interval at the normal catch-up speed.
+    const distance = Math.hypot(offset.x, offset.y, offset.z);
+    const move = distance > maxShift ? Math.exp(-dt * maxShift / (tau * distance)) : keep;
+    offset.x *= move; offset.y *= move; offset.z *= move;
     if (Math.hypot(offset.x, offset.y, offset.z) < 1e-5) { offset.x = 0; offset.y = 0; offset.z = 0; }
     slerpToIdentity(offset.q, 1 - keep);
     if (angleOf(offset.q) < 1e-6) { offset.q[0] = 0; offset.q[1] = 0; offset.q[2] = 0; offset.q[3] = 1; }

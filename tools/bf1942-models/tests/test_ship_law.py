@@ -80,10 +80,9 @@ class ShipLawTests(unittest.TestCase):
                         self.assertLessEqual(e["revs"]["max"], 1e-3)
 
     def test_the_pages_own_correction_a_round_trip_late_holds_too(self) -> None:
-        # `lag`: the ack four ticks behind, through `correctDrivenHull`'s
-        # delta reconciler (a ship keeps no ticks to rewind into). A hull with
-        # no springs and a slow law takes it at no cost (2026-10-25, measured
-        # beside AIRGND-8, where an aircraft did not).
+        # A delta correction can pass this fixture too. Require actual
+        # re-simulation of the pending ticks on the delayed path.
+        self.assertGreater(self.result["replayed"], 0)
         for run, modes in self.result["runs"].items():
             for phase, e in modes["lag"].items():
                 with self.subTest(run=run, phase=phase):

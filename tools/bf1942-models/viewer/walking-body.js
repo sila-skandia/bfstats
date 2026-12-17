@@ -64,6 +64,31 @@ const FRICTION_EPSILON_SQ = 1.0000001e-06;
 const DEFAULT_MATERIAL_FRICTION = 1.0;
 const DEFAULT_MATERIAL_RESISTANCE = 0.02;
 
+// Dynamic solver state only. Replaying a tick must not reissue gameplay
+// events, touch the live contact lists, or rewind the rest of the world.
+const PREDICTION_FIELDS = [
+  'grounded', 'contacted', 'lastCollisionHeight', 'jumpArmed', 'jumpTicks',
+  'contactMaterial', 'contactTerrain', 'material', 'obstacleSlow', 'frictionLatched',
+  'forwardRamp', 'strafeRamp', 'stateSpeed', 'stateSpeedLeft', 'gatePose', 'pose', 'poseFlags',
+  '_pendingFlags', '_pendingLeft', '_pendingDuration', 'ignoreOwner', 'ignoreOwnerLeft',
+];
+
+function movementState(b) {
+  const state = { position: { ...b.position }, previous: { ...b.previous }, velocity: { ...b.velocity },
+    accel: { ...b.body.accel }, friction: { ...b.friction }, up: { ...b.up },
+    contactNormal: { ...b.contactNormal }, lowerBody: { ...b.lowerBody } };
+  for (const key of PREDICTION_FIELDS) state[key] = b[key];
+  return state;
+}
+
+function restoreMovement(b, state) {
+  for (const key of PREDICTION_FIELDS) b[key] = state[key];
+  for (const key of ['position', 'previous', 'velocity', 'friction', 'contactNormal', 'lowerBody', 'up']) {
+    Object.assign(b[key], state[key]);
+  }
+  Object.assign(b.body.accel, state.accel);
+}
+
 const _tiltSurface = { y: NaN, nx: 0, ny: 1, nz: 0 };
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -241,6 +266,58 @@ export class SoldierBody {
     this._blastDv = { x: 0, y: 0, z: 0 };
   }
 
+  canReplayMovement() {
+    return !this.swimming && !this.parachute && !this.knockback?.locked && !this.ignoreWithin
+      && this.floorOwner < 0 && !this._blastDv.x && !this._blastDv.y && !this._blastDv.z;
+  }
+
+  // Called once at the simulation boundary, before another display frame
+  // can consume several words. A missing step is a discontinuity (e.g. a ladder).
+  capturePrediction() {
+    this.recordPrediction = true;
+    const step = this._predictedStep;
+    this._predictedStep = null;
+    if (!step || !this.canReplayMovement()) return null;
+    return { step, end: movementState(this) };
+  }
+
+  // Re-run only ordinary body steps. A moving deck or a change of movement
+  // mode needs the displacement fallback, since the world itself is live.
+  replayPrediction(anchor, pending, authority) {
+    if (!anchor.prediction || !this.canReplayMovement()) return false;
+    const scratch = this._replayBody ??= new SoldierBody({ world: this.world });
+    scratch.world = this.world;
+    restoreMovement(scratch, anchor.prediction.end);
+    const { x, y, z, motion } = authority;
+    scratch.body.setPosition(x, y, z);
+    scratch.lastCollisionHeight += y - anchor.y;
+    if (motion.vel) Object.assign(scratch.velocity, motion.vel);
+    if (motion.acc) Object.assign(scratch.body.accel, motion.acc);
+    if (motion.friction) Object.assign(scratch.friction, motion.friction);
+    const states = [movementState(scratch)];
+    let previous = anchor;
+    for (const word of pending) {
+      const step = word.prediction?.step;
+      if (!step || step.pose !== scratch.pose || step.pending !== scratch._pendingFlags
+          || step.speed !== scratch.stateSpeed || step.flags !== scratch.poseFlags) return false;
+      scratch.yaw = previous.yaw ?? step.yaw;
+      scratch._jumpQueued = step.jump;
+      scratch.step(step.dt, step.input);
+      if (!scratch.canReplayMovement() || !Number.isFinite(scratch.position.x + scratch.position.y + scratch.position.z)) return false;
+      states.push(movementState(scratch));
+      previous = word;
+    }
+    // Commit only after the whole replay has succeeded. Keep each intermediate
+    // state so the next echo compares against the path we actually took.
+    for (let i = 0; i < states.length; i++) {
+      const word = i ? pending[i - 1] : anchor;
+      word.prediction.end = states[i];
+      Object.assign(word, states[i].position);
+    }
+    restoreMovement(this, states.at(-1));
+    return true;
+  }
+
   get position() { return this.body.position; }
   get previous() { return this.body.previous; }
   get velocity() { return this.body.velocity; }
@@ -254,6 +331,7 @@ export class SoldierBody {
   get height() { return BODY_HEIGHT[this.pose]; }
 
   place(x, y, z, yaw = this.yaw) {
+    this._predictedStep = null;
     this.body.setPosition(x, y, z);
     this.body.setVelocity(0, 0, 0);
     this.yaw = yaw;
@@ -518,6 +596,12 @@ export class SoldierBody {
    * `this.yaw`; the caller owns looking around.
    */
   step(dt, input = {}) {
+    if (this.recordPrediction) {
+      this._predictedStep = this.canReplayMovement() ? {
+        dt, input: { ...input }, jump: this._jumpQueued, yaw: this.yaw,
+        pose: this.pose, flags: this.poseFlags, speed: this.stateSpeed, pending: this._pendingFlags,
+      } : null;
+    }
     const body = this.body;
     if (this._deckSeed) { this._deckSeed = false; seedOnDeck(this, dt); }
     const forward = clamp(input.forward ?? 0, -1, 1);

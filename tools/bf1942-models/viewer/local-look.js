@@ -407,12 +407,12 @@ export function createLocalLook(page) {
    * nothing on screen moves at the instant it lands; `present` then fades the
    * offset. A jump too large to be residue snaps instead (correction-blend.js).
    */
-  function blendFootCorrection(dx, dy, dz) {
+  function blendFootCorrection(dx, dy, dz, limit) {
     if (!Number.isFinite(dx + dy + dz)) return;
     for (const p of [footEyePrev, footEyeCur, footFeetPrev, footFeetCur]) {
       p.x += dx; p.y += dy; p.z += dz;
     }
-    footBlend.shift(dx, dy, dz);
+    footBlend.shift(dx, dy, dz, limit);
   }
 
   const _blendQ = new THREE.Quaternion();
@@ -422,21 +422,22 @@ export function createLocalLook(page) {
    * after = dQuat * before). Only a hull this module draws between ticks has
    * tick poses to move; any other is drawn raw and has nothing to blend.
    */
-  function blendHullCorrection(drive, dPos, dQuat) {
+  function blendHullCorrection(drive, dPos, dQuat, relay = false) {
     let rec = null;
     for (const r of hullInterps.values()) if (r.vehicle === drive) { rec = r; break; }
     if (!rec?.active) return;
     if (dPos && Number.isFinite(dPos.x + dPos.y + dPos.z)) {
       rec.posPrev.add(dPos);
       rec.posCur.add(dPos);
-      rec.blend.shift(dPos.x, dPos.y, dPos.z);
+      if (!relay) rec.blend.shift(dPos.x, dPos.y, dPos.z);
     }
     if (dQuat && Number.isFinite(dQuat[0] + dQuat[1] + dQuat[2] + dQuat[3])) {
       _blendQ.set(dQuat[0], dQuat[1], dQuat[2], dQuat[3]);
       rec.quatPrev.premultiply(_blendQ);
       rec.quatCur.premultiply(_blendQ);
-      rec.blend.rotate(dQuat);
+      if (!relay) rec.blend.rotate(dQuat);
     }
+    if (relay) rec.blend.hull(dPos.x, dPos.y, dPos.z, dQuat);
   }
 
   /**
@@ -452,7 +453,7 @@ export function createLocalLook(page) {
     // client can measure its error at. Here rather than beside the send, because
     // a frame that ran three ticks sends three words and this is the only place
     // that sees each tick's own finished pose (netcode-reconcile.js).
-    // Thirty-one numbers a tick (net-room.js TICK_POSE): the soldier's x, y, z
+    // Thirty-one numbers and an optional movement snapshot per tick (net-room.js TICK_POSE): the soldier's x, y, z
     // and facing, then the driven hull's position and quaternion (NaN on
     // foot), which the hull's own acked-tick correction reads (net-room.js
     // correctDrivenHull), then the soldier's view pitch, then the driven
@@ -492,6 +493,8 @@ export function createLocalLook(page) {
         page.netTickPoses.push(Number.isFinite(a?.input) ? a.input : NaN);
       }
       page.netTickPoses.push(Number.isFinite(seatRig?.inputScale) ? seatRig.inputScale : 1);
+      page.netTickPoses.push(page.serverAuthority && !occ && !s?.climb?.active
+        ? s?.body?.capturePrediction?.() ?? null : null);
     }
     if (page.soldier) {
       if (!snap) Object.assign(footEyePrev, footEyeCur);

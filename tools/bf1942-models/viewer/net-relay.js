@@ -90,8 +90,8 @@ export const sampleTime = (rec) => (Number.isInteger(rec.tick) ? rec.tick / SERV
 import {
   TRACK_SAMPLES, SERVER_TICK_HZ, RENDER_LOOKBACK_S, TRACK_MAX_GAP, EXTRAPOLATION_S,
   clientClockLead, LEAD_SHARE, LEAD_JUMP_S, LEAD_MAX_S, LEAD_RATE, followLead,
-  clientClockShift, followShift, slewLead, nlerpQ, extrapolateQ, qMul, qConj, qPow,
-  createAutoPing,
+  clientClockShift, followShift, slewLead, slerpQ, extrapolateQ, qMul, qConj, qPow,
+  createAutoPing, createDeckDraw,
 } from './ghost-draw.js';
 export {
   SERVER_TICK_HZ, RENDER_LOOKBACK_S, clientClockLead, LEAD_SHARE, LEAD_JUMP_S, LEAD_MAX_S,
@@ -101,6 +101,39 @@ export {
 // A soldier's aim changes kept (`aimAt`): enough to reach back past the
 // track's sixteen blocks, since a block that moves no register writes none.
 const AIM_SAMPLES = 32;
+
+// Recording rotations are rounded. Normalize once at ingest, before they
+// become a direction, a basis for interpolation or a contact point.
+function viewRotation(x, y, z, w) {
+  if (![x, y, z, w].every(Number.isFinite)) return null;
+  const length = Math.hypot(x, y, z, w);
+  return length > 0 ? [-x / length, -y / length, z / length, w / length] : null;
+}
+
+// Each tick owns one sample (P-9). Another row for that tick refines the
+// same sample. Late rows cannot replace the last velocity with a rewind.
+function pushSample(h, sample, limit = TRACK_SAMPLES) {
+  const last = h[h.length - 1];
+  if (last && sample.at < last.at) return false;
+  if (last && sample.at === last.at) h[h.length - 1] = sample;
+  else {
+    h.push(sample);
+    if (h.length > limit) h.shift();
+  }
+  return true;
+}
+
+// PHY-38. The wire origin sits one metre along the body's local up axis.
+// The track already subtracts the upright metre. Resolve the remaining
+// lean after sampling the orientation so a turn never becomes a velocity.
+function soldierFeet(xf) {
+  const [x, y, z, w] = xf.q;
+  if (!x && !z) return xf;
+  return { ...xf,
+    x: xf.x - 2 * (x * y - z * w) * CHARACTER_HEIGHT,
+    y: xf.y + 2 * (x * x + z * z) * CHARACTER_HEIGHT,
+    z: xf.z - 2 * (y * z + x * w) * CHARACTER_HEIGHT };
+}
 
 /**
  * The drawn pose of one remote across its samples. Drawn on the client's
@@ -116,7 +149,7 @@ const AIM_SAMPLES = 32;
  * the page eases its own corrections (correction-blend.js, 0.1 s; a step
  * over 2 m or 0.5 rad is a different event and snaps).
  *
- *   draw(key, t, rawAt)  `key` names the newest sample (its time), `rawAt(t)`
+ *   draw(key, t, rawAt)  `key` identifies the newest sample, `rawAt(t)`
  *                        the undrawn pose at any time on the current track
  */
 export function createRemoteBlend({ tau = 0.1, maxShift = 2.0, maxAngle = 0.5 } = {}) {
@@ -253,7 +286,7 @@ export function soldierYawPitch(q) {
  * The pure state: feed it v5 records, read room-shaped state out. No socket, no
  * timers, no THREE.
  */
-export function createRelayState() {
+export function createRelayState({ onObjectChange } = {}) {
   const st = {
     header: null,
     level: null,
@@ -272,6 +305,8 @@ export function createRelayState() {
     pending: [],            // rows not yet handed to the page (createRelayClient drains it)
     hp: new Map(),          // netId -> hull hit points (k:"a")
     kits: new Map(),        // pid -> kit template (pickupKit)
+    kitBodies: new Map(),   // candidate counts may precede the kit or its pickup
+    kitVersion: 0,
     kitNets: new Map(),     // pid -> kit object net id (pickupKit)
     cps: new Map(),         // control point netId -> side
     objectGen: 0,           // createObject's running count: each object's own life (st.objects gen)
@@ -279,10 +314,13 @@ export function createRelayState() {
     joints: new Map(),      // root netId -> Map<part id, {name, q}> (k:"jn" / "j")
     revs: new Map(),        // root netId -> [revs by engine index] (k:"g")
     ack: 0,                 // the newest page input word the server has run
+    ackTick: 0,
+    timingOnly: false,
     ackIndex: null,         // {seq, index}: that word's server input index (ack `ai`, ledger DEV-14)
     pathRows: [],           // {n, iq, sq, st, ld} per ack: the input path (the relay's ack row)
     pathCount: 0,
     starved: 0,             // server ticks that ran none of this page's words, summed over the acks
+    selfMotion: null,       // foot position and dynamics at the acknowledged tick
     selfHp: null,           // {id, hp}: the local soldier's hit points, from the ack row
     selfAim: null,          // {id, pitch, twist, q, ack}: his aim register, twist and body (page frame) at the acked tick, from the ack row
     selfHullAim: null,      // {id, ack, bundles:[[yawDeg,pitchDeg],...]}: his own vehicle's turret, from the ack row
@@ -332,6 +370,13 @@ export function createRelayState() {
     if (tmpl) { st.kits.set(pid, tmpl); return tmpl; }
     return st.kits.get(pid) ?? null;
   };
+  function releaseKit(pid) {
+    const owner = st.roster.get(slotOfPid(pid));
+    const name = kitOf(pid) ?? st.objects.get(owner?.kitNetId)?.tmpl;
+    if (name) st.kits.set(pid, name);
+    if (owner) owner.kitNetId = null;
+    st.kitNets.delete(pid);
+  }
   function pushEvent(row) {
     st.events.push(row);
     if (st.events.length > 500) st.events.shift();
@@ -382,12 +427,13 @@ export function createRelayState() {
           tid: rec.tid || round?.tid || known?.tid || 0,
           tmpl: rec.tmpl || round?.tmpl || known?.tmpl || '',
           ...(known?.spawnPos ? { spawnPos: known.spawnPos, spawnQ: known.spawnQ ?? null } : {}),
-          team: rec.team ?? 0,
-          cls: rec.cls && rec.cls !== 'ProjectileNetworkable' ? rec.cls : (round ? 'Projectile' : (rec.cls ?? null)),
+          team: rec.team ?? known?.team ?? 0,
+          cls: round ? 'Projectile' : (rec.cls ?? known?.cls ?? null),
           // Which life of the netId this is (`createObject`): a scope-in is
           // the same object, a re-create is not.
-          gen: st.objects.get(rec.id)?.gen ?? 0,
+          gen: known?.gen ?? 0,
         });
+        onObjectChange?.(rec.id);
         return;
       }
       case 's': {
@@ -405,35 +451,62 @@ export function createRelayState() {
         // while describing one and two ticks in turn, and a walking soldier
         // was drawn at double and half speed alternately (live, 2026-10-16).
         const at = sampleTime(rec);
+        if (!Number.isFinite(at)) return;
+        // A fresh round can restart its tick counter without a level load.
+        if (rec.tick <= 1 && st.clock - at > TRACK_MAX_GAP) {
+          st.track.clear(); st.xform.clear(); st.aims.clear(); st.view.clear();
+          for (const parts of st.joints.values()) for (const p of parts.values()) p.h = null;
+          st.clock = 0;
+        }
         for (const o of rec.o ?? []) {
           const [nid, x, y, z, qx, qy, qz, qw] = o;
-          heard(nid);
-          const lift = isSoldier(nid) ? CHARACTER_HEIGHT : 0;
-          const xf = { x, y: y - lift, z: -z, q: [-qx, -qy, qz, qw], at };
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+          const last = st.xform.get(nid);
+          if (last && at < last.at) continue;
+          const soldier = isSoldier(nid);
+          const q = viewRotation(qx, qy, qz, qw) ?? last?.q ?? [0, 0, 0, 1];
+          const xf = { x, y: y - (soldier ? CHARACTER_HEIGHT : 0), z: -z, q, at };
           st.xform.set(nid, xf);
+          heard(nid);
+          // A seat can replicate its attached soldier as an identity
+          // transform, including just after exit. It still has scope (and
+          // can leave a seated body) but no independent world position.
+          if (soldier && x === 0 && y === 0 && z === 0 &&
+              qx === 0 && qy === 0 && qz === 0 && qw === 1) {
+            clearTrack(nid);
+            continue;
+          }
           let h = st.track.get(nid);
-          if (!h) { h = []; st.track.set(nid, h); }
-          if (h.length && at <= h[h.length - 1].at) h.length = 0; // a clock step back: start over
-          h.push(xf);
-          if (h.length > TRACK_SAMPLES) h.shift();
+          // A soldier can stop sending while seated without a scope-out.
+          // Start a new track (and draw blend) rather than extrapolating
+          // the entire ride as his first step back on foot.
+          if (!h || (soldier && h.length && at - h[h.length - 1].at >= TRACK_MAX_GAP)) {
+            h = [];
+            st.track.set(nid, h);
+          }
+          pushSample(h, xf);
         }
-        if (Number.isFinite(at)) { st.clock = at; st.clockT = rec.t; }
+        if (at >= st.clock) { st.clock = at; st.clockT = rec.t; }
         return;
       }
       case 'd':
-        // Out of this client's scope (ghost action 3): the server stopped
-        // sending it, and the engine's client disables it (disableObject
-        // 0x08147990: off the grid the game draws and collides from).
-        st.xform.delete(rec.id);
-        st.track.delete(rec.id);
-        st.aims.delete(rec.id);
-        st.inScope.delete(rec.id);
+        // Scope-out ends the track, not the identity. A joint's name and
+        // last angle survive, but it must not turn through the gap.
+        clearPose(rec.id);
+        for (const p of st.joints.get(rec.id)?.values() ?? []) p.h = null;
+        onObjectChange?.(rec.id);
         return;
-      case 'win':
+      case 'win': {
+        const old = st.result;
         // The ScoreManager's result bytes and rounds won (ghost-writer.mjs).
         st.result = { w: rec.w ?? 0, vt: rec.vt ?? 4 };
         if (Array.isArray(rec.rw)) st.roundsWon = [rec.rw[0] ?? 0, rec.rw[1] ?? 0];
+        if (st.endSent && st.live && (old.w !== st.result.w || old.vt !== st.result.vt)) {
+          pushEvent({ type: 'roundEnd', winner: st.result.w, victoryType: st.result.vt, reason: 'server', refresh: true,
+            roundsWon: { 1: st.roundsWon[0], 2: st.roundsWon[1] } });
+        }
         return;
+      }
       case 'ps': {
         // A player's score (+0xc0), his stat block's counters and ping (the
         // named fields, ghost-writer.mjs PLAYER_STATS) and medal counters
@@ -500,16 +573,10 @@ export function createRelayState() {
           for (const [root, nid, qx, qy, qz, qw] of rec.o ?? []) {
             const part = st.joints.get(root)?.get(nid);
             if (!part) continue;
-            const q = [-qx, -qy, qz, qw];
-            const h = part.h ?? (part.h = []);
-            if (h.length && !(at > h[h.length - 1].at)) {
-              // The same block again (a re-send) takes its place; a clock
-              // step back (a round restart) starts the ring over.
-              if (at === h[h.length - 1].at) h.pop(); else h.length = 0;
-            }
-            h.push({ at, q });
-            if (h.length > TRACK_SAMPLES) h.shift();
-            part.q = q;
+            const q = viewRotation(qx, qy, qz, qw);
+            if (!q || !pushSample(part.h ??= [], { at, q })) continue;
+            // Untimed reads expose the rounded recording exactly.
+            part.q = [-qx, -qy, qz, qw];
             part.at = at;
           }
         }
@@ -533,11 +600,14 @@ export function createRelayState() {
         for (const [root, revs, , , , engine] of rec.o ?? []) {
           if (!Number.isFinite(revs)) continue;
           // On the decoder's own state, keyed by the hull's net id: the page's
-          // vehicle table is built from `st.objects` by `refreshVehicles`,
+          // vehicle table is built from `st.objects` by `refreshVehicle`,
           // which is where these are handed on. A row can arrive before the
           // object does.
           let revsOf = st.revs.get(root);
-          if (!revsOf) st.revs.set(root, revsOf = []);
+          if (!revsOf) {
+            st.revs.set(root, revsOf = []);
+            onObjectChange?.(root);
+          }
           revsOf[Number.isInteger(engine) ? engine : 0] = revs;
         }
         return;
@@ -558,6 +628,21 @@ export function createRelayState() {
                     title: rec.title ?? null, text: rec.text ?? null });
         return;
       case 'ack':
+        if (Number.isInteger(rec.seq) && rec.seq < st.ack) return false;
+        if (Number.isInteger(rec.tick) && rec.tick > 0 && rec.tick < st.ackTick) {
+          // The first ack of an in-place restart can precede the first
+          // transform. Require a newer input so a delayed packet cannot reset it.
+          if (rec.tick !== 1 || !(rec.seq > st.ack) || (st.ackTick - 1) / SERVER_TICK_HZ <= TRACK_MAX_GAP) return false;
+          resetSelf();
+        }
+        if (Number.isInteger(rec.tick) && rec.tick > 0) st.ackTick = rec.tick;
+        st.timingOnly = rec.timingOnly === true;
+        if (Array.isArray(rec.foot) && rec.foot.length === 3 && rec.foot.every(Number.isFinite)) {
+          const vector = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)
+            ? { x: v[0], y: v[1], z: -v[2] } : null;
+          st.selfMotion = { id: rec.id, ack: rec.seq, tick: rec.tick, x: rec.foot[0], y: rec.foot[1] - CHARACTER_HEIGHT,
+            z: -rec.foot[2], vel: vector(rec.vel), acc: vector(rec.acc), friction: vector(rec.friction) };
+        }
         // The newest of the page's input words the server has run
         // (the control-object state's serial echo, mapped back by the relay).
         if (Number.isInteger(rec.seq) && rec.seq > st.ack) st.ack = rec.seq;
@@ -579,6 +664,14 @@ export function createRelayState() {
           const row = { n: ++st.pathCount, seq: Number.isInteger(rec.seq) ? rec.seq : null,
                         iq: Number.isInteger(rec.iq) ? rec.iq : 0, sq: rec.sq,
                         st: Number.isInteger(rec.st) ? rec.st : 0, ld: Number.isFinite(rec.ld) ? rec.ld : null };
+          if (Number.isInteger(rec.backlog) && rec.backlog >= 0) {
+            row.backlog = rec.backlog;
+            row.rtt = rec.rtt;
+            if (Number.isInteger(rec.tick) && Number.isFinite(rec.t)) {
+              row.tick = rec.tick;
+              row.t = rec.t;
+            }
+          }
           st.pathRows.push(row);
           if (st.pathRows.length > 64) st.pathRows.splice(0, st.pathRows.length - 64);
           st.starved += row.st;
@@ -614,7 +707,7 @@ export function createRelayState() {
         // transform rows are (z negated).
         if (Array.isArray(rec.hp3) && Array.isArray(rec.hq) && Array.isArray(rec.hv)) {
           const [x, y, z] = rec.hp3, [qx, qy, qz, qw] = rec.hq, [vx, vy, vz] = rec.hv;
-          st.selfHull = { id: rec.id, ack: rec.seq, x, y, z: -z, q: [-qx, -qy, qz, qw], v: [vx, vy, -vz],
+          st.selfHull = { id: rec.id, ack: rec.seq, ...(rec.tick > 0 ? { tick: rec.tick } : {}), x, y, z: -z, q: [-qx, -qy, qz, qw], v: [vx, vy, -vz],
                           body: hullBodyOf(rec) };
         }
         return;
@@ -631,7 +724,6 @@ export function createRelayState() {
         for (const o of rec.o ?? []) {
           const [nid, lower, upper, pitch, twist, item, bits] = o;
           const prev = st.states.get(nid);
-          st.states.set(nid, { lower, upper, pitch, twist, item, bits });
           // The aim registers as of this block, for a remote drawn before
           // his newest sample (`aimAt`). A row is written only when a field
           // moved, so each entry holds until the next.
@@ -639,12 +731,9 @@ export function createRelayState() {
             const at = Number.isInteger(rec.tick) ? sampleTime(rec) : st.clock;
             let a = st.aims.get(nid);
             if (!a) st.aims.set(nid, a = []);
-            if (a.length && !(at > a[a.length - 1].at)) {
-              if (at === a[a.length - 1].at) a.pop(); else a.length = 0;
-            }
-            a.push({ at, pitch, twist });
-            if (a.length > AIM_SAMPLES) a.shift();
+            if (!pushSample(a, { at, pitch, twist }, AIM_SAMPLES)) continue;
           }
+          st.states.set(nid, { lower, upper, pitch, twist, item, bits });
           // A soldier's round: his upper body entering a fire state (the
           // engine's own table names them, Ub_Fire, Ub_FireM1Garand, ...).
           // The server sends no shot event to a client; this is the replay's
@@ -721,6 +810,21 @@ export function createRelayState() {
                     pos: Array.isArray(rec.p) ? rec.p : null, dir: Array.isArray(rec.d) ? rec.d : null });
         return;
       }
+      case 'ka':
+        for (const row of rec.o ?? []) {
+          if (!Array.isArray(row)) continue;
+          const [id, count, bits] = row;
+          if (!Number.isInteger(id) || id <= 0 || id > 65535 ||
+              !Number.isInteger(count) || count < 2 || count > 32 ||
+              !Number.isInteger(bits) || bits < 0 || bits >= 2 ** count) continue;
+          const history = st.kitBodies.get(id) ?? [];
+          history.push({ version: ++st.kitVersion, count, bits });
+          if (history.length > 16) history.shift();
+          st.kitBodies.delete(id);
+          st.kitBodies.set(id, history);
+          if (st.kitBodies.size > 512) st.kitBodies.delete(st.kitBodies.keys().next().value);
+        }
+        return;
       case 'e':
         return ingestEvent(rec);
       default:
@@ -843,10 +947,11 @@ export function createRelayState() {
         const tid = rec.tid ?? 0;
         for (let i = 0; i < n; i++) {
           const nid = rec.netId + i;
-          st.rounds.delete(nid);              // a reallocated id keeps its place at the end
+          if (st.objects.has(nid) || st.rounds.has(nid) || st.track.has(nid)) {
+            forgetObject(nid);
+            onObjectChange?.(nid);
+          }
           st.rounds.set(nid, { tid, tmpl });
-          const o = st.objects.get(nid);
-          if (o) { o.cls = 'Projectile'; if (!o.tmpl) o.tmpl = tmpl; if (!o.tid) o.tid = tid; }
         }
         // A round's pool goes with the kit that carried it and the server
         // allocates fresh ids, so the table is bounded rather than tidied.
@@ -894,13 +999,16 @@ export function createRelayState() {
         // this client joined is one of these (the database sends each pooled
         // object as a createObject at the origin, ledger J-5), so it joins
         // the round table here, as a projPool's would.
+        if (st.objects.has(rec.netId) || st.rounds.has(rec.netId) || st.track.has(rec.netId)) {
+          forgetObject(rec.netId);
+        }
         if (rec.cls === 'ProjectileNetworkable' && Number.isInteger(rec.netId)) {
           st.rounds.delete(rec.netId);
           st.rounds.set(rec.netId, { tid: rec.tid ?? 0, tmpl: rec.tmpl ?? '' });
           while (st.rounds.size > MAX_ROUNDS) st.rounds.delete(st.rounds.keys().next().value);
           pushEvent({ type: 'projPool', netId: rec.netId, count: 1, tmpl: rec.tmpl ?? '', tid: rec.tid ?? 0 });
         } else if (rec.cls && Number.isInteger(rec.netId)) st.rounds.delete(rec.netId);
-        st.objects.set(rec.netId, { tid: rec.tid, tmpl: rec.tmpl ?? st.objects.get(rec.netId)?.tmpl ?? '', team: 0,
+        st.objects.set(rec.netId, { tid: rec.tid, tmpl: rec.tmpl ?? '', team: 0,
           // Never the old object's class: an id that was a gunner's seat of
           // a hull since destroyed, taken by a new hull, kept 'Seat' and the
           // new hull was never drawn (an AichiVal on Midway, 2026-10-20).
@@ -913,46 +1021,16 @@ export function createRelayState() {
           // rotation is the engine's yaw/pitch/roll in degrees
           // (the same shape a live static carries), so
           // it converts the way `server-statics.js` converts one.
-          spawnPos: Array.isArray(rec.pos) ? [rec.pos[0], rec.pos[1], -rec.pos[2]] : null,
-          spawnQ: Array.isArray(rec.rot) ? yprQuat(rec.rot) : null });
-        // A body under this netId is gone: the server makes an object on a
-        // freed id, and the soldier a man died in can go with no
-        // DestroyObject of its own (654 in relay-2026-10-24-14-21-07, made
-        // again 4 s after its man died in a Daihatsu that blew up with him).
-        st.bodies.delete(rec.netId);
-        st.bodySeats.delete(rec.netId);
-        st.orphans.delete(rec.netId);
+          spawnPos: Array.isArray(rec.pos) && Number.isFinite(rec.pos[0]) && Number.isFinite(rec.pos[2]) ? [rec.pos[0], rec.pos[1], -rec.pos[2]] : null,
+          spawnQ: Array.isArray(rec.rot) && rec.rot.length === 3 && rec.rot.every(Number.isFinite) ? yprQuat(rec.rot) : null });
+        onObjectChange?.(rec.netId);
         // On the field: the page stands its copy (a real server has no pad
         // rows; the object's existence is the word).
         if (!st.rounds.has(rec.netId)) pushEvent({ type: 'padSpawn', vehicle: rec.netId });
         return;
       case 'destroyObject':
-        // Everyone the hull took with it leaves their seat. `playerRow` reads
-        // `alive: !!xf || inVehicle`, so a pid left boarded on a hull that no
-        // longer exists is a player the page draws alive and seated in
-        // nothing, for the rest of the round. Resolved before the object goes,
-        // because `seatOf` reads the object table to find a seat's root.
-        for (const [pid, seatNetId] of [...st.boarded]) {
-          if (seatOf(seatNetId).root === rec.netId) st.boarded.delete(pid);
-        }
-        for (const [pid, nid] of [...st.control]) if (nid === rec.netId) st.control.delete(pid);
-        st.objects.delete(rec.netId);
-        st.xform.delete(rec.netId);
-        st.track.delete(rec.netId);
-        st.inScope.delete(rec.netId);
-        st.rounds.delete(rec.netId);
-        st.revs.delete(rec.netId);
-        // Its hit points and stance go with it: a round restart re-makes a
-        // hull under the same netId (ROUND-10), and the new one is whole.
-        st.hp.delete(rec.netId);
-        st.states.delete(rec.netId);
-        // A dead man's body is the soldier object he died in, and it lies
-        // until the server destroys it (`timeToLiveAfterDeath`, 10 s vanilla,
-        // DIE-9: all 169 bodies of deaths on foot in the two Midway sessions
-        // of 2026-10-24 went 9.97..10.07 s after the death row).
-        st.bodies.delete(rec.netId);
-        st.bodySeats.delete(rec.netId);
-        st.orphans.delete(rec.netId);
+        forgetObject(rec.netId);
+        onObjectChange?.(rec.netId);
         pushEvent({ type: 'vehicleGone', vehicle: rec.netId });
         return;
       case 'createPlayer': {
@@ -980,7 +1058,17 @@ export function createRelayState() {
           st.bodies.delete(nid);
           st.orphans.set(nid, { slot: slotOfPid(rec.pid), team: left?.team ?? 0, kit: kitOf(rec.pid) ?? null });
         }
+        for (const nid of [left?.netId, left?.camNetId]) {
+          if (!Number.isInteger(nid) || isSoldier(nid)) continue;
+          forgetObject(nid);
+          onObjectChange?.(nid);
+        }
         st.roster.delete(slotOfPid(rec.pid));
+        st.kits.delete(rec.pid);
+        st.kitNets.delete(rec.pid);
+        st.scores.delete(rec.pid);
+        st.spawnWait.delete(rec.pid);
+        st.killers.delete(rec.pid);
         st.control.delete(rec.pid);
         st.boarded.delete(rec.pid);
         pushEvent({ type: 'leave', slot: slotOfPid(rec.pid) });
@@ -992,14 +1080,27 @@ export function createRelayState() {
         if (r) r.team = rec.team;
         return;
       }
-      case 'control':
-        if (Number.isInteger(rec.netId)) st.control.set(rec.pid, rec.netId);
+      case 'control': {
+        if (!Number.isInteger(rec.netId)) return;
+        st.control.set(rec.pid, rec.netId);
+        // On exit the relay can restore the soldier's id before his first
+        // foot pose arrives. His dormant transform can still be at the
+        // boarding point or even at the map origin. Keep a fresh pose if
+        // the snapshot already supplied it and leave local prediction alone.
+        if (rec.derived && rec.pid !== st.mePid && isSoldier(rec.netId)) {
+          const last = st.xform.get(rec.netId);
+          const elapsed = Number.isFinite(rec.t) && Number.isFinite(st.clockT) ? Math.max(0, rec.t - st.clockT) : 0;
+          if (last && st.clock + elapsed - last.at >= TRACK_MAX_GAP) clearTrack(rec.netId);
+        }
         return;
+      }
       case 'enterVehicle':
+        notePassenger(rec.pid, rec.netId);
         st.boarded.set(rec.pid, rec.netId);
         pushEvent({ type: 'seat', slot: slotOfPid(rec.pid), vehicle: rec.netId, entered: true });
         return;
       case 'exitVehicle':
+        notePassenger(rec.pid, null);
         st.boarded.delete(rec.pid);
         pushEvent({ type: 'seat', slot: slotOfPid(rec.pid), entered: false });
         return;
@@ -1054,7 +1155,10 @@ export function createRelayState() {
               st.bodySeats.set(died, { seat, gen: st.objects.get(seatOf(seat).root)?.gen ?? null });
             }
           }
-          st.selfHp = null; st.selfAim = null; st.selfHull = null; st.selfHullAim = null; st.selfMags = null;
+          if (rec.pid === st.mePid || (died != null && died === st.selfAim?.id)) resetSelf();
+          // Leave the body its kit name, but the dropped kit's subsequent
+          // count updates belong to whoever picks it up next.
+          releaseKit(rec.pid);
           // A death ends the seat as surely as an exitVehicle does, and the
           // server sends no exit for a man shot out of one: left boarded, a
           // dead player reads `alive` through `inVehicle` forever.
@@ -1090,7 +1194,11 @@ export function createRelayState() {
         // snapshot for a page that joins mid-life sends every event before
         // every object. So the net id is kept, and the template read when
         // asked (`kitOf`).
-        st.kitNets.set(rec.pid, rec.netId);
+        // A snapshot can name a body's former kit with no current owner.
+        if (rec.netId) st.kitNets.set(rec.pid, rec.netId);
+        else st.kitNets.delete(rec.pid);
+        const owner = st.roster.get(slotOfPid(rec.pid));
+        if (owner) owner.kitNetId = rec.netId || null;
         // `kitTmpl`: the kit's template, on a snapshot row whose kit object
         // the server has since destroyed (live-snapshot.mjs).
         const tmpl = st.objects.get(rec.netId)?.tmpl || rec.kitTmpl;
@@ -1152,6 +1260,8 @@ export function createRelayState() {
           // they changed: each is the round's first word on that point, as
           // on a join, so none is announced as a capture.
           st.cps.clear();
+          resetSelf();
+          st.result = { w: 0, vt: 4 };
           pushEvent({ type: 'levelChange', level: levelName(st.level), mode: null, same: true });
         }
         return;
@@ -1198,7 +1308,51 @@ export function createRelayState() {
   // destroyed and made again under the same netId (ghost-writer.mjs), so a
   // record of a known object is taken as its scope-in here too.
   function heard(nid) {
-    if (!st.inScope.has(nid) && st.objects.has(nid)) st.inScope.add(nid);
+    if (!st.inScope.has(nid) && st.objects.has(nid)) {
+      st.inScope.add(nid);
+      onObjectChange?.(nid);
+    }
+  }
+
+  function clearPose(nid) {
+    st.inScope.delete(nid);
+    st.xform.delete(nid);
+    clearTrack(nid);
+    st.aims.delete(nid);
+  }
+
+  function clearTrack(nid) {
+    st.track.delete(nid);
+    st.view.delete(nid);
+  }
+
+  // A destroy, an overlapping pool, or a fresh create on a reused id all
+  // end the old generation. Resolve seats while their root still exists.
+  function forgetObject(nid) {
+    st.kitBodies.delete(nid);
+    const cls = st.objects.get(nid)?.cls;
+    if (cls === 'KitNetworkable' || st.kitNets.get(st.mePid) === nid) {
+      for (let i = nid + 1; i <= nid + 8 && !st.objects.has(i) && !st.rounds.has(i); i++) st.kitBodies.delete(i);
+    }
+    if (!cls || cls === 'KitNetworkable' || st.kitNets.get(st.mePid) === nid) {
+      for (const [pid, id] of st.kitNets) if (id === nid) releaseKit(pid);
+      for (const r of st.roster.values()) if (r.kitNetId === nid) releaseKit(r.pid);
+    }
+    if (nid === st.selfMotion?.id || nid === st.selfAim?.id || nid === st.selfHull?.id) resetSelf();
+    for (const [pid, seat] of st.boarded) {
+      if (seat === nid || seatOf(seat).root === nid) st.boarded.delete(pid);
+    }
+    for (const [pid, controlled] of st.control) if (controlled === nid) st.control.delete(pid);
+    clearPose(nid);
+    st.objects.delete(nid);
+    st.rounds.delete(nid);
+    st.revs.delete(nid);
+    st.joints.delete(nid);
+    st.hp.delete(nid);
+    st.states.delete(nid);
+    st.bodies.delete(nid);
+    st.bodySeats.delete(nid);
+    st.orphans.delete(nid);
   }
 
   // A soldier object, by the networkable class the relay decoded it with
@@ -1214,6 +1368,16 @@ export function createRelayState() {
   // seat's position (the relay's body-decoder.mjs seatOf, the replay's
   // rootOf), so the nearest named object below it is the hull.
   const MAX_SEATS = 12;
+  function notePassenger(pid, nextSeat) {
+    if (!st.live || pid === st.mePid || !st.boarded.has(st.mePid)) return;
+    const root = seatOf(st.boarded.get(st.mePid)).root;
+    const before = root === seatOf(st.boarded.get(pid)).root;
+    const after = root === seatOf(nextSeat).root;
+    const name = st.roster.get(slotOfPid(pid))?.name;
+    if (before !== after && name) pushEvent({ type: 'chat', slot: null,
+      text: name + (after ? ' entered your vehicle' : ' left your vehicle') });
+  }
+
   function seatOf(netId) {
     // A seat is never a hull: one that reached the page as an object of its
     // own (class Seat, no template) is still found under its root.
@@ -1265,7 +1429,10 @@ export function createRelayState() {
   const JOLT_SLACK = Number(globalThis.__JOLT_SLACK ?? 5);
   function xfAt(nid, t = null) {
     const h = st.track.get(nid);
-    if (t == null || !h || h.length < 2) return st.xform.get(nid) ?? null;
+    // The raw transform stays in the snapshot even when a dormant seat
+    // attachment has no world-space draw track.
+    if (!h?.length) return null;
+    if (t == null || h.length < 2) return h[h.length - 1];
     if (t >= h[h.length - 1].at) {
       const b = h[h.length - 1], a = h[h.length - 2];
       const gap = b.at - a.at, past = t - b.at;
@@ -1308,18 +1475,19 @@ export function createRelayState() {
         if (Math.hypot(vx, vy, vz) > JOLT_FACTOR * Math.hypot(ux, uy, uz) + JOLT_SLACK) { vx = ux; vy = uy; vz = uz; }
       }
       return { x: b.x + vx * past, y: b.y + vy * past, z: b.z + vz * past,
-               q: isSoldier(nid) ? b.q : extrapolateQ(a.q, b.q, k), at: t };
+               q: isSoldier(nid) ? b.q : extrapolateQ(a.q, b.q, k), at: t, speed: Math.hypot(vx, vz) };
     }
-    if (t <= h[0].at) return h[0];
+    // A soldier outside the ring uses the newest pose, like his aim (P-7).
+    if (t < h[0].at) return isSoldier(nid) ? h[h.length - 1] : h[0];
     let i = h.length - 1;
     while (i > 0 && h[i - 1].at > t) i--;
     const a = h[i - 1], b = h[i];
     // A gap longer than a scope-out-and-back is a different appearance, not
     // a motion: hold the newer sample rather than sweep across the map.
-    if (b.at - a.at > TRACK_MAX_GAP) return b;
+    if (b.at - a.at >= TRACK_MAX_GAP) return h[h.length - 1];
     const k = (t - a.at) / (b.at - a.at);
     return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k,
-             q: nlerpQ(a.q, b.q, k), at: t };
+             q: slerpQ(a.q, b.q, k), at: t, speed: Math.hypot(b.x - a.x, b.z - a.z) / (b.at - a.at) };
   }
 
   /**
@@ -1402,7 +1570,7 @@ export function createRelayState() {
     const a = h[i - 1], c = h[i];
     const gap = c.at - a.at;
     if (!(gap > 0 && gap < TRACK_MAX_GAP)) return b.q;
-    return nlerpQ(a.q, c.q, (t - a.at) / gap);
+    return slerpQ(a.q, c.q, (t - a.at) / gap);
   }
 
   /** Whether an object is one the page draws as a vehicle: not a seat (drawn
@@ -1442,13 +1610,26 @@ export function createRelayState() {
     return out;
   }
 
+  function resetSelf() {
+    st.selfMotion = st.selfHp = st.selfAim = st.selfHull = st.selfHullAim = st.selfMags = null;
+    st.ack = st.ackTick = st.inputQueue = 0;
+    st.timingOnly = false;
+    st.ackIndex = null;
+    st.pathRows.length = 0;
+  }
+
   // The old world, gone with a level load: everything the server will resend.
   function resetWorld() {
     st.roster.clear(); st.control.clear(); st.boarded.clear(); st.objects.clear();
     st.rounds.clear();
-    st.xform.clear(); st.track.clear(); st.inScope.clear(); st.states.clear(); st.aims.clear(); st.view.clear(); st.hp.clear(); st.kits.clear(); st.kitNets.clear();
+    st.xform.clear(); st.track.clear(); st.inScope.clear(); st.states.clear(); st.aims.clear(); st.view.clear(); st.hp.clear(); st.kits.clear(); st.kitNets.clear(); st.kitBodies.clear();
     st.cps.clear(); st.joints.clear(); st.killers.clear();
-    st.tickets = [null, null]; st.selfHp = null; st.selfAim = null; st.selfHull = null; st.selfHullAim = null; st.selfMags = null;
+    resetSelf();
+    st.tickets = [null, null];
+    st.revs.clear(); st.bodies.clear(); st.bodySeats.clear(); st.orphans.clear();
+    st.clock = 0; st.clockT = null; st.lastT = 0;
+    st.result = { w: 0, vt: 4 }; st.roundsWon = [0, 0];
+    st.endAt = null; st.endSent = false;
     st.scores.clear(); st.medalRises.length = 0; st.spawnWait.clear();
   }
 
@@ -1536,42 +1717,49 @@ export function createRelayState() {
    *  posed on the wire), so it is the seat that places it, as the retail
    *  client's tree does, and only in the hull he died in (one made again on
    *  its netId is another object, and the body went with the old one). */
-  function bodyAt(bodyNid, t = null) {
+  function bodyAt(bodyNid, t = null, draw = xfAt) {
     if (st.bodySeats.has(bodyNid)) {
       const held = st.bodySeats.get(bodyNid);
       const seat = seatOf(held.seat);
       if (!st.inScope.has(bodyNid) || !st.objects.has(seat.root) || st.objects.get(seat.root).gen !== held.gen) return null;
-      const hull = xfAt(seat.root, t);
+      const hull = draw(seat.root, t);
       return { id: bodyNid, seated: true, vehicleId: seat.root, seatIndex: seat.seat,
                x: hull?.x ?? 0, y: hull?.y ?? 0, z: hull?.z ?? 0, yaw: 0 };
     }
-    const xf = xfAt(bodyNid, t);
-    return xf ? { id: bodyNid, x: xf.x, y: xf.y, z: xf.z, yaw: soldierYawPitch(xf.q).yaw } : null;
+    const pose = draw(bodyNid, t);
+    if (!pose) return null;
+    const xf = soldierFeet(pose);
+    return { id: bodyNid, x: xf.x, y: xf.y, z: xf.z, yaw: soldierYawPitch(xf.q).yaw, bodyQ: xf.q };
   }
 
   /** The bodies of men who have left the game, as `corpses` entries with
    *  the slot, side and kit they died with. */
-  function orphanBodies(t = null) {
+  function orphanBodies(t = null, draw = xfAt) {
     const out = [];
     for (const [nid, who] of st.orphans) {
-      const c = bodyAt(nid, t);
+      const c = bodyAt(nid, t, draw);
       if (c) out.push({ ...c, slot: who.slot, team: who.team, kit: who.kit });
     }
     return out;
   }
 
-  // `footAt(nid, t)` draws a soldier on foot instead of the raw track: the
-  // client passes its eased draw (`drawnXf`), the one its hulls take.
-  function playerRow(slot, t = null, footAt = null) {
+  // A timed read can use the client's eased pose, including the deck
+  // under the local walker. Untimed reads always use the recording itself.
+  function playerRow(slot, t = null, draw = xfAt) {
     const r = st.roster.get(slot);
     if (!r) return null;
     const nid = st.control.get(r.pid);
     const inVehicle = st.boarded.has(r.pid);
-    // In a hull the soldier is not sent (his own object rides it); he is
-    // alive and where the hull is.
-    const hullXf = inVehicle ? xfAt(seatOf(st.boarded.get(r.pid)).root, t) : null;
-    const footXf = Number.isInteger(nid) ? (footAt && t != null && !inVehicle ? footAt(nid, t) : xfAt(nid, t)) : null;
-    const xf = inVehicle ? (hullXf ?? footXf) : footXf;
+    // The live transform may describe a different tick than the echo. Use
+    // the echo for prediction only, never for an interpolated render sample.
+    const footEcho = !inVehicle && t == null && r.pid === st.mePid && st.selfMotion?.id === nid;
+    const motion = footEcho && st.selfMotion.ack === st.ack
+      && (!st.selfMotion.tick || st.selfMotion.tick === st.ackTick) ? st.selfMotion : null;
+    const seat = inVehicle ? seatOf(st.boarded.get(r.pid)) : null;
+    const hullXf = seat ? draw(seat.root, t) : null;
+    const footXf = !hullXf && Number.isInteger(nid) ? draw(nid, t) : null;
+    const remoteBody = !inVehicle && footXf && r.pid !== st.mePid && isSoldier(nid);
+    const xf = inVehicle ? (hullXf ?? footXf) : remoteBody ? soldierFeet(footXf) : footXf;
     const { yaw, pitch } = soldierYawPitch(xf?.q);
     const stance = Number.isInteger(nid) ? stanceOf(nid) : { prone: false, crouch: false };
     // The body yaw is not where a standing soldier looks: the look turns the
@@ -1588,7 +1776,8 @@ export function createRelayState() {
     // (7 degrees) off it (Wake, 2026-10-17).
     const acked = st.selfAim && st.selfAim.id === nid && st.selfAim.ack === st.ack && !inVehicle ? st.selfAim : null;
     // Another soldier's registers are drawn on his body's clock (`aimAt`).
-    const aimNow = Number.isInteger(nid) && !inVehicle ? aimAt(nid, t) : null;
+    const aimTime = draw !== xfAt && footXf && t != null ? Math.max(t, footXf.at) : t;
+    const aimNow = Number.isInteger(nid) && !inVehicle ? aimAt(nid, aimTime) : null;
     const twist = acked && acked.twist != null ? acked.twist : aimNow ? aimNow.twist : 0;
     const bodyYaw = acked?.q ? soldierYawPitch(acked.q).yaw : yaw;
     // Composed through the fold (see `composedViewYaw`): the server sends the
@@ -1615,7 +1804,7 @@ export function createRelayState() {
       if (pid !== r.pid) continue;
       latestBody = bodyNid;
       if (bodyNid === nid) continue;
-      const c = bodyAt(bodyNid, t);
+      const c = bodyAt(bodyNid, t, draw);
       if (c) corpses.push(c);
     }
     const corpse = corpses.find(c => c.id === latestBody) ?? null;
@@ -1634,8 +1823,13 @@ export function createRelayState() {
       // The kit template he picked up (PickupKitEvent): his primary and his
       // worn parts on the page (netcode-render.js soldierAssets).
       kit: kitOf(r.pid) ?? (r.kitNetId ? st.objects.get(r.kitNetId)?.tmpl || null : null),
-      x: xf?.x ?? 0, y: xf?.y ?? 0, z: xf?.z ?? 0,
+      x: motion?.x ?? xf?.x ?? 0, y: motion?.y ?? xf?.y ?? 0, z: motion?.z ?? xf?.z ?? 0,
+      ...(motion ? { motion } : footEcho ? { aimOnly: true } : {}),
       yaw, pitch, viewYaw,
+      // Keep the whole lean and use the measured horizontal speed for gait.
+      // Distance between drawn feet includes visual correction and slope.
+      bodyQ: remoteBody ? xf.q : null,
+      groundSpeed: remoteBody && t != null ? xf.speed ?? 0 : null,
       // The twist register this row's `viewYaw` was composed with, in degrees:
       // the correction trace decomposes the server's view advance into body
       // and twist to see a fold's two halves apart.
@@ -1653,9 +1847,11 @@ export function createRelayState() {
       // up positive, the page's own sense), which the reconciler closes to:
       // the register through the camera's x2.5.
       viewPitch: st.selfAim && st.selfAim.id === nid && st.selfAim.ack === st.ack ? st.selfAim.pitch * VIEW_PITCH_PER_AIM : null,
-      vehicleId: inVehicle ? seatOf(st.boarded.get(r.pid)).root : 0,
-      seatIndex: inVehicle ? seatOf(st.boarded.get(r.pid)).seat : null,
-      ack: st.ack,
+      vehicleId: seat?.root ?? 0,
+      seatIndex: seat?.seat ?? null,
+      // A lost baseline still has an input echo for the clock. No pose
+      // belongs to that tick, so leave prediction history intact.
+      ack: st.timingOnly ? 0 : st.ack,
     };
   }
 
@@ -1681,7 +1877,7 @@ export function createRelayState() {
 
   return {
     state: st,
-    ingest(rec) { ingest(rec); settleRoundEnd(); },
+    ingest(rec) { const accepted = ingest(rec); settleRoundEnd(); return accepted; },
     settleRoundEnd,
     snapshot,
     playerRow,
@@ -1691,6 +1887,20 @@ export function createRelayState() {
     seatRoot: (nid) => seatOf(nid).root,
     jointsAt,
     roundRows,
+    selfProne() {
+      const id = st.selfAim?.id;
+      if (!Number.isInteger(id) || st.control.get(st.mePid) !== id || st.boarded.has(st.mePid)) return null;
+      const anim = stateName(st.states.get(id)?.lower);
+      if (!/^Lb_/i.test(anim)) return null;
+      if (/ToStand|ToCrouch/i.test(anim)) return false;
+      return /^Lb_Lie|ToLie|Crawl/i.test(anim);
+    },
+    selfKitAmmo() {
+      const id = st.kitNets.get(st.mePid) ?? st.roster.get(slotOfPid(st.mePid))?.kitNetId;
+      const obj = st.objects.get(id);
+      if (!id || !obj?.tmpl || (obj.cls && obj.cls !== 'KitNetworkable')) return null;
+      return { id, name: obj.tmpl, gen: obj.gen, rows: st.kitBodies, version: st.kitVersion };
+    },
     // The kit item the server has in the acked soldier's hands (`st` rows'
     // `item`, `loadouts.json` `weapons[].slot`), or null: no acked soldier,
     // nothing in hand, or a dead one's sentinel (0xffffffff).
@@ -1700,14 +1910,13 @@ export function createRelayState() {
       return Number.isInteger(item) && item > 0 && item < 32 ? item : null;
     },
     isHull,
+    isSoldier,
     playerOwned,
     slotOfPid,
     pidOfSlot,
     reset() {
-      st.roster.clear(); st.control.clear(); st.boarded.clear();
-      st.objects.clear(); st.rounds.clear();
-      st.xform.clear(); st.track.clear(); st.inScope.clear(); st.states.clear(); st.aims.clear(); st.view.clear(); st.events.length = 0;
-      st.hp.clear(); st.ack = 0; st.ackIndex = null; st.killers.clear();
+      resetWorld();
+      st.pending.length = st.events.length = 0;
       st.statics.objects.clear(); st.statics.off = false; st.statics.version++;
     },
   };
@@ -1726,7 +1935,7 @@ export function createRelayState() {
 export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   const clock = now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   const out = {};
-  const pure = createRelayState();
+  const pure = createRelayState({ onObjectChange: refreshVehicle });
   const st = pure.state;
 
   out.hello = null;                 // shaped like the room's hello, for the page's reads
@@ -1750,6 +1959,8 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   out.onsnapshot = null;
 
   let seq = 0;
+  let lieLevel = false, lieSeq = 0;
+  let zoomHeld = false, zoomSeq = 0;
   out.sentActions = [];
   out.sentSeq = () => seq;
 
@@ -1818,39 +2029,37 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
 
   // Kept entry by entry, not rebuilt: the page caches what it learns about a
   // vehicle on its entry (net-room.js binds each to its parked copy once).
-  function refreshVehicles() {
-    for (const [nid, obj] of st.objects) {
-      // A seat is part of its hull, and a pooled round is drawn by
-      // `net-server-rounds.js`: neither is a vehicle the page binds to a
-      // parked level node by its template.
-      if (!pure.isHull(obj)) continue;
-      let v = out.vehicles.get(nid);
-      // Another object under the same netId (`createObject`'s `gen`): a new
-      // entry, so the page's binding, entity and wreck for the old one go
-      // with the old entry (net-room.js `pageHullOf`, server-entities.js).
-      if (v && (v.gen ?? 0) !== (obj.gen ?? 0)) { out.vehicles.delete(nid); v = null; }
-      // The networkable class rides along: it is how a consumer tells a
-      // hull from the other things in the object table. The server names
-      // them outright -- `SimpleObjectNetworkable` is every vehicle,
-      // `ControlPointNetworkable` a flag, `BFSoldierNetworkable` a soldier,
-      // `KitNetworkable` a dropped kit, `ProjectileNetworkable` a round.
-      if (v) { v.template = obj.tmpl; v.team = obj.team; v.cls = obj.cls ?? v.cls ?? null; }
-      else out.vehicles.set(nid, { id: nid, template: obj.tmpl, team: obj.team, cls: obj.cls ?? null, live: true, fresh: false, gen: obj.gen ?? 0 });
-      const entry = out.vehicles.get(nid);
-      if (entry && obj.spawnPos && !entry.spawnPos) { entry.spawnPos = obj.spawnPos; entry.spawnQ = obj.spawnQ ?? null; }
-      // Whether the server has it in this client's ghost scope. Retail creates
-      // every object from CreateObject DISABLED (BF1942.exe 0x00493216,
-      // 0x0049322c) and turns it on only when the first ghost record brings
-      // it into scope; scope-out turns it off again. A hull known from
-      // createObject alone is one the server never sent: drawing it at its
-      // creation pose is a tank that is not there (2026-10-22).
-      if (entry) entry.inScope = st.inScope.has(nid);
-      // Its engines' revs, which turn its propellers, rotors and screws
-      // (`server-entities.js` `spin`, ledger NET-11). The same array object
-      // throughout, so the `g` case writes straight through to the page.
-      if (entry) { const r = st.revs.get(nid); if (r) entry.revs = r; }
-    }
-    for (const nid of out.vehicles.keys()) if (!st.objects.has(nid)) out.vehicles.delete(nid);
+  // Only identity, scope and the first engine row change the index. The
+  // join sends hundreds of individual objects, so rescanning the world per
+  // row makes loading quadratic and repeats the work on every snapshot.
+  function refreshVehicle(nid) {
+    const obj = st.objects.get(nid);
+    if (!obj || !pure.isHull(obj)) { out.vehicles.delete(nid); return; }
+    let v = out.vehicles.get(nid);
+    // Another object under the same netId (`createObject`'s `gen`): a new
+    // entry, so the page's binding, entity and wreck for the old one go
+    // with the old entry (net-room.js `pageHullOf`, server-entities.js).
+    if (v && (v.gen ?? 0) !== (obj.gen ?? 0)) { out.vehicles.delete(nid); v = null; }
+    // The networkable class rides along: it is how a consumer tells a
+    // hull from the other things in the object table. The server names
+    // them outright -- `SimpleObjectNetworkable` is every vehicle,
+    // `ControlPointNetworkable` a flag, `BFSoldierNetworkable` a soldier,
+    // `KitNetworkable` a dropped kit, `ProjectileNetworkable` a round.
+    if (v) { v.template = obj.tmpl; v.team = obj.team; v.cls = obj.cls ?? v.cls ?? null; }
+    else out.vehicles.set(nid, { id: nid, template: obj.tmpl, team: obj.team, cls: obj.cls ?? null, live: true, fresh: false, gen: obj.gen ?? 0 });
+    const entry = out.vehicles.get(nid);
+    if (entry && obj.spawnPos && !entry.spawnPos) { entry.spawnPos = obj.spawnPos; entry.spawnQ = obj.spawnQ ?? null; }
+    // Whether the server has it in this client's ghost scope. Retail creates
+    // every object from CreateObject DISABLED (BF1942.exe 0x00493216,
+    // 0x0049322c) and turns it on only when the first ghost record brings
+    // it into scope; scope-out turns it off again. A hull known from
+    // createObject alone is one the server never sent: drawing it at its
+    // creation pose is a tank that is not there (2026-10-22).
+    if (entry) entry.inScope = st.inScope.has(nid);
+    // Its engines' revs, which turn its propellers, rotors and screws
+    // (`server-entities.js` `spin`, ledger NET-11). The same array object
+    // throughout, so the `g` case writes straight through to the page.
+    if (entry) { const r = st.revs.get(nid); if (r) entry.revs = r; }
   }
 
   let endTimer = null;
@@ -1865,13 +2074,46 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
     st.pending.push({ type: 'rosterDrop', from: before, to: after, cause: rec.k === 'e' ? rec.e : rec.k, live: !!st.live });
   }
 
+  // Direct selections are safe to repeat once if the server skipped the
+  // word during a trim or a stall. A cycle key, seat change or other action
+  // must never be replayed as a selection.
+  let selection = null;
   function apply(rec) {
     const rosterBefore = st.roster.size;
-    pure.ingest(rec);
+    if (rec.k === 'e' && rec.e === 'setLevel' && st.level != null) {
+      out.vehicles.clear();
+      clockOffset = shiftTarget = shiftDrawn = shiftAt = null;
+      autoPing = createAutoPing();
+      interpDrawn = remoteClock === 'retail' ? autoPing.seconds : RENDER_LOOKBACK_S;
+      st.extrapolationS = null;
+    }
+    const priorStatus = st.status;
+    if (pure.ingest(rec) === false) return;
+    if (rec.k === 'e' && (rec.e === 'setLevel'
+        || (rec.e === 'score' && rec.pid === st.mePid && (rec.kind === 4 || rec.kind === 5))
+        || (rec.e === 'gameStatus' && rec.status === 3 && (priorStatus === 1 || priorStatus === 2)))) {
+      selection = null;
+      lieLevel = false;
+      lieSeq = 0;
+      zoomHeld = false;
+      zoomSeq = 0;
+    }
+    if (selection) {
+      if (selection.id !== st.selfAim?.id || st.control.get(st.mePid) !== selection.id
+          || st.boarded.has(st.mePid) || pure.selfItem() === selection.slot || clock() >= selection.until) selection = null;
+      else if (rec.k === 'ack' && rec.id === selection.id
+          && rec.skippedMenu >= selection.seq && rec.skippedMenu < rec.seq) selection.skipped = true;
+    }
     noteRosterDrop(rosterBefore, rec);
     noteJoinState(rec);
-    if (rec.k === 's') followServerClock(clock() / 1000 - st.clock);
-    if ((rec.k === 's' || rec.k === 'ack') && Number.isInteger(rec.tick)) autoPing.block(rec.tick, clock() / 1000);
+    // A block may carry only a turning part or a stance change. It still
+    // supplies a clock even before the first moving object comes into view.
+    const timed = Number.isInteger(rec.tick);
+    if (rec.k === 's' && sampleTime(rec) === st.clock) followServerClock(clock() / 1000 - st.clock);
+    else if (timed && (rec.k === 'j' || rec.k === 'st') && sampleTime(rec) > st.clock) {
+      followServerClock(clock() / 1000 - sampleTime(rec));
+    }
+    if (timed && (rec.k === 's' || rec.k === 'ack' || rec.k === 'j' || rec.k === 'st')) autoPing.block(rec.tick, clock() / 1000);
     if (rec.k === 'ack') followClientClock(rec);
     if ((rec.k === 'e' && rec.e === 'createPlayer') || rec.k === 'me') adoptSlot();
     // The local player's team is the server's, not the one he joined under:
@@ -1885,7 +2127,6 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
       const team = st.roster.get(out.slot)?.team;
       if (team != null && team !== out.hello.team) out.hello.team = team;
     }
-    if (rec.k === 'e' || rec.k === 'o' || rec.k === 'a' || rec.k === 'd') refreshVehicles();
     // (k:"tk" rows produce 'ticket' rows; drained below with the rest.)
     // Every row the record produced, in the shape the page's feed, comms and
     // hull sync read (a transform batch can carry several, a hit-point row
@@ -1907,7 +2148,6 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
       case 'e':
         return;
       case 's':
-        refreshVehicles();
         if (out.onsnapshot) out.onsnapshot(pure.snapshot(), rec.t ?? 0);
         return;
       default:
@@ -1962,7 +2202,7 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   // where the server rewinds a soldier to for the shot (P-13). Hulls are not
   // rewound, so a moving one is led by that much, as in retail.
   let shiftTarget = null;        // the filtered shift (followShift)
-  const autoPing = createAutoPing();
+  let autoPing = createAutoPing();
   // interpolationTime as drawn.
   let interpDrawn = remoteClock === 'retail' ? autoPing.seconds : RENDER_LOOKBACK_S;
   // The render clock's shift off the page clock, as drawn: slewed
@@ -1971,10 +2211,15 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   // (the newest sample's time, the old lookback).
   let shiftDrawn = null, shiftAt = null;
   function followClientClock(rec) {
-    if (remoteClock === 'lookback') return;
-    autoPing.ack(seq - rec.seq, clock() / 1000);
-    const sample = clientClockShift({ tick: rec.tick, acked: rec.seq, sent: seq,
-                                      pageNow: clock() / 1000 });
+    if (remoteClock === 'lookback' || !Number.isInteger(rec.seq) || rec.seq < st.ack) return;
+    // The relay knows how many inputs are really outstanding, even when
+    // sequence numbers skipped. Add only the page words still on their way
+    // to it. Older relays echo the sequence alone.
+    const pending = Number.isInteger(rec.backlog) && rec.backlog >= 0 && Number.isInteger(rec.sentSeq)
+      ? rec.backlog + Math.max(0, seq - rec.sentSeq) : Math.max(0, seq - rec.seq);
+    const pageNow = clock() / 1000;
+    autoPing.ack(pending, pageNow);
+    const sample = clientClockShift({ tick: rec.tick, acked: rec.seq, sent: seq, pending, pageNow });
     const first = shiftTarget == null;
     shiftTarget = followShift(shiftTarget, sample);
     // The first is taken whole: nothing has been drawn by it yet.
@@ -2010,7 +2255,9 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   // A hull drawn on that clock is extrapolated past its newest sample nearly
   // always, and each new sample moves the extrapolated path a little
   // (`createRemoteBlend`): the drawn pose eases across it.
-  const blends = new Map();      // id -> createRemoteBlend
+  // Scope loss and id reuse each end the track, even between frames. A
+  // blend belongs to that track alone and can be collected with it.
+  const blends = new WeakMap();
   // A soldier's blend eases faster than a hull's: he turns and stops in a
   // stride where a hull cannot, and every 1/20 s of ease is drawn behind
   // where the server will have him. The Berlin session replayed through
@@ -2018,27 +2265,32 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   // back 9.96% raw, 0.76 / 0.53 / 0.43% at tau 0.03 / 0.05 / 0.1 s; drawn
   // off the server's later track p90 0.48 m raw, 0.65 / 0.75 / 0.97 m.
   const SOLDIER_BLEND = { tau: 0.05 };
-  function drawnXf(id, t, opts = undefined) {
-    if (remoteClock === 'lookback') return pure.xfAt(id, t);
-    let b = blends.get(id);
-    if (!b) { b = createRemoteBlend(opts); blends.set(id, b); }
+  const deck = createDeckDraw(st.track, pure.xfAt);
+  out.prepareDeck = (id, radius, fresh, at) => deck.step(id, radius, fresh, at / 1000, sideTime(at), interpDrawn);
+  function drawnXf(id, t) {
+    if (t == null || remoteClock === 'lookback') return pure.xfAt(id, t);
     const h = st.track.get(id);
-    const xf = b.draw(h?.length ? h[h.length - 1].at : null, t, (tt) => pure.xfAt(id, tt));
-    if (!xf) blends.delete(id);
-    return xf;
+    if (!h?.length) return null;
+    let b = blends.get(h);
+    if (!b) { b = createRemoteBlend(pure.isSoldier(id) ? SOLDIER_BLEND : undefined); blends.set(h, b); }
+    // Wait at the first pose while the lookback fills. Otherwise each new
+    // sample becomes the visible pose until draw time reaches the first
+    // sample, when the whole lookback plays a second time in one frame.
+    const rawAt = tt => tt < h[0].at ? h[0] : pure.xfAt(id, tt);
+    return deck.carry(id, b.draw(h[h.length - 1], t, rawAt), t);
   }
   // A soldier on foot is drawn as a hull is (`drawnXf`): on the client's
   // clock he is past his newest sample nearly always, carried on along his
   // last pair, and the raw carry jumped to each new sample's twenty times a
   // second (Berlin, a 240 ms server, 2026-11-19: one moving frame in ten
   // stepped back against his run).
-  out.remotePlayer = (slot, at = null) => pure.playerRow(slot, sideTime(at), (nid, t) => drawnXf(nid, t, SOLDIER_BLEND));
+  out.remotePlayer = (slot, at = null) => pure.playerRow(slot, sideTime(at), drawnXf);
   /** The remotes' render time for page ms `at`, in the server's seconds
    *  (null before the first sample): what a probe sets the drawn pose
    *  against the server's track by. */
   out.renderTime = (at) => sideTime(at);
   /** The bodies of men who left the game while the server still has them. */
-  out.orphanBodies = (at = null) => pure.orphanBodies(sideTime(at));
+  out.orphanBodies = (at = null) => pure.orphanBodies(sideTime(at), drawnXf);
   /** A remote's row at server time `t` (the samples' clock, as a `handRound`
    *  row's `at`), and the server time the remotes are drawn for at page ms
    *  `at` (null before the clocks are known): `net-hand-rounds.js` times a
@@ -2076,7 +2328,16 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   // decoders pass it through, so it is negated here to match.
   out.remoteVehicle = (id, at = null) => {
     const t = sideTime(at);
-    const xf = t == null ? pure.xfAt(id, null) : drawnXf(id, t);
+    let xf = t == null ? pure.xfAt(id, null) : drawnXf(id, t);
+    // A fixed root can receive only joint rows. Its one world position
+    // came from createObject, but the moving parts still need a live draw.
+    if (!xf && st.inScope.has(id) && st.joints.has(id)) {
+      const obj = st.objects.get(id);
+      if (obj?.spawnPos) {
+        const [x, y, z] = obj.spawnPos;
+        xf = { x, y, z, q: obj.spawnQ ?? [0, 0, 0, 1] };
+      }
+    }
     if (!xf) return null;
     // Occupied while any player sits in the hull or one of its seats: an
     // empty hull is the page's own parked copy (it can be entered, and the
@@ -2087,7 +2348,7 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
     for (const nid of st.boarded.values()) if (pure.seatRoot(nid) === id) { occupied = true; break; }
     // Its turning parts at the same render time the transform is read at,
     // interpolated like it (`jointsAt`): a turret glides with its hull.
-    const joints = pure.jointsAt(id, sideTime(at));
+    const joints = pure.jointsAt(id, t);
     // `t`: the server time the pose is drawn for (null for the newest sample).
     return { id, x: xf.x, y: xf.y, z: xf.z, q: [...xf.q], occupied, hp: st.hp.get(id) ?? null, joints, t };
   };
@@ -2142,13 +2403,16 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
 
   /** Whether the server has this player's soldier zoomed at the newest ack,
    *  or null when unknown (no soldier, or an older relay). */
-  out.selfZoom = () => (st.selfAim && st.selfAim.ack === st.ack && typeof st.selfAim.zoom === 'boolean'
+  out.selfZoom = () => (st.ack >= zoomSeq && st.selfAim && st.selfAim.ack === st.ack && typeof st.selfAim.zoom === 'boolean'
     ? st.selfAim.zoom : null);
 
   /** The kit item the server has in this player's soldier's hands (the `st`
    *  rows' `item`, `loadouts.json` `weapons[].slot`), or null when unknown
    *  (no acked soldier, none in hand, a dead one's sentinel). */
+  out.selfKitAmmo = () => pure.selfKitAmmo();
   out.selfItem = () => pure.selfItem();
+  // A physical change in a frame with no simulation tick is still pending.
+  out.selfProne = level => level === lieLevel && lieSeq <= st.ack ? pure.selfProne() : null;
 
   /** The newest of the page's input words the server has run (its seq), 0 before any. */
   out.ackedSeq = () => st.ack;
@@ -2162,6 +2426,30 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   out.sendInput = (input, look) => {
     if (out.state !== 'joined') return 0;
     seq += 1;
+    // The relay turns changes of this bit into one Lie press. An automatic
+    // return to standing (swimming, a refused press) must not create one.
+    if (typeof input?.lieLevel === 'boolean' && input.lieLevel !== lieLevel) {
+      lieLevel = input.lieLevel;
+      lieSeq = seq;
+    }
+    if (typeof input?.lieLevel === 'boolean' || lieLevel) input = { ...input, prone: lieLevel };
+    const zoom = !!input?.altFire && !st.boarded.has(st.mePid);
+    if (zoom && !zoomHeld) zoomSeq = seq;
+    zoomHeld = zoom;
+    const slot = input?.menu;
+    const id = st.selfAim?.id;
+    if (!Number.isInteger(id) || st.control.get(st.mePid) !== id || st.boarded.has(st.mePid)
+        || input?.fire || input?.firePress || input?.altFire || input?.jump || input?.use) {
+      selection = null;
+    } else if (slot) {
+      selection = Number.isInteger(slot) && slot >= 1 && slot <= 8 && slot !== 4 && pure.selfItem() !== slot
+        ? { id, slot, seq, until: clock() + 2000, skipped: false } : null;
+    } else if (selection && clock() >= selection.until) {
+      selection = null;
+    } else if (selection?.skipped && pure.selfItem() != null) {
+      input = { ...input, menu: selection.slot };
+      selection = null;
+    }
     const a = encodeInput(input, look);
     const frame = new Uint8Array(1 + 4 + a.length);
     frame[0] = MSG_INPUT;
@@ -2173,6 +2461,7 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
   };
 
   out.action = (row) => {
+    selection = null;
     out.sentActions.push({ ...row });
     if (out.sentActions.length > 64) out.sentActions.shift();
     const body = new TextEncoder().encode(JSON.stringify(row));
@@ -2224,10 +2513,11 @@ export function createRelayClient({ ws, now = null, remoteClock = 'retail' }) {
 function hullBodyOf(rec) {
   const P = (a) => (Array.isArray(a) && a.length === 3 ? [a[0], a[1], -a[2]] : null);
   const W = (a) => (Array.isArray(a) && a.length === 3 ? [-a[0], -a[1], a[2]] : null);
-  if (!Array.isArray(rec.hw) && !Array.isArray(rec.hacc)) return null;
+  if (!Array.isArray(rec.hw) && !Array.isArray(rec.hacc) && !rec.heng && !rec.hengines?.length) return null;
   return {
     w: W(rec.hw), acc: P(rec.hacc), racc: W(rec.hracc), fr: P(rec.hfr), rfr: W(rec.hrfr),
     sleep: typeof rec.hsl === 'boolean' ? rec.hsl : null,
-    engine: rec.heng ?? null,
+    engine: rec.heng ?? rec.hengines?.[0] ?? null,
+    ...(Array.isArray(rec.hengines) ? { engines: rec.hengines } : {}),
   };
 }
