@@ -88,6 +88,10 @@ public class RefreshTokenService(PlayerTrackerDbContext db, IConfiguration confi
             throw new UnauthorizedAccessException("invalid");
         if ((token.Client != null) != app)
             throw new UnauthorizedAccessException("invalid");
+        // An app refresh may already have the token tracked in this scope. Validate its
+        // persisted state while the app sign-in transaction holds the write lock.
+        if (app)
+            await db.Entry(token).ReloadAsync(ct);
         if (token.RevokedAt != null)
         {
             // reuse detection -> revoke family

@@ -266,6 +266,9 @@ test.describe('App sign-in through the browser', () => {
 
     await page.goto(allowPageUrl(requestParams('', challenge, state, { client, redirect_uri: redirect })));
     await expect(page.getByRole('heading', { name: 'Allow BF1942 Remastered to use your account?' })).toBeVisible();
+    await expect(page.getByText('See your public display name and check whether you can manage the BF1942 Remastered website')).toBeVisible();
+    await expect(page.getByText('Verified admin replies appear as skandia.')).toBeVisible();
+    await expect(page.getByText(/Signed in as/)).toHaveCount(0);
     await expect(page.getByTestId('app-sign-in-device')).toHaveCount(0);
 
     const back = new Promise<URL>(resolve => {
@@ -284,6 +287,7 @@ test.describe('App sign-in through the browser', () => {
     const tokens = await exchanged.json();
     const headers = { Authorization: `Bearer ${tokens.accessToken}` };
 
+    expect(tokens.user.username).toBe('skandia');
     const verified = await page.request.post(identity, { headers });
     expect(verified.status()).toBe(200);
     expect(await verified.json()).toEqual({ id: tokens.user.id, displayName: tokens.user.username, isAdmin: true });

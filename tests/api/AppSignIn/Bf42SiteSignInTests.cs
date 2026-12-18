@@ -40,14 +40,6 @@ public sealed class Bf42SiteSignInTests
         Assert.Equal(accepted, AppSignInRules.IsValidRedirectUri(Client, redirect));
     }
 
-    [Theory]
-    [InlineData(null, "Developer")]
-    [InlineData(" ", "Developer")]
-    [InlineData("someone@example.test", "Developer")]
-    [InlineData("  Skandia  ", "Skandia")]
-    public void DisplayNameDoesNotExposeAnAddress(string? username, string displayName) =>
-        Assert.Equal(displayName, AppSignInService.Bf42SiteDisplayName(new User { Username = username, Email = "secret@example.test" }));
-
     [Fact]
     public async Task ExchangedTokenChecksTheCurrentRoleAndLiveSession()
     {
@@ -71,11 +63,12 @@ public sealed class Bf42SiteSignInTests
         var exchange = await service.ExchangeAsync(new AppTokenRequest(authorize.Value!.Code, verifier, Redirect), null, null);
         Assert.Equal(AppSignInOutcome.Ok, exchange.Outcome);
         var exchanged = exchange.Value!;
+        Assert.Equal(new AppTokenUser(user.Id, "skandia"), exchanged.User);
         var principal = Validate(exchanged.AccessToken, rsa);
         Assert.False(principal.IsInRole(AppRoles.Admin));
         Assert.False(principal.HasClaim(claim => claim.Type == JwtRegisteredClaimNames.Email || claim.Type == ClaimTypes.Email));
         var controller = Controller(db, principal);
-        Assert.Equal(new Bf42SiteIdentity(user.Id, "tester", true), await ReadIdentity(controller));
+        Assert.Equal(new Bf42SiteIdentity(user.Id, "skandia", true), await ReadIdentity(controller));
 
         var wrongClient = new ClaimsPrincipal(new ClaimsIdentity(
             principal.Claims.Where(claim => claim.Type != TokenService.ClientClaim)
@@ -84,12 +77,13 @@ public sealed class Bf42SiteSignInTests
 
         user.Role = AppRoles.Support;
         await db.SaveChangesAsync();
-        Assert.Equal(new Bf42SiteIdentity(user.Id, "tester", false), await ReadIdentity(controller));
+        Assert.Equal(new Bf42SiteIdentity(user.Id, "Player", false), await ReadIdentity(controller));
 
         var refresh = await service.RefreshAsync(exchanged.RefreshToken, null, null);
         Assert.Equal(AppSignInOutcome.Ok, refresh.Outcome);
-        var refreshed = Controller(db, Validate(refresh.Value!.AccessToken, rsa));
-        Assert.Equal(new Bf42SiteIdentity(user.Id, "tester", false), await ReadIdentity(refreshed));
+        Assert.Equal(new AppTokenUser(user.Id, "Player"), refresh.Value!.User);
+        var refreshed = Controller(db, Validate(refresh.Value.AccessToken, rsa));
+        Assert.Equal(new Bf42SiteIdentity(user.Id, "Player", false), await ReadIdentity(refreshed));
 
         user.IsActive = false;
         await db.SaveChangesAsync();
@@ -100,6 +94,63 @@ public sealed class Bf42SiteSignInTests
         await service.RevokeAsync(refresh.Value.RefreshToken);
         Assert.IsType<UnauthorizedResult>((await refreshed.Verify(CancellationToken.None)).Result);
     }
+
+    [Fact]
+    public async Task ARefreshCannotRotateATokenLoadedBeforeAnotherScopeRevokedIt()
+    {
+        using var rsa = RSA.Create(2048);
+        var config = Config(rsa);
+        using var connection = new SqliteConnection("Filename=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<PlayerTrackerDbContext>().UseSqlite(connection).Options;
+        await using var refreshDb = new PlayerTrackerDbContext(options);
+        await using var revokeDb = new PlayerTrackerDbContext(options);
+        await refreshDb.Database.EnsureCreatedAsync();
+        var user = new User { Email = "fixture@example.test" };
+        refreshDb.Users.Add(user);
+        await refreshDb.SaveChangesAsync();
+
+        var refreshTokens = new RefreshTokenService(refreshDb, config);
+        var (rawToken, current) = await refreshTokens.CreateForAppAsync(user, Client, "test", null, null);
+        await Service(revokeDb, config).RevokeAsync(rawToken);
+
+        var refresh = await Service(refreshDb, config).RefreshAsync(rawToken, null, null);
+        Assert.Equal(AppSignInOutcome.Unauthorized, refresh.Outcome);
+        var stored = await revokeDb.RefreshTokens.AsNoTracking().SingleAsync(t => t.FamilyId == current.FamilyId);
+        Assert.NotNull(stored.RevokedAt);
+    }
+
+    [Fact]
+    public async Task StartingAnotherSignInDoesNotPreventReuseRevokingTheIssuedFamily()
+    {
+        using var rsa = RSA.Create(2048);
+        var config = Config(rsa);
+        using var connection = new SqliteConnection("Filename=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<PlayerTrackerDbContext>().UseSqlite(connection).Options;
+        await using var db = new PlayerTrackerDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+        var user = new User { Email = "fixture@example.test" };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var service = Service(db, config);
+        var verifier = new string('a', 43);
+        var request = new AuthorizeAppRequest(Client, null, Redirect, "state", AppSignInRules.ChallengeFor(verifier), "S256");
+        var first = await service.AuthorizeAsync(user.Id, request);
+        var tokenRequest = new AppTokenRequest(first.Value!.Code, verifier, Redirect);
+        var exchange = await service.ExchangeAsync(tokenRequest, null, null);
+        Assert.Equal(AppSignInOutcome.Ok, exchange.Outcome);
+
+        await using var authorizeDb = new PlayerTrackerDbContext(options);
+        Assert.Equal(AppSignInOutcome.Ok, (await Service(authorizeDb, config).AuthorizeAsync(user.Id, request)).Outcome);
+        Assert.Equal(AppSignInOutcome.InvalidGrant, (await service.ExchangeAsync(tokenRequest, null, null)).Outcome);
+        Assert.Equal(AppSignInOutcome.Unauthorized, (await service.RefreshAsync(exchange.Value!.RefreshToken, null, null)).Outcome);
+    }
+
+    private static AppSignInService Service(PlayerTrackerDbContext db, IConfiguration config) =>
+        new(db, new RefreshTokenService(db, config), new TokenService(config), SystemClock.Instance,
+            NullLogger<AppSignInService>.Instance);
 
     [Fact]
     public void VerifierRejectsInvalidSignatureIssuerAudienceAndExpiry()

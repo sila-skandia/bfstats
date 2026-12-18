@@ -82,8 +82,8 @@ audience, expiration and exact client. The audience is
 
 Identity returns the current account's ID, display name and Admin status. It
 reads the role and configured admin email from bfstats.io on each request.
-Accounts without a public username appear as `Developer`. Email addresses
-are never used as display names for this client.
+The token response and identity both show `skandia` for Admin accounts and
+`Player` for other accounts. The site never receives the account username or email.
 An inactive or erased account, unusable token or revoked sign-in family
 returns 401. The Worker can refresh an expired token through the standard
 app refresh endpoint.

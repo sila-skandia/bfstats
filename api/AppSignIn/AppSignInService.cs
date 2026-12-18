@@ -1,5 +1,6 @@
 using api.AppSignIn.Models;
 using api.Auth;
+using api.Authorization;
 using api.PlayerTracking;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -45,10 +46,10 @@ public class AppSignInService(
 
         var now = clock.GetCurrentInstant();
 
-        // Housekeeping: this user's spent and lapsed codes go. Few rows, filtered here because
-        // the stored instants are ExtendedIso strings, which do not compare as text.
+        // Keep BF42 site's spent codes until expiry so replay can still revoke its family.
+        // The stored instants are ExtendedIso strings, which do not compare as text.
         var stale = (await db.AppAuthorizationCodes.Where(c => c.UserId == userId).ToListAsync(cancellationToken))
-            .Where(c => c.UsedAt != null || c.ExpiresAt <= now)
+            .Where(c => c.ExpiresAt <= now || (c.Client != AppSignInRules.Bf42SiteClient && c.UsedAt != null))
             .ToList();
         db.AppAuthorizationCodes.RemoveRange(stale);
 
@@ -75,7 +76,18 @@ public class AppSignInService(
             || string.IsNullOrEmpty(request.CodeVerifier) || string.IsNullOrEmpty(request.RedirectUri))
             return Refuse<AppTokenResponse>("code, codeVerifier and redirectUri are required");
 
-        var hash = AppSignInRules.HashCode(request.Code);
+        // SQLite takes the write lock at the start of the transaction. A competing exchange
+        // sees the spent code together with any family issued to it.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var result = await ExchangeCodeAsync(request.Code, request.CodeVerifier, request.RedirectUri, ipAddress, userAgent, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    private async Task<AppSignInResult<AppTokenResponse>> ExchangeCodeAsync(
+        string code, string verifier, string redirectUri, string? ipAddress, string? userAgent, CancellationToken cancellationToken)
+    {
+        var hash = AppSignInRules.HashCode(code);
         var row = await db.AppAuthorizationCodes.AsNoTracking().FirstOrDefaultAsync(c => c.CodeHash == hash, cancellationToken);
         if (row is null) return Grant("Unknown code");
 
@@ -95,10 +107,10 @@ public class AppSignInService(
         }
 
         if (now >= row.ExpiresAt) return Grant("Code expired");
-        if (!string.Equals(request.RedirectUri, row.RedirectUri, StringComparison.Ordinal))
+        if (!string.Equals(redirectUri, row.RedirectUri, StringComparison.Ordinal))
             return Grant("redirectUri does not match the one the code was issued for");
-        if (!AppSignInRules.IsValidVerifier(request.CodeVerifier)
-            || !AppSignInRules.VerifierMatches(request.CodeVerifier, row.CodeChallenge))
+        if (!AppSignInRules.IsValidVerifier(verifier)
+            || !AppSignInRules.VerifierMatches(verifier, row.CodeChallenge))
             return Grant("codeVerifier does not match the challenge");
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == row.UserId, cancellationToken);
@@ -117,19 +129,30 @@ public class AppSignInService(
     {
         if (string.IsNullOrEmpty(refreshToken))
             return AppSignInResult.Fail<AppTokenResponse>(AppSignInOutcome.Unauthorized, InvalidGrant, "Missing refresh token");
+        // Hold SQLite's write lock from validation through rotation so revocation sees
+        // either the current token or its committed replacement.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        AppSignInResult<AppTokenResponse> result;
         try
         {
             var (current, user) = await refreshTokens.ValidateAppAsync(refreshToken, cancellationToken);
             if (AccountService.IsTombstoned(user))
-                return AppSignInResult.Fail<AppTokenResponse>(AppSignInOutcome.Unauthorized, InvalidGrant, "Invalid refresh token");
+                return InvalidRefresh();
             var (rawRefresh, entity) = await refreshTokens.RotateAsync(current, ipAddress, userAgent, cancellationToken);
-            return AppSignInResult.Ok(Answer(user, rawRefresh, entity));
+            result = AppSignInResult.Ok(Answer(user, rawRefresh, entity));
         }
         catch (UnauthorizedAccessException)
         {
-            return AppSignInResult.Fail<AppTokenResponse>(AppSignInOutcome.Unauthorized, InvalidGrant, "Invalid refresh token");
+            result = InvalidRefresh();
         }
+
+        // Reuse detection can revoke a family while validation refuses the refresh.
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
+
+    private static AppSignInResult<AppTokenResponse> InvalidRefresh() =>
+        AppSignInResult.Fail<AppTokenResponse>(AppSignInOutcome.Unauthorized, InvalidGrant, "Invalid refresh token");
 
     public async Task RevokeAsync(string? refreshToken, CancellationToken cancellationToken = default)
     {
@@ -169,15 +192,13 @@ public class AppSignInService(
     private Task<int> RevokeFamilyAsync(Guid familyId, CancellationToken cancellationToken) =>
         RevokeAsync(t => t.FamilyId == familyId, cancellationToken);
 
-    /// <summary>Revokes the live tokens that match, through the change tracker so a token this
-    /// scope already loaded is not seen live afterwards. An app sign-in is a handful of rows.</summary>
-    private async Task<int> RevokeAsync(System.Linq.Expressions.Expression<Func<RefreshToken, bool>> which, CancellationToken cancellationToken)
+    private Task<int> RevokeAsync(System.Linq.Expressions.Expression<Func<RefreshToken, bool>> which, CancellationToken cancellationToken)
     {
-        var live = await db.RefreshTokens.Where(which).Where(t => t.RevokedAt == null).ToListAsync(cancellationToken);
+        // Match and revoke together, including any replacement committed by a rotation
+        // while this request waited for SQLite's write lock.
         var now = DateTime.UtcNow;
-        foreach (var token in live) token.RevokedAt = now;
-        await db.SaveChangesAsync(cancellationToken);
-        return live.Count;
+        return db.RefreshTokens.Where(which).Where(t => t.RevokedAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, (DateTime?)now), cancellationToken);
     }
 
     private AppTokenResponse Answer(User user, string rawRefresh, RefreshToken entity)
@@ -186,7 +207,7 @@ public class AppSignInService(
         var (accessToken, expiresAt) = entity.Client is { } client
             ? tokens.CreateAppAccessToken(user, client, entity.FamilyId)
             : tokens.CreateAccessToken(user);
-        var displayName = entity.Client == AppSignInRules.Bf42SiteClient ? Bf42SiteDisplayName(user) : DisplayName(user);
+        var displayName = entity.Client == AppSignInRules.Bf42SiteClient ? Bf42SiteDisplayName(IsBf42SiteAdmin(user)) : DisplayName(user);
         return new AppTokenResponse(accessToken, ToInstant(expiresAt), rawRefresh, ToInstant(entity.ExpiresAt), new AppTokenUser(user.Id, displayName));
     }
 
@@ -198,8 +219,10 @@ public class AppSignInService(
         return email.Length > 0 ? email : $"Account {user.Id}";
     }
 
-    internal static string Bf42SiteDisplayName(User user) =>
-        !string.IsNullOrWhiteSpace(user.Username) && !user.Username.Contains('@') ? user.Username.Trim() : "Developer";
+    internal static bool IsBf42SiteAdmin(User user) =>
+        user.Role == AppRoles.Admin || AppRoles.IsAdminEmail(user.Email);
+
+    internal static string Bf42SiteDisplayName(bool isAdmin) => isAdmin ? "skandia" : "Player";
 
     /// <summary>RefreshToken times are UTC DateTimes; SQLite hands them back unspecified.</summary>
     private static Instant ToInstant(DateTime value) =>

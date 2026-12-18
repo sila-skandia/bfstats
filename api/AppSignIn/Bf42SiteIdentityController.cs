@@ -1,6 +1,5 @@
 using api.AppSignIn.Models;
 using api.Auth;
-using api.Authorization;
 using api.PlayerTracking;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
@@ -32,7 +31,7 @@ public sealed class Bf42SiteIdentityController(PlayerTrackerDbContext db) : Cont
                     && token.ExpiresAt > now), cancellationToken);
         if (user is null || AccountService.IsTombstoned(user)) return Unauthorized();
 
-        var isAdmin = user.Role == AppRoles.Admin || AppRoles.IsAdminEmail(user.Email);
-        return Ok(new Bf42SiteIdentity(user.Id, AppSignInService.Bf42SiteDisplayName(user), isAdmin));
+        var isAdmin = AppSignInService.IsBf42SiteAdmin(user);
+        return Ok(new Bf42SiteIdentity(user.Id, AppSignInService.Bf42SiteDisplayName(isAdmin), isAdmin));
     }
 }

@@ -113,7 +113,10 @@ function deny() {
           to use your account?
         </h1>
 
-        <p class="mm-appsign__as">
+        <p v-if="request.client === 'bf42-site'" class="mm-appsign__as">
+          Verified admin replies appear as skandia.
+        </p>
+        <p v-else class="mm-appsign__as">
           Signed in as <strong>{{ accountName }}</strong>
         </p>
 
