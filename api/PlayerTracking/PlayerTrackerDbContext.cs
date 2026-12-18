@@ -222,6 +222,16 @@ public class PlayerTrackerDbContext : DbContext
         modelBuilder.Entity<Round>()
             .HasIndex(r => new { r.ServerGuid, r.StartTime });
 
+        // Server+map sessions listing (data-explorer drill-in, mapName= on the
+        // sessions page). (ServerGuid, StartTime) satisfies ORDER BY but not
+        // MapName, so SQLite walks every round for that server and heap-filters
+        // the map. COUNT of the same equality is the covering hop on 2026-12-18
+        // (38s) because it cannot stop after LIMIT. Putting MapName and StartTime
+        // together lets COUNT and LIMIT 5 walk only that map's slice.
+        modelBuilder.Entity<Round>()
+            .HasIndex(r => new { r.ServerGuid, r.MapName, r.StartTime })
+            .HasDatabaseName("IX_Rounds_ServerGuid_MapName_StartTime");
+
         modelBuilder.Entity<Round>()
             .HasIndex(r => r.MapName);
 
