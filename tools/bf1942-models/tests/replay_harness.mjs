@@ -1062,6 +1062,8 @@ const read = scene => {
   watcher.followPid = 2;
   const wreck = settle(31);
   const wreckAim = camera.targetAt(31);
+  const respawn = aim(51);
+  watcher.followPid = 3;
   results.deathCam = {
     death: death && { t: death.t, killer: death.killer },
     alive: [deathAt(rec, 0, 19), deathAt(rec, 0, 41), deathAt(rec, 2, 46)],
@@ -1080,6 +1082,7 @@ const read = scene => {
     killer: [[22.7, 22.9], [10, 30], [22.9, 23], [23, 22.7], [22.8, 22.8], [32.7, 32.9]]
       .map(([a, b]) => killerToFollow(rec, a < 32 ? 0 : 2, a, b)),
     wreck: { at: wreck, base: wreckAim.base, pitch: wreckAim.pitch, kind: wreckAim.kind },
+    respawn,
     // Back in a gunner's seat after a death: alive, and the camera on the hull.
     seated: { dead: [deathAt(rec, 3, 30) && 'dead', deathAt(rec, 3, 51) && 'dead'], aim: aim(51) },
   };
@@ -2964,7 +2967,7 @@ const read = scene => {
         if (s.t > t) break;
         hit = s;
       }
-      if (hit && hit.root >= 0) {
+      if (hit && hit.nid === nid && hit.root >= 0) {
         const life = walkLifeAt(hit.root, t);
         if (life) return { life, seat: hit.seat };
       }

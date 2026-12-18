@@ -561,7 +561,7 @@ def main() -> int:
     if args.maps:
         baked = {entry["name"].lower() for entry in json.loads(args.maps.read_text())}
         swept = [(name, path) for name, path in levels if name.lower() in baked]
-    read = kit_mod.sweep_levels(kits, swept, library, pads=pads)
+    read = kit_mod.sweep_levels(kits, swept, library, pads=pads, chain=chain)
     chosen = (sorted(kits.values(), key=lambda k: k.template)
               if args.all else kit_mod.browsable(kits))
 

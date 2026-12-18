@@ -11,6 +11,31 @@ import build_mods_manifest as bmm
 
 
 class TestBuildModsManifest(unittest.TestCase):
+    def test_infantry_has_its_own_berlin_and_stalingrad(self):
+        import mod_pipeline
+        import patch_flag_cloth
+
+        cfg = mod_pipeline.resolve_mod("Infantry")
+        self.assertEqual(cfg.id, "infantry")
+        self.assertEqual(patch_flag_cloth.MODS[cfg.id], cfg.install)
+        with tempfile.TemporaryDirectory() as tmp:
+            viewer = Path(tmp)
+            for directory in ("maps", "maps/mods/infantry"):
+                (viewer / directory).mkdir(parents=True)
+                (viewer / directory / "maps.json").write_text(
+                    '[{"name":"Berlin"},{"name":"Stalingrad"}]')
+            vanilla, infantry = bmm.scan(viewer)
+            self.assertEqual(vanilla["counts"]["maps"], 2)
+            self.assertEqual(infantry["counts"]["maps"], 2)
+            self.assertEqual(infantry["name"], "Infantry")
+            self.assertEqual(infantry["version"], "1.3")
+            self.assertNotIn("tree", infantry)
+            self.assertEqual(infantry["paths"], {
+                "maps": "maps/mods/infantry",
+                "models": "models/mods/infantry",
+                "poses": "models/mods/infantry/poses",
+            })
+
     def test_describe_with_static_icon(self):
         with tempfile.TemporaryDirectory() as tmp:
             viewer = Path(tmp)

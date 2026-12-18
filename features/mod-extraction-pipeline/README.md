@@ -710,6 +710,8 @@ builds the cases that had no test from the real FH archives.
 
 | Defect class | Fix | Guard |
 |---|---|---|
+| A level with only a menu Init.con lost the inherited team kits on the deploy screen. Infantry's Berlin lacked all ten slots. | 2026-12-12, `kit.level_loadouts` reads parent archives after child files | `tests/test_kit.py` `test_inherited_root_uses_parent_patches_and_child_includes` |
+| A mod that disables prone animations produced an empty stance table even when every soldier had standing and crouching poses. | 2026-12-12, `stance.build` uses the viewer's standing fallback if no complete pose exists | `tests/test_stance_bodies.py` `test_a_mod_without_lie_keeps_its_standing_and_crouching_bodies` |
 | `setRandomGeometries` families in sound walks (GMC, Opelblitz, Zis5, Bedford) | 6ad6ef10 | probe `sound_families`; archive test `find_engine_script`; cause `engine-without-script` |
 | Engine script candidates (B25, Ju52) | d54ebccf | `tests/test_engine_script_candidates.py`; probe; cause `engine-script-ok-but-no-layers` |
 | Stationary guns stamped static (Nebelwerfer, Type88) | 3eed382f | probe `static_stamp` over every baked scene.glb; `tests/test_assemble.py` |

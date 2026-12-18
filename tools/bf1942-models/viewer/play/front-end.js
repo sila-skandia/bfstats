@@ -179,7 +179,8 @@ const options = createControlsScreen({
   // (features/proving-ground, "The controls preview"). `proving` is built
   // below; a click only comes after.
   fullScreen: true,
-  onTryIt: ({ kind, vehicle }) => proving.launchFor(kind, { vehicle }),
+  levels: () => screen.levelRows,
+  onTryIt: ({ kind, vehicle, map, soldiers }) => proving.launchFor(kind, { vehicle, map, soldiers, from: 'options' }),
 });
 
 // A recording from disk, from REPLAY's Watch a file or dropped on the page,

@@ -11,6 +11,7 @@ import { KIT_CLASSES } from './scoreboard.js';
 import { deployRowForKit, nearestFlagIndex } from './server-life.js';
 import { flagSide } from './spawn-flags.js';
 import { DEFAULT_SPAWN_TIME, deployCountdownLine, spawnReadyAt, waveSecondsLeft } from './spawn-timer.js';
+import { surfaceToArt, WHOLE_ART } from './map-art-frame.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -1063,6 +1064,19 @@ export function createSpawning(page) {
       }
     }
     const picked = best >= 0 ? choiceFor(best, bestGroup) : clickBase;
+    if (best < 0 && page.onMapPick && page.artToWorld) {
+      const { u: au, v: av } = surfaceToArt(u, v, page.openMapWindow ?? WHOLE_ART);
+      const w = page.artToWorld(au, av);
+      if (w) {
+        page.onMapPick(w.x, w.z);
+        if (!spawning.deployRejoin) {
+          deploySpawn();
+        } else {
+          cancelDeploy();
+        }
+        return;
+      }
+    }
     spawning.deployChoice = picked;
     clickBase = picked;
     if (picked) syncChoiceSelect();

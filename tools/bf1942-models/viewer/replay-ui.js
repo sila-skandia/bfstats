@@ -12,7 +12,7 @@
 // allows it.
 
 import { GameConsole } from './console.js';
-import { fmtHp, kitAt, lodAt, nameAt, roundClock, roundTimeAt, shownWeapon, teamAt } from './replay-recording.js';
+import { fmtHp, hasFollowPosition, kitAt, lodAt, nameAt, roundClock, roundTimeAt, shownWeapon, teamAt } from './replay-recording.js';
 import { boardAt, chapterStart, nextChapter, nextSpawn, playerStatusAt, prevChapter, rosterOf } from './replay-chapters.js';
 import { medalKinds } from './scoreboard.js';
 import { ReplayTimeline, fmtClock } from './replay-timeline.js';
@@ -1426,29 +1426,26 @@ export class ReplayUi {
     this.slowClock = SLOW_TICK;
   }
 
-  /** The next or previous player: among the men in the fight the replay is
-   *  at (replay-highlights.js `fightPeople`), else in the scoreboard's
-   *  order, skipping those not in the round at this moment. */
+  /** Cycle through the fight first, then the roster, skipping anyone the
+   *  camera cannot follow now. With nobody in view keep the current choice. */
   stepPlayer(dir) {
-    const player = this.player;
-    const fight = player.highlights?.fightPeople?.(player.time);
-    if (fight && fight.length > 1) {
-      const at = fight.findIndex(p => p.pid === player.followPid);
-      // From the fight cam, the first step lands on the first or last man.
-      const next = at < 0 ? fight[dir > 0 ? 0 : fight.length - 1] : fight[(at + dir + fight.length) % fight.length];
-      this.follow(next.pid);
-      return;
-    }
-    const roster = rosterOf(player.rec, player.time);
-    if (!roster.length) return;
-    const present = roster.filter(p => {
-      const s = playerStatusAt(player.rec, p.pid, player.time).state;
-      return s !== 'left' && s !== 'absent';
-    });
-    const list = present.length ? present : roster;
-    const at = list.findIndex(p => p.pid === player.followPid);
-    const next = list[(at + dir + list.length) % list.length] ?? list[0];
-    this.follow(next.pid);
+    const { rec, time, kills, followPid, highlights } = this.player;
+    const nextIn = list => {
+      let at = list.findIndex(p => p.pid === followPid);
+      if (at < 0 && dir < 0) at = 0; // from outside the list, start at its end
+      for (let n = 0; n < list.length; n++) {
+        at = (at + dir + list.length) % list.length;
+        const { pid } = list[at];
+        if (pid === followPid) break;
+        const { life } = playerStatusAt(rec, pid, time, kills);
+        if (life && hasFollowPosition(life, time)) return pid;
+      }
+      return null;
+    };
+    const fight = highlights?.fightPeople?.(time);
+    const nearby = fight?.length > 1 ? nextIn(fight) : null;
+    const pid = nearby ?? nextIn(rosterOf(rec, time));
+    if (pid !== null) this.follow(pid);
   }
 
   toggle(cls) {

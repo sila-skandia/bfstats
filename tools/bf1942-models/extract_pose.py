@@ -3972,7 +3972,7 @@ KitPoseJob = tuple[str, tuple[str, ...]]
 def kit_pose_plan(library: con_mod.ObjectLibrary,
                   machine: animstates.StateMachine,
                   levels: list[tuple[str, Path]], *, state: str = DEFAULT_STATE,
-                  level_host=None,
+                  level_host=None, chain: list[Path] | None = None,
                   ) -> tuple[dict[KitPoseJob, list[str]], dict]:
     """The poses a player of this mod is ever seen in, as export jobs.
 
@@ -3996,7 +3996,7 @@ def kit_pose_plan(library: con_mod.ObjectLibrary,
     `BFSoldier` template.
     """
     kits = kit_mod.collect(library)
-    kit_mod.sweep_levels(kits, levels, library)
+    kit_mod.sweep_levels(kits, levels, library, chain=chain)
     posable = {name.lower(): name
                for name in machine.weapons(f"{UPPER_PREFIX}{state}")
                if library.object(name) is not None}
@@ -4420,7 +4420,7 @@ def extract_kit_poses(args, chain: list[Path], context: dict) -> int:
                                  chain_machine=machine, animates=animates)
 
     jobs, notes = kit_pose_plan(library, machine, levels, state=args.state,
-                                level_host=host)
+                                level_host=host, chain=chain)
     hosts: dict[tuple[str, str], str] = dict(notes["hosts"])
     items: list[tuple[str, str]] = []
     if args.kits is not None and args.maps is not None:

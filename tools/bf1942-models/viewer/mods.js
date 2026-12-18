@@ -87,8 +87,11 @@ async function readMods() {
   try {
     const early = globalThis.__bf42ModsJson;
     globalThis.__bf42ModsJson = undefined;
-    const response = await (early || fetch(`${MODS_JSON_URL}?t=${Date.now()}`));
-    if (!response.ok) throw new Error(String(response.status));
+    let response = await (early || fetch(`${MODS_JSON_URL}?t=${Date.now()}`)).catch(() => null);
+    if (!response || !response.ok) {
+      response = await fetch(`https://mesh.bfstats.io/models/mods.json?t=${Date.now()}`).catch(() => null);
+    }
+    if (!response || !response.ok) throw new Error(String(response?.status || 404));
     const data = await response.json();
     const mods = Array.isArray(data) ? data : data?.mods;
     if (!Array.isArray(mods) || !mods.length) return [VANILLA];

@@ -258,10 +258,36 @@ const DEAD_AIR = 60;
 /** Seconds either side of the round start to frame its opening. */
 const OPENING_WINDOW = 3;
 
-/** Skip a long pregame or earlier rounds. When the followed player spawns
- *  as play begins, open on his first recorded position. Otherwise keep the
- *  round's lead-in, even if he joins much later. */
+/** A client's camera before deployment has no player model to follow.
+ * Start on the first sample of the recorder's opening life, even when the
+ * round started a while before he deployed (Caen c8z2nt8m7u). Never jump
+ * over a ride, an earlier life or a change of control to find a later one. */
+function clientOpening(rec, pid) {
+  const start = rec.roundStarted ?? 0;
+  const controls = rec.playerNids?.get(pid) ?? [];
+  for (let i = 0; i < controls.length; i++) {
+    const { t, nid } = controls[i];
+    const until = controls[i + 1]?.t ?? rec.duration;
+    if (until <= start) continue;
+    const at = Math.max(start, t);
+    const life = rootOf(rec, nid, at, pid)?.life;
+    if (!life || life.camera) continue;
+    if (!life.soldier || !life.keys.length) return null;
+    const first = Math.max(at, sampleTime(life.keys, 0));
+    if (first >= Math.min(until, life.destroyed, rec.roundEnded, rec.duration)
+        || !hasFollowPosition(life, first)) return null;
+    return first;
+  }
+  return null;
+}
+
+/** A client opens on its recorder. Server recordings have no local player,
+ * so keep the round's lead-in unless its first player spawns as play begins. */
 export function playFromOf(rec, followPid = null) {
+  if (!rec.serverFile && followPid !== null) {
+    const first = clientOpening(rec, followPid);
+    if (first !== null) return first;
+  }
   const start = rec.roundStarted;
   if (!Number.isFinite(start) || start <= DEAD_AIR) return 0;
   if (followPid !== null) {
@@ -586,7 +612,7 @@ export function parseRecording(text) {
     recorder: null,       // the recorder's `plus` version string
     engine: null,         // the client's explicit engine marker, when known
     recorderBuild: null,  // its build stamp, absent before 2026-10-18
-    seats: new Map(),     // v4: pid -> [{ t, root, seat }]
+    seats: new Map(),     // v4: pid -> [{ t, nid, root, seat }]
     exits: [],            // { t, pid } a player getting out of a vehicle (ExitVehicle, flag 0)
     roundStats: new Map(),// pid -> { destroyed, fired, hit: [{ tid, tmpl, n }] } (0x30..0x32)
     hitsTaken: [],        // { t, dir, strength } the recording player's own hits (0x3C)
@@ -1408,7 +1434,7 @@ export function parseRecording(text) {
             nidEvents.push({ t, pid, nid });
             if (entry.length >= 5 && entry[3] >= 0) {
               if (!rec.seats.has(pid)) rec.seats.set(pid, []);
-              rec.seats.get(pid).push({ t, root: entry[3], seat: entry[4] });
+              rec.seats.get(pid).push({ t, nid, root: entry[3], seat: entry[4] });
             }
           }
           break;
@@ -2414,18 +2440,15 @@ export function shooterViewLag(rec, pid, t) {
  * itself with seat 0 when it is a root object, else the root whose id the
  * seat's follows (a hull's nested PlayerControlObjects take the ids after its
  * own), with the seat's place among them. A v4 recording names the root
- * itself (`seats`), which wins.
+ * itself (`seats`), which wins for the object that snapshot names.
  */
 export function rootOf(rec, nid, t, pid = null) {
   if (nid === null || nid === undefined) return null;
-  if (pid !== null && rec.seats?.has(pid)) {
-    const list = rec.seats.get(pid);
-    let hit = null;
-    for (const s of list) {
-      if (s.t > t) break;
-      hit = s;
-    }
-    if (hit && hit.root >= 0) {
+  if (pid !== null) {
+    const hit = latestAt(rec.seats?.get(pid), t);
+    // Control changes can precede the next seat snapshot. The previous
+    // seat belongs to a different object, often the free camera at spawn.
+    if (hit && hit.nid === nid && hit.root >= 0) {
       const life = lifeAtIn(rec.lives, hit.root, t);
       if (life) return { life, seat: hit.seat };
     }
@@ -2855,6 +2878,17 @@ export function hpAt(life, t) {
 }
 
 export const isReplicated = (life, t) => life.replicated.some(([from, to]) => t >= from && t < to);
+
+/** A camera needs a position from the current stretch in view. A soldier's
+ * creation pose can be a distant spawn, and the last sample before leaving
+ * range can be minutes old. A stationary vehicle may only have its pose. */
+export function hasFollowPosition(life, t) {
+  if (!life.keys.length) return !life.soldier && !!life.pose && isReplicated(life, t);
+  const i = latestIndex(life.keys, t);
+  if (i < 0) return false;
+  const sample = sampleTime(life.keys, i);
+  return life.replicated.some(([from, to]) => from <= sample && t < to);
+}
 
 /** A soldier back in the replicated set is where the recording has him only
  *  after the last jump of more than REJOIN_JUMP metres over the ground from

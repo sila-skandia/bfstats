@@ -907,10 +907,12 @@ in that room. The followed player first appears at 66.721 s.
 
 The level loading screen now shows replay progress and keeps its existing
 timeout and Escape action. The viewer draws the opening frame underneath
-while the clock waits. After more than a minute of pregame or previous
-rounds, a followed soldier who appears within three seconds of the round
-start gets the first frame at his first recorded position. Otherwise the
-three-second lead-in stays. A link's `t` still takes precedence. The loader
+while the clock waits. Client recordings open on the recorder's first
+controlled soldier position in the played round. On Caen `c8z2nt8m7u`,
+play starts at 25.362 s and the recorder first appears at 47.596 s.
+An opening vehicle stays in view. Server recordings keep the three-second
+lead-in after a wait of more than a minute unless the followed soldier
+spawns in the opening three seconds. A link's `t` still takes precedence. The loader
 prioritises the opening players' current poses and worn kit parts, starting
 with the followed player.
 
@@ -923,4 +925,17 @@ Checked with `test_replay_played_round`, `test_replay_body_warm` and
 the soldier was visible on opening and the camera followed him outside.
 At 2:55, 4:00 and 16:28 the orbit showed the player where a wall previously
 filled the centre of the frame.
+
+## Switching players (2026-12-16)
+
+A control change can reach the recording before the next seat snapshot.
+The camera now uses the snapshot only for the object it names. Otherwise
+it could stay on a spectator camera or a vehicle the player had left while
+the minimap already showed the soldier on foot.
+
+At 76.721 s on Arnhem, 10 of the 27 players in the list had a current
+position. The arrows now cycle through players with a position recorded
+since they came into view, checking the current fight first. A stationary
+vehicle can have just its initial position. When nobody else is visible
+the selection stays put. The scoreboard still lets viewers choose anyone.
 

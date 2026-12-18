@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -686,7 +687,8 @@ def expanded_init(pool, init: str, max_depth: int = 8) -> str:
     return "\n".join(out)
 
 
-def level_loadouts(level_paths: list[tuple[str, Path]]) -> dict[str, dict[int, TeamLoadout]]:
+def level_loadouts(level_paths: list[tuple[str, Path]],
+                   chain: list[Path] | None = None) -> dict[str, dict[int, TeamLoadout]]:
     """Per level, what each team is handed — every level archive with an `Init.con`.
 
     Reads a level through `roster.level_pool`, so a numbered patch archive's
@@ -697,12 +699,26 @@ def level_loadouts(level_paths: list[tuple[str, Path]]) -> dict[str, dict[int, T
     read is the level's root `Init.con`, the one the engine runs
     (`roster.level_init_con`), not the first file of that name in the
     archive: DC_Coastal_Hammer's `CustomObjects/INIT.con` binds no kits.
+    A mod may inherit the root or a script it runs from the same level in
+    a parent. Infantry's Berlin supplies only a menu Init.con of its own.
     """
     loadouts: dict[str, dict[int, TeamLoadout]] = {}
     for level_name, path in level_paths:
         pool = roster_mod.level_pool(path)
         if pool is None:
             continue
+        if chain and not path.is_relative_to(chain[-1]):
+            # ArchivePool keeps the first hit. Fill gaps after the level's
+            # own patches and base, nearest parent and newest patch first.
+            parents = next((chain[i + 1:] for i, mod in enumerate(chain)
+                            if path.is_relative_to(mod)), [])
+            layers = level_mod.find_level_archives(
+                chain[0].parent.parent, chain[0].name, level_name, chain=parents)
+            for layer in reversed(layers):
+                try:
+                    pool.add(layer)
+                except Exception as exc:
+                    print(f"{level_name}: ignoring unreadable parent {layer}: {exc}", file=sys.stderr)
         init = roster_mod.level_init_con(pool.names())
         if init is None:
             continue
@@ -977,7 +993,8 @@ def bind_pads(kits: dict[str, Kit], loadouts: dict[str, dict[int, TeamLoadout]],
 
 def sweep_levels(kits: dict[str, Kit], level_paths: list[tuple[str, Path]],
                  library: con_mod.ObjectLibrary | None = None,
-                 pads: dict[str, dict[str, str]] | None = None) -> int:
+                 pads: dict[str, dict[str, str]] | None = None,
+                 chain: list[Path] | None = None) -> int:
     """Bind kits to the levels and soldiers that field them.
 
     This is also the liveness test. `game.setKit` is the only thing in the game
@@ -994,7 +1011,7 @@ def sweep_levels(kits: dict[str, Kit], level_paths: list[tuple[str, Path]],
     dresses `FrenchSoldier` -- but every file this pipeline writes is named
     after the `create` line, and a case-sensitive server 404s the other.
     """
-    loadouts = level_loadouts(level_paths)
+    loadouts = level_loadouts(level_paths, chain)
     if library is not None:
         spell_soldiers(loadouts, library)
     for level_name, teams in loadouts.items():

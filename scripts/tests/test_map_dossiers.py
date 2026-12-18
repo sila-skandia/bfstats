@@ -246,6 +246,18 @@ class KitSlotTests(unittest.TestCase):
 
 
 class KitNationTests(unittest.TestCase):
+    def test_shared_kits_keep_both_teams_own_skins(self) -> None:
+        level = files(**{"init.con": "game.setTeamSkin 1 GermanSoldier\n"
+                                     "game.setTeamSkin 2 RussianSoldier\n"
+                                     "game.setKit 1 0 Canadian_Assault\n"
+                                     "game.setKit 2 0 canadian_assault\n"})
+        self.assertEqual([team["nation"] for team in dossiers.parse_teams(level)], ["ger", "rus"])
+
+    def test_distinct_kits_can_identify_a_borrowed_skin(self) -> None:
+        level = files(**{"init.con": "game.setTeamSkin 2 BritishSoldier\n"
+                                     "game.setKit 2 0 Canadian_Assault\n"})
+        self.assertEqual(dossiers.parse_teams(level)[1]["nation"], "can")
+
     def test_a_slot_number_is_not_a_nation(self) -> None:
         self.assertEqual(dossiers.nation_of_kits(["1Jap_IJNPilotNpara", "5Jap_IJNSeaman"]), "jp")
         self.assertEqual(dossiers.nation_of_kits(["1USN_PilotNpara"]), "us")
@@ -284,6 +296,16 @@ ObjectTemplate.teamOnVehicle 1
         spawns = ("Object.create carrierSpawner\nObject.absolutePosition 3398/19/2856\nObject.setteam  2\n"
                   "Object.create carrierSpawner\nObject.absolutePosition 681/19/1592\nObject.setteam  1\n")
         self.assertEqual(self._arsenal(spawns), [(1, "shokaku", 1), (2, "enterprise", 1)])
+
+    def test_an_empty_or_depots_only_override_places_no_spawners(self) -> None:
+        for spawns in ("", "rem Object.create carrierSpawner\nObject.create hanomagVehicleSupplyDepot\n"):
+            with self.subTest(spawns=spawns):
+                self.assertEqual(self._arsenal(spawns), [])
+
+    def test_a_missing_placement_script_still_estimates_one_per_template(self) -> None:
+        level = files(**{"conquest__objectspawntemplates.con": self.TEMPLATES})
+        arsenal = dossiers.parse_arsenal(level, {"enterprise": "sea", "shokaku": "sea"})
+        self.assertEqual([(a["team"], a["spawnPoints"]) for a in arsenal], [(1, 1), (2, 1)])
 
     def test_a_flag_tied_spawner_yields_either_sides_hull(self) -> None:
         spawns = "Object.create carrierSpawner\nObject.setTeam 1\nObject.setControlPointId 102\n"

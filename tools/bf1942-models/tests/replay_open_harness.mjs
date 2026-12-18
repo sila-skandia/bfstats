@@ -5,6 +5,7 @@
 // the page loads. The picker, the drop and the browser's store need a page
 // and are checked in one (features/round-replay-ux, "Opening a recording").
 
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,14 +37,14 @@ results.recordedAt = {
 // (0x1A, 0x1B, 0x36); v4 on writes them as named ones.
 results.v2 = summarize(fs.readFileSync(path.join(fixtures, 'replay_20260915-210619.ndjson'), 'utf8'));
 results.v3 = summarize(fs.readFileSync(path.join(fixtures, 'replay_20260915-213110.ndjson'), 'utf8'));
-const named = [
+const named = (mod, map, mode) => [
   '{"k":"h","v":5,"plus":"99.0.0-0-g9451721","start":"2026-09-27T14:09:21","hz":10}',
   '{"k":"e","t":0.000,"e":"serverName","name":"MoonGamers.com | Est. 2004"}',
-  '{"k":"e","t":0.000,"e":"serverInfo","mapId":"BF1942","mod":"XPack1","gameId":"BF1942"}',
-  '{"k":"e","t":0.460,"e":"setLevel","level":"bf1942/levels/anzio/","mode":"coop.con"}',
+  `{"k":"e","t":0.000,"e":"serverInfo","mapId":"BF1942","mod":"${mod}","gameId":"BF1942"}`,
+  `{"k":"e","t":0.460,"e":"setLevel","level":"bf1942/levels/${map}/","mode":"${mode}.con"}`,
   '{"k":"s","t":12.5,"o":[]}',
 ].join('\n');
-results.v5 = summarize(named);
+results.v5 = summarize(named('XPack1', 'anzio', 'coop'));
 results.note = open.loadingNote(results.v5);
 results.noteBare = open.loadingNote({ start: '', server: '' });
 
@@ -66,7 +67,7 @@ results.local = [open.isLocalReplay('local:replay_1'), open.isLocalReplay('repla
 // came up in whichever mod the visitor browsed last.
 const PLAY = 'https://play.bfstats.io/map.html';
 const SHARED = `${PLAY}?replay=replays/replay_20260927-140921.ndjson&serverlog=replays/ev_14567-20260927_1409.xml`;
-const MAPS = [{ id: 'bf1942' }, { id: 'xpack1' }, { id: 'dc' }];
+const MAPS = [{ id: 'bf1942' }, { id: 'xpack1' }, { id: 'dc' }, { id: 'infantry' }];
 const ownMod = (href, mod, current) => open.ownModHref(href, { mod }, current, MAPS);
 results.ownMod = {
   remembered: await ownMod(SHARED, 'bf1942', 'dc'),
@@ -255,12 +256,28 @@ results.modelUrlLists = await Promise.all([
 // (gb8ft8napv, 2026-11-07), which is extracted in xpack2's tree alone.
 const { packWithLevel } = await imp('mods.js');
 const FAMILY_ROWS = {
-  bf1942: [{ name: 'Tobruk' }, { name: 'Wake' }],
+  bf1942: [{ name: 'Tobruk' }, { name: 'Wake' }, { name: 'Berlin' }, { name: 'Stalingrad' }],
+  infantry: [{ name: 'Berlin' }, { name: 'Stalingrad' }, { name: 'Snowstorm' }],
   xpack1: [{ name: 'Tobruk' }, { name: 'Anzio' }],
   xpack2: [{ name: 'Tobruk' }, { name: 'Hellendoorn' }],
   dc: [{ name: 'Basrah' }],
 };
 const rowsOf = async id => FAMILY_ROWS[id] ?? null;
+
+// Infantry changes the rules even on levels with the same name. The server's
+// mod wins over the remembered choice, and neither borrows the other's levels.
+for (const map of ['berlin', 'stalingrad']) {
+  for (const [recorded, remembered] of [['Infantry', 'bf1942'], ['BF1942', 'infantry']]) {
+    const info = summarize(named(recorded, map, 'conquest'));
+    const shared = `${SHARED}&map=${map}`;
+    const own = recorded.toLowerCase();
+    assert.equal(await open.ownModHref(shared, info, remembered, MAPS), `${shared}&mod=${own}`);
+    assert.equal(await open.unplayableReason(info, FAMILY_ROWS[own], MAPS), '');
+  }
+}
+assert.equal(await packWithLevel('infantry', 'wake', rowsOf), 'infantry');
+assert.equal(await packWithLevel('bf1942', 'snowstorm', rowsOf), 'bf1942');
+
 const WATCH = 'https://play.bfstats.io/map.html?mod=bf1942&map=hellendoorn&replay=/stats/recordings/gb8ft8napv.ndjson';
 results.packs = {
   packOnly: await packWithLevel('bf1942', 'hellendoorn', rowsOf),

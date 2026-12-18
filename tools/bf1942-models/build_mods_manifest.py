@@ -67,6 +67,7 @@ MOD_NAMES = {
     "bf1918": ("Battlefield 1918", "BF1918"),
     "interstate": ("Interstate '82", "I82"),
     "finnwars": ("FinnWars", "FinnWars"),
+    "infantry": ("Infantry", "Infantry"),
     "xpack1": ("The Road to Rome", "RtR"),
     "xpack2": ("Secret Weapons of WWII", "SWoWWII"),
     "community": ("Community Maps", "Community"),
@@ -116,6 +117,9 @@ MOD_INFO = {
     # FinnWars' own init.con (`game.setCustomGameVersion 1.92d`, ...Url, ...Info).
     "finnwars": ("1.92d", "https://finnwarsmod.fi",
                  "Brings Winter War, Continuation War and the Lapland War to BF42"),
+    # The two-map description in init.con predates the custom maps in 1.3.
+    "infantry": ("1.3", "http://www.infantrymod.com",
+                 "Infantry combat for 4-on-4 to 6-on-6 matches under ClanBase rules."),
     "xpack1": ("1.6", "http://www.battlefield1942.com", None),
     "xpack2": ("1.6", "http://www.battlefield1942.com", None),
     # Not a mod: maps the community made for the stock game, so the version

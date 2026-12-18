@@ -732,9 +732,10 @@ export function seatRangeBots({ world, referee, botUnits, enemy, botMix, fighter
 
 /** The address ENTER opens: the construct over `map`, from `root`. */
 export function provingGroundUrl(root, { map, team = 1, soldiers = 0, botMix = null, mod = null, vehicle = null, spawn = null, school = null,
-                                          base = globalThis.location?.href }) {
+                                          from = null, base = globalThis.location?.href }) {
   const url = new URL(`${root}map.html`, base);
   url.searchParams.set('proving', '1');
+  if (from) url.searchParams.set('from', from);
   url.searchParams.set('map', map);
   url.searchParams.set('team', String(team === 2 ? 2 : 1));
   const total = botMix ? count(botMix.air) + count(botMix.land) + count(botMix.foot) : soldiers;

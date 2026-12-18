@@ -218,6 +218,7 @@ export function createControlsScreen({
   // the machine the preview shows, asked with `{ kind, vehicle }` (`kind`
   // the tab: `common`, `infantry`, `air`, `landSea`). Null draws no button.
   onTryIt = null,
+  levels = () => [],
 } = {}) {
   const qs = params;
   const bust = () => (qs.has('nocache') ? `?t=${Date.now()}` : '');
@@ -311,13 +312,77 @@ export function createControlsScreen({
   // the keyboard itself: focusable, listening, and focused whenever it goes
   // full screen or one of its controls has been used.
   previewBox.tabIndex = -1;
-  previewBox.addEventListener('keydown', event => { if (keydown(event)) event.preventDefault(); });
+  previewBox.addEventListener('keydown', event => {
+    if (previewFull()) {
+      if (event.key === 'F8' || event.key === 'F7') {
+        event.preventDefault();
+        setRadioOpen(!radioOpen);
+        return;
+      }
+      if (radioOpen) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setRadioOpen(false);
+          return;
+        }
+        const key = event.key.toUpperCase();
+        const match = RADIO_COMMANDS.find(c => c.hotkey.toUpperCase() === key);
+        if (match) {
+          event.preventDefault();
+          triggerRadioCommand(match);
+          return;
+        }
+      }
+    }
+    if (keydown(event)) event.preventDefault();
+  });
   previewBox.addEventListener('keyup', event => { if (keyup(event)) event.preventDefault(); });
   previewBox.addEventListener('blur', () => keys.clear());
   const takeKeys = () => previewBox.focus({ preventScroll: true });
   Object.assign(previewCanvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block' });
   previewBox.appendChild(previewCanvas);
   canvas.after(previewBox);
+
+  // Orbit dragging and zooming on preview
+  let isDraggingOrbit = false;
+  let dragLastX = 0;
+  let dragLastY = 0;
+
+  previewBox.addEventListener('pointerdown', event => {
+    if (event.target !== previewBox && event.target !== previewCanvas) return;
+    takeKeys();
+    isDraggingOrbit = true;
+    dragLastX = event.clientX;
+    dragLastY = event.clientY;
+    try { previewBox.setPointerCapture?.(event.pointerId); } catch {}
+    mouse.add(DI_BUTTON[event.button] ?? event.button);
+    event.preventDefault();
+  });
+
+  previewBox.addEventListener('pointermove', event => {
+    if (!isDraggingOrbit) return;
+    const dx = event.clientX - dragLastX;
+    const dy = event.clientY - dragLastY;
+    dragLastX = event.clientX;
+    dragLastY = event.clientY;
+    if (dx !== 0 || dy !== 0) {
+      preview.orbit(dx, dy);
+    }
+  });
+
+  const stopOrbitDrag = event => {
+    if (isDraggingOrbit) {
+      isDraggingOrbit = false;
+      try { previewBox.releasePointerCapture?.(event.pointerId); } catch {}
+    }
+  };
+  previewBox.addEventListener('pointerup', stopOrbitDrag);
+  previewBox.addEventListener('pointercancel', stopOrbitDrag);
+
+  previewBox.addEventListener('wheel', event => {
+    event.preventDefault();
+    preview.zoom(event.deltaY);
+  }, { passive: false });
   const chip = {
     display: 'inline-flex', alignItems: 'center', gap: '6px', height: '24px', padding: '0 9px',
     border: '1px solid rgba(61, 220, 138, .8)', borderRadius: '4px', background: 'rgba(8, 18, 14, .78)',
@@ -391,24 +456,254 @@ export function createControlsScreen({
     select.addEventListener('pointerdown', event => event.stopPropagation());
     select.addEventListener('keydown', event => event.stopPropagation());
   }
-  // ON THE RANGE: the proving ground, seated in this machine (or with this
-  // soldier's kits), where it really flies, drives and fires.
-  let rangeBtn = null;
-  if (onTryIt) {
-    rangeBtn = document.createElement('button');
-    rangeBtn.type = 'button';
-    rangeBtn.className = 'controls-on-range';
-    rangeBtn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2l10 6-10 6z" fill="currentColor"/></svg><span>On the range</span>';
-    Object.assign(rangeBtn.style, { ...chip, position: 'absolute', right: '6px', bottom: '6px' });
-    rangeBtn.querySelector('svg').style.cssText = 'width:10px;height:10px';
-    rangeBtn.addEventListener('pointerdown', event => event.stopPropagation());
-    rangeBtn.addEventListener('click', event => {
-      event.stopPropagation();
-      const tab = preview.state.mode;
-      onTryIt({ kind: state.tab, vehicle: tab === 'soldier' ? null : preview.chosenVehicle(tab), kit: preview.kit?.template ?? null });
-    });
-    previewBox.appendChild(rangeBtn);
+
+  // --- Map and Bot Range Launch Bar ---
+  const launchBar = document.createElement('div');
+  launchBar.className = 'controls-launch-bar';
+  Object.assign(launchBar.style, {
+    position: 'absolute',
+    left: '6px',
+    bottom: '6px',
+    display: onTryIt ? 'inline-flex' : 'none',
+    alignItems: 'center',
+    gap: '6px',
+    pointerEvents: 'auto',
+  });
+
+  const mapSelect = document.createElement('select');
+  mapSelect.setAttribute('aria-label', 'Range Map');
+  Object.assign(mapSelect.style, { ...chip, maxWidth: '145px', appearance: 'auto' });
+
+  function fillMapSelect() {
+    const list = levels() || [];
+    const maps = list.length > 0 ? list : [
+      { map: 'tobruk', title: 'Tobruk' },
+      { map: 'el_alamein', title: 'El Alamein' },
+      { map: 'wake', title: 'Wake Island' },
+      { map: 'kursk', title: 'Kursk' },
+      { map: 'bocage', title: 'Bocage' },
+      { map: 'omaha_beach', title: 'Omaha Beach' },
+      { map: 'gazala', title: 'Gazala' },
+      { map: 'stalingrad', title: 'Stalingrad' },
+      { map: 'berlin', title: 'Berlin' },
+      { map: 'midway', title: 'Midway' },
+      { map: 'market_garden', title: 'Market Garden' },
+      { map: 'guadalcanal', title: 'Guadalcanal' },
+      { map: 'battle_of_britain', title: 'Battle of Britain' },
+      { map: 'iwo_jima', title: 'Iwo Jima' },
+      { map: 'battle_of_the_bulge', title: 'Battle of the Bulge' },
+      { map: 'kharkov', title: 'Kharkov' },
+    ];
+    mapSelect.replaceChildren(...maps.map(m => {
+      const opt = document.createElement('option');
+      opt.value = m.map || m.dir || m.name;
+      opt.textContent = (m.title || m.map || m.name || '').toUpperCase();
+      return opt;
+    }));
   }
+
+  const botWrap = document.createElement('div');
+  Object.assign(botWrap.style, { display: 'inline-flex', alignItems: 'center', gap: '4px' });
+
+  const botSlider = document.createElement('input');
+  botSlider.type = 'range';
+  botSlider.min = '0';
+  botSlider.max = '16';
+  botSlider.value = '2';
+  botSlider.setAttribute('aria-label', 'Bot count');
+  Object.assign(botSlider.style, { width: '50px', height: '14px', accentColor: '#3ddc8a', cursor: 'pointer' });
+
+  const botBadge = document.createElement('span');
+  botBadge.textContent = '2 BOTS';
+  Object.assign(botBadge.style, {
+    color: '#d9ffec',
+    font: "700 9px/1 'Trebuchet MS', 'Segoe UI', sans-serif",
+    letterSpacing: '.1em',
+    whiteSpace: 'nowrap',
+  });
+
+  botSlider.addEventListener('input', () => {
+    const v = botSlider.value;
+    botBadge.textContent = `${v} BOT${v === '1' ? '' : 'S'}`;
+  });
+
+  botWrap.appendChild(botSlider);
+  botWrap.appendChild(botBadge);
+
+  const launchBtn = document.createElement('button');
+  launchBtn.type = 'button';
+  launchBtn.className = 'controls-launch-btn';
+  launchBtn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" style="width:10px;height:10px;"><path d="M3 2l10 6-10 6z" fill="currentColor"/></svg><span>LAUNCH</span>';
+  Object.assign(launchBtn.style, { ...chip, background: 'rgba(28, 80, 50, .88)' });
+
+  launchBtn.addEventListener('click', event => {
+    event.stopPropagation();
+    const tab = preview.state.mode;
+    onTryIt?.({
+      kind: state.tab,
+      vehicle: tab === 'soldier' ? null : preview.chosenVehicle(tab),
+      kit: preview.kit?.template ?? null,
+      map: mapSelect.value,
+      soldiers: Number(botSlider.value),
+    });
+  });
+
+  for (const el of [mapSelect, botSlider, launchBtn]) {
+    el.addEventListener('pointerdown', event => event.stopPropagation());
+    el.addEventListener('keydown', event => event.stopPropagation());
+  }
+
+  launchBar.appendChild(mapSelect);
+  launchBar.appendChild(botWrap);
+  launchBar.appendChild(launchBtn);
+  previewBox.appendChild(launchBar);
+
+  // --- Radio Easter Egg (Full-Screen) ---
+  const RADIO_COMMANDS = [
+    { id: 'boat', hotkey: '1', label: 'Enemy boat spotted!', callout: 'Enemy boat spotted!', sound: 'ships' },
+    { id: 'sub', hotkey: '2', label: 'Enemy submarine spotted!', callout: 'Enemy submarine spotted!', sound: 'submarine' },
+    { id: 'armor', hotkey: '3', label: 'Enemy armor spotted!', callout: 'Enemy armor spotted!', sound: 'armor' },
+    { id: 'roger', hotkey: '4', label: 'Roger that!', callout: 'Roger that!', sound: 'roger' },
+    { id: 'negative', hotkey: '5', label: 'Negative!', callout: 'Negative!', sound: 'negative' },
+    { id: 'medic', hotkey: '6', label: 'Medic!', callout: 'Medic!', sound: 'medic' },
+    { id: 'repairs', hotkey: '7', label: 'Need repairs!', callout: 'Need repairs!', sound: 'repairs' },
+    { id: 'backup', hotkey: '8', label: 'Requesting backup!', callout: 'Requesting backup!', sound: 'backup' },
+    { id: 'gogogo', hotkey: '9', label: 'Go, go, go!', callout: 'Go, go, go!', sound: 'gogogo' },
+    { id: 'fire', hotkey: '0', label: 'Fire in the hole!', callout: 'Fire in the hole!', sound: 'fireinhole' },
+    { id: 'cover', hotkey: 'C', label: 'Cover me!', callout: 'Cover me!', sound: 'coverme' },
+    { id: 'bail', hotkey: 'B', label: 'Bail out!', callout: 'Bail out!', sound: 'bailout' },
+  ];
+
+  const RADIO_FACTIONS = [
+    { id: 'us', name: 'US Army' },
+    { id: 'german', name: 'Wehrmacht' },
+    { id: 'japanese', name: 'Imperial Navy' },
+    { id: 'russian', name: 'Red Army' },
+    { id: 'british', name: 'Royal Army' },
+  ];
+
+  let radioActiveFaction = 'us';
+  let radioOpen = false;
+  let hudBannerTimer = null;
+
+  const hudBanner = document.createElement('div');
+  hudBanner.className = 'controls-radio-hud-banner';
+  Object.assign(hudBanner.style, {
+    position: 'absolute',
+    top: '16px',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    background: 'rgba(8, 22, 14, 0.92)',
+    border: '1px solid #3ddc8a',
+    borderRadius: '4px',
+    color: '#d9ffec',
+    padding: '6px 14px',
+    font: "700 12px/1.2 'Trebuchet MS', 'Segoe UI', sans-serif",
+    letterSpacing: '.12em',
+    textTransform: 'uppercase',
+    display: 'none',
+    zIndex: '20',
+    pointerEvents: 'none',
+  });
+  previewBox.appendChild(hudBanner);
+
+  function showHudBanner(text) {
+    hudBanner.textContent = text;
+    hudBanner.style.display = 'block';
+    if (hudBannerTimer) clearTimeout(hudBannerTimer);
+    hudBannerTimer = setTimeout(() => {
+      hudBanner.style.display = 'none';
+      hudBannerTimer = null;
+    }, 3500);
+  }
+
+  function playRadioSound(soundName) {
+    const fac = radioActiveFaction || 'us';
+    const sound = new Audio(`/radio-sounds/${fac}/${soundName}.mp3`);
+    sound.volume = 0.95;
+    sound.play().catch(() => {
+      const fallback = new Audio(`../radio-sounds/${fac}/${soundName}.mp3`);
+      fallback.volume = 0.95;
+      fallback.play().catch(() => {});
+    });
+  }
+
+  function triggerRadioCommand(cmd) {
+    playRadioSound(cmd.sound);
+    const facName = RADIO_FACTIONS.find(f => f.id === radioActiveFaction)?.name || 'HQ';
+    showHudBanner(`${facName} > "${cmd.callout.toUpperCase()}"`);
+    setRadioOpen(false);
+  }
+
+  const radioBtn = document.createElement('button');
+  radioBtn.type = 'button';
+  radioBtn.className = 'controls-radio-toggle';
+  radioBtn.innerHTML = '<span>RADIO (F8)</span>';
+  Object.assign(radioBtn.style, { ...chip, position: 'absolute', right: '140px', top: '6px', display: 'none' });
+  radioBtn.addEventListener('pointerdown', e => e.stopPropagation());
+  radioBtn.addEventListener('click', e => { e.stopPropagation(); setRadioOpen(!radioOpen); });
+  previewBox.appendChild(radioBtn);
+
+  const radioModal = document.createElement('div');
+  radioModal.className = 'controls-radio-modal';
+  Object.assign(radioModal.style, {
+    position: 'absolute',
+    top: '38px',
+    right: '16px',
+    width: '280px',
+    background: 'rgba(10, 16, 12, 0.95)',
+    border: '1px solid rgba(61, 220, 138, 0.8)',
+    borderRadius: '4px',
+    padding: '8px',
+    display: 'none',
+    flexDirection: 'column',
+    gap: '6px',
+    zIndex: '25',
+    pointerEvents: 'auto',
+  });
+  radioModal.addEventListener('pointerdown', e => e.stopPropagation());
+
+  const facRow = document.createElement('div');
+  Object.assign(facRow.style, { display: 'flex', gap: '3px', flexWrap: 'wrap' });
+  for (const f of RADIO_FACTIONS) {
+    const fb = document.createElement('button');
+    fb.type = 'button';
+    fb.textContent = f.name.split(' ')[0];
+    Object.assign(fb.style, {
+      ...chip, height: '18px', padding: '0 5px', font: "700 8px/1 'Trebuchet MS', sans-serif",
+    });
+    fb.addEventListener('click', () => {
+      radioActiveFaction = f.id;
+      for (const child of facRow.children) {
+        child.style.background = child === fb ? 'rgba(61, 220, 138, 0.35)' : 'rgba(8, 18, 14, .78)';
+      }
+    });
+    if (f.id === radioActiveFaction) fb.style.background = 'rgba(61, 220, 138, 0.35)';
+    facRow.appendChild(fb);
+  }
+  radioModal.appendChild(facRow);
+
+  const cmdGrid = document.createElement('div');
+  Object.assign(cmdGrid.style, { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px' });
+  for (const cmd of RADIO_COMMANDS) {
+    const cb = document.createElement('button');
+    cb.type = 'button';
+    cb.textContent = `[${cmd.hotkey}] ${cmd.label}`;
+    Object.assign(cb.style, {
+      ...chip, height: '22px', padding: '0 6px', font: "700 9px/1 'Trebuchet MS', sans-serif",
+      justifyContent: 'flex-start', overflow: 'hidden', textOverflow: 'ellipsis',
+    });
+    cb.addEventListener('click', () => triggerRadioCommand(cmd));
+    cmdGrid.appendChild(cb);
+  }
+  radioModal.appendChild(cmdGrid);
+  previewBox.appendChild(radioModal);
+
+  function setRadioOpen(open) {
+    radioOpen = open;
+    radioModal.style.display = open ? 'flex' : 'none';
+  }
+
   // FULL SCREEN, on the preview's corner: the box itself, filling the screen,
   // the keys still driving what it shows.
   let fullBtn = null;
@@ -506,9 +801,7 @@ export function createControlsScreen({
     }
     Object.assign(previewBox.style, {
       left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`,
-      // Full screen, the box is the whole page and takes the clicks that
-      // refocus it; in its frame, clicks fall through to the menu canvas.
-      pointerEvents: previewFull() ? 'auto' : 'none',
+      pointerEvents: 'auto',
     });
     previewBox.hidden = false;
     if (preview.kitsVersion !== barVersion) { barVersion = preview.kitsVersion; fillKitBar(); }
@@ -517,6 +810,9 @@ export function createControlsScreen({
       vehicleSelect.dataset.tab = preview.state.mode;
       fillVehicleBar();
     }
+    fillMapSelect();
+    if (radioBtn) radioBtn.style.display = previewFull() ? 'inline-flex' : 'none';
+    if (!previewFull()) setRadioOpen(false);
     const soldierTab = preview.state.mode === 'soldier';
     factionSelect.style.display = soldierTab ? '' : 'none';
     kitSelect.style.display = soldierTab ? '' : 'none';
@@ -1609,6 +1905,11 @@ export function createControlsScreen({
     event.preventDefault();
     if (capture) {
       if (event.deltaY) take({ type: 'wheel', dir: event.deltaY < 0 ? 1 : -1 });
+      return;
+    }
+    const [x, y] = at(event);
+    if (inRect(PREVIEW_RECT, x, y)) {
+      preview.zoom(event.deltaY);
       return;
     }
     wheel = event.deltaY < 0 ? 1 : -1;

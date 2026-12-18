@@ -542,6 +542,9 @@ class ReplayUxTests(unittest.TestCase):
         self.assertEqual(d["seated"]["dead"], ["dead", None])
         self.assertEqual(d["seated"]["aim"]["kind"], "hull")
         self.assertEqual(d["seated"]["aim"]["nid"], 900)
+        # Pid 2 respawned on foot while pid 3 boarded the same vehicle.
+        # The last seat with a known root still names pid 2's old ride.
+        self.assertEqual((d["respawn"]["kind"], d["respawn"]["nid"]), ("soldier", 620))
         # Killed in a hull: straight down on it from 30 m.
         self.assertEqual(d["wreck"], {"at": [300, 31.56, -298.48], "base": 30, "pitch": 1.52, "kind": "death"})
         # The wheel: in to the closest the orbit goes, then through his eyes,

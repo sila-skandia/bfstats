@@ -52,7 +52,8 @@ assert.equal(bare.gameId, 'XPack1');
 
 const at = (href) => { const u = new URL(href); return { hostname: u.hostname, search: u.search }; };
 assert.equal(statsBase(at('https://play.bfstats.io/play/index.html')), '', 'deployed: this origin');
-assert.equal(statsBase(at('http://localhost:5273/play/index.html')), LOCAL_STATS, 'local: the stats dev server');
+assert.equal(statsBase(at('http://localhost:5273/play/index.html')), '', 'local default: this origin (proxied by serve_viewer)');
+assert.equal(statsBase(at('http://localhost:5273/play/index.html?api=local')), LOCAL_STATS, 'local override: stats dev server');
 assert.equal(LOCAL_STATS, 'http://localhost:5173');
 assert.equal(statsBase(at('http://localhost:5273/?api=http://127.0.0.1:9333/')), 'http://127.0.0.1:9333');
 

@@ -93,6 +93,8 @@ export function createMultiplayScreen({
     filters: {},       // what is typed in each filter box, by its variable
     editing: null,     // the filter box that has the keyboard, or null
     name: 'Player',
+    rosterScrollAxis: 0,
+    rosterScrollAllies: 0,
   };
 
   // The dialog's level thumbnail rides the same slot the file gives it.
@@ -491,6 +493,142 @@ export function createMultiplayScreen({
     ctx.globalAlpha = 1;
   }
 
+  /** The right panel: selected server dossier + dual-team rosters (AXIS / ALLIED). */
+  function paintRosterPanel() {
+    const list = sorted();
+    const row = list[state.index];
+    if (!row) return;
+
+    const font = pack.env.font(listBox()?.font) || pack.env.font('standard6_latin');
+    if (!font) return;
+
+    const Px = 596, Py = 142, Pw = 176, Ph = 328;
+
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = false;
+
+    // Dark panel background with subtle border
+    ctx.fillStyle = 'rgba(14, 18, 16, 0.92)';
+    ctx.fillRect(Px, Py, Pw, Ph);
+    ctx.strokeStyle = 'rgba(108, 114, 82, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Px + 0.5, Py + 0.5, Pw - 1, Ph - 1);
+
+    if (row.kind === 'room') {
+      ctx.fillStyle = 'rgba(46, 54, 40, 0.9)';
+      ctx.fillRect(Px + 1, Py + 1, Pw - 2, 22);
+      drawBitmapText(ctx, font, pack.env.tint, `ROOM ${row.code}`, Px + 6, Py + 6, [0.96, 0.94, 0.88], true);
+      drawBitmapText(ctx, font, pack.env.tint, `LEVEL: ${row.map}`, Px + 6, Py + 32, ROW_COLOR, true);
+      drawBitmapText(ctx, font, pack.env.tint, `MODE: ${row.gameType}`, Px + 6, Py + 48, ROW_COLOR, true);
+      drawBitmapText(ctx, font, pack.env.tint, `PLAYERS: ${row.players}/${row.max}`, Px + 6, Py + 64, [0.96, 0.94, 0.88], true);
+      ctx.restore();
+      return;
+    }
+
+    // 1. Server Header
+    ctx.fillStyle = 'rgba(24, 28, 24, 0.85)';
+    ctx.fillRect(Px + 1, Py + 1, Pw - 2, 36);
+    ctx.strokeStyle = 'rgba(108, 114, 82, 0.3)';
+    ctx.beginPath();
+    ctx.moveTo(Px + 1, Py + 37.5);
+    ctx.lineTo(Px + Pw - 1, Py + 37.5);
+    ctx.stroke();
+
+    const srvName = fitText(row.name, Pw - 12);
+    drawBitmapText(ctx, font, pack.env.tint, srvName, Px + 6, Py + 5, [0.96, 0.94, 0.88], true);
+
+    let meta = `${row.country || '--'} · ${row.gameType || 'CONQUEST'}`;
+    if (row.roundTimeRemain > 0) {
+      const mm = Math.floor(row.roundTimeRemain / 60);
+      const ss = String(row.roundTimeRemain % 60).padStart(2, '0');
+      meta += ` · ${mm}:${ss}`;
+    }
+    drawBitmapText(ctx, font, pack.env.tint, fitText(meta, Pw - 12), Px + 6, Py + 20, ROW_COLOR, true);
+
+    // 2. Dual Team Rosters
+    const team1Label = row.teams?.find(t => t.index === 1)?.label?.toUpperCase() || 'AXIS';
+    const team2Label = row.teams?.find(t => t.index === 2)?.label?.toUpperCase() || 'ALLIED';
+    const tix1 = row.teams?.find(t => t.index === 1)?.tickets ?? (row.tickets1 >= 0 ? row.tickets1 : null);
+    const tix2 = row.teams?.find(t => t.index === 2)?.tickets ?? (row.tickets2 >= 0 ? row.tickets2 : null);
+
+    const players = row.playersList || [];
+    let axisList = players.filter(p => p.team === 1).sort((a, b) => (b.score || 0) - (a.score || 0));
+    let alliedList = players.filter(p => p.team === 2).sort((a, b) => (b.score || 0) - (a.score || 0));
+    const unassigned = players.filter(p => p.team !== 1 && p.team !== 2).sort((a, b) => (b.score || 0) - (a.score || 0));
+    if (unassigned.length > 0 && !axisList.length && !alliedList.length) {
+      alliedList = unassigned;
+    }
+
+    const boxH = 142;
+    const drawTeam = (bAxis, boxTop, teamList, scrollVal) => {
+      // Banner
+      ctx.fillStyle = bAxis ? 'rgba(108, 38, 34, 0.92)' : 'rgba(36, 68, 102, 0.92)';
+      ctx.fillRect(Px + 2, boxTop, Pw - 4, 16);
+
+      const title = `${bAxis ? team1Label : team2Label} (${teamList.length})`;
+      drawBitmapText(ctx, font, pack.env.tint, title, Px + 6, boxTop + 3, [0.96, 0.94, 0.88], true);
+
+      const tix = bAxis ? tix1 : tix2;
+      if (tix != null && tix >= 0) {
+        const tixStr = `${tix} TIX`;
+        const tw = measureText(font, tixStr);
+        drawBitmapText(ctx, font, pack.env.tint, tixStr, Px + Pw - 8 - tw, boxTop + 3, [0.96, 0.90, 0.67], true);
+      }
+
+      // Column Header
+      const colY = boxTop + 17;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+      ctx.fillRect(Px + 2, colY, Pw - 4, 12);
+      drawBitmapText(ctx, font, pack.env.tint, 'SOLDIER', Px + 6, colY + 2, [0.55, 0.58, 0.48], true);
+      drawBitmapText(ctx, font, pack.env.tint, 'SCR', Px + Pw - 74, colY + 2, [0.55, 0.58, 0.48], true);
+      drawBitmapText(ctx, font, pack.env.tint, 'K', Px + Pw - 52, colY + 2, [0.55, 0.58, 0.48], true);
+      drawBitmapText(ctx, font, pack.env.tint, 'D', Px + Pw - 36, colY + 2, [0.55, 0.58, 0.48], true);
+      drawBitmapText(ctx, font, pack.env.tint, 'PNG', Px + Pw - 20, colY + 2, [0.55, 0.58, 0.48], true);
+
+      // Player Rows
+      const listTop = colY + 13;
+      const listH = boxH - (listTop - boxTop) - 2;
+      const maxVis = Math.max(1, Math.floor(listH / 13));
+
+      if (!teamList.length) {
+        drawBitmapText(ctx, font, pack.env.tint, 'EMPTY', Px + Math.round((Pw - measureText(font, 'EMPTY')) / 2), listTop + 18, [0.45, 0.48, 0.42], true);
+        return;
+      }
+
+      const maxStart = Math.max(0, teamList.length - maxVis);
+      const s0 = Math.min(maxStart, Math.max(0, scrollVal));
+      for (let r = 0; r < maxVis && (s0 + r) < teamList.length; r++) {
+        const pl = teamList[s0 + r];
+        const ry = listTop + r * 13;
+        if (r % 2 === 1) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+          ctx.fillRect(Px + 2, ry, Pw - 4, 12);
+        }
+        const dispName = fitText(pl.name + (pl.isAiBot ? ' [AI]' : ''), 82);
+        const nameInk = pl.isAiBot ? [0.6, 0.6, 0.55] : [0.88, 0.88, 0.82];
+        drawBitmapText(ctx, font, pack.env.tint, dispName, Px + 6, ry + 2, nameInk, true);
+
+        const scr = String(pl.score ?? 0);
+        drawBitmapText(ctx, font, pack.env.tint, scr, Px + Pw - 74, ry + 2, [0.94, 0.88, 0.60], true);
+
+        const k = String(pl.kills ?? 0);
+        drawBitmapText(ctx, font, pack.env.tint, k, Px + Pw - 52, ry + 2, [0.88, 0.88, 0.82], true);
+
+        const d = String(pl.deaths ?? 0);
+        drawBitmapText(ctx, font, pack.env.tint, d, Px + Pw - 36, ry + 2, [0.65, 0.65, 0.60], true);
+
+        const png = pl.ping > 0 ? String(pl.ping) : '—';
+        drawBitmapText(ctx, font, pack.env.tint, png, Px + Pw - 20, ry + 2, [0.65, 0.65, 0.60], true);
+      }
+    };
+
+    drawTeam(true, Py + 41, axisList, state.rosterScrollAxis || 0);
+    drawTeam(false, Py + 185, alliedList, state.rosterScrollAllies || 0);
+
+    ctx.restore();
+  }
+
   /** The bar's location: "Country, Region", or the country alone when both
    *  will not fit the slot's room, cut only as a last resort. */
   function placeText(row) {
@@ -582,6 +720,7 @@ export function createMultiplayScreen({
         || (el.var?.startsWith('ServerInfo/') && !table[el.var]));
       paintFilters();
       paintRows();
+      paintRosterPanel();
       // The JOIN button only — the rest of `menu/InternetNavigation` is
       // REFRESH, STOP and the four filter and favourite buttons, none of
       // which this site answers for (the lobby refreshes itself).
@@ -611,6 +750,9 @@ export function createMultiplayScreen({
     if (state.create) return dialog.hitTest(x, y);
     const navHit = strip?.hover(x, y);
     if (navHit) return navHit;
+    if (x >= 596 && x <= 772 && y >= 142 && y <= 470) {
+      return { kind: 'roster', side: y < 326 ? 'axis' : 'allies' };
+    }
     const geo = geometry();
     for (let i = 0; i < geo.count; i++) {
       if (!inRect(geo.select(i), x, y)) continue;
@@ -691,6 +833,17 @@ export function createMultiplayScreen({
   canvas.addEventListener('wheel', event => {
     if (!layout) return;
     event.preventDefault();
+    const [x, y] = at(event);
+    if (x >= 596 && x <= 772 && y >= 142 && y <= 470) {
+      const step = Math.sign(event.deltaY) * 2;
+      if (y < 326) {
+        state.rosterScrollAxis = Math.max(0, (state.rosterScrollAxis || 0) + step);
+      } else {
+        state.rosterScrollAllies = Math.max(0, (state.rosterScrollAllies || 0) + step);
+      }
+      paintSoon();
+      return;
+    }
     scrollBy(Math.sign(event.deltaY));
   }, { passive: false });
 

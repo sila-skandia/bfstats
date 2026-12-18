@@ -99,6 +99,44 @@ class StanceBodyTests(unittest.TestCase):
         mixed = stance.candidates({"recipe": ["A__Knife"], "glb": ["A__K98"]}, kits)
         self.assertEqual(mixed["A"][0], ("recipe", "A__Knife"))
 
+    def test_a_mod_without_lie_keeps_its_standing_and_crouching_bodies(self) -> None:
+        # Infantry's AnimationStates.con leaves AnimationStatesLie disabled.
+        # Its kit poses remain usable, and a complete pose still wins when
+        # only one item in another mod lacks a prone animation.
+        with tempfile.TemporaryDirectory() as tmp:
+            poses = Path(tmp)
+            (poses / "rig.glb").write_bytes(glb({"nodes": rig_nodes()}))
+            recipe = {"rig": "rig.glb", "clips": {
+                "stand": {"still": {"Bip01": [0, 0, 0, 1, 0, 1.1, 0]}},
+                "crouch": {"still": {"Bip01": [0, 0, 0, 1, 0, 0.5, 0]}},
+            }}
+            (poses / "A__Primary.pose.json").write_text(json.dumps(recipe))
+            single = {
+                "nodes": rig_nodes(),
+                "bufferViews": [{"byteLength": 12}],
+                "accessors": [{"bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3"}],
+                "animations": [
+                    {"name": "stand", "samplers": [{"output": 0}],
+                     "channels": [{"sampler": 0, "target": {"node": 2, "path": "translation"}}]},
+                    {"name": "crouch", "channels": []},
+                ],
+            }
+            (poses / "B__Primary.pose.glb").write_bytes(glb(single, struct.pack("<3f", 0, 1.1, 0)))
+            doc = stance.build(poses)
+            self.assertEqual(list(doc["soldiers"]), ["A", "B"])
+            for row in doc["soldiers"].values():
+                body = doc["bodies"][row["body"]]
+                self.assertEqual(body["stand"]["bones"][0], [0, 1.1, 0])
+                self.assertEqual(body["prone"], body["stand"])
+                self.assertNotEqual(body["crouch"], body["stand"])
+
+            recipe["clips"]["lie"] = {"still": {"Bip01": [0, 0, 0, 1, 0, 0.2, 0]}}
+            (poses / "A__Secondary.pose.json").write_text(json.dumps(recipe))
+            doc = stance.build(poses)
+            row = doc["soldiers"]["A"]
+            self.assertEqual(row["source"], "A__Secondary")
+            self.assertEqual(doc["bodies"][row["body"]]["prone"]["bones"][0], [0, 0.2, 0])
+
     def test_the_tree_is_written_and_read_back_by_the_server_and_the_runner(self) -> None:
         if shutil.which("node") is None:
             self.skipTest("node is not installed")

@@ -499,7 +499,7 @@ def read_chain_levels(chain: list[Path], objects=None,
         # level's: the census of FHSW's ~260 levels passed 80 GB, of the 11
         # baked ones it is a fraction of that.
         levels = [(name, path) for name, path in levels if name.lower() in only]
-    loadouts = kit_mod.level_loadouts(levels)
+    loadouts = kit_mod.level_loadouts(levels, chain)
     # Cheap pass first: what each level's run-reachable scripts declare, read
     # as text straight from the archives, nothing registered. This is only
     # the gate for a level's own load (`own`, below); the census itself needs

@@ -21,9 +21,11 @@ import { modelFileStem } from './model-file.js';
 import { resolveGlb } from './glb-store.js';
 
 /** The model roots to try, in order: `modelsBase` (the active mod's,
- *  `models/mods/xpack1`, or vanilla's own `models`), then vanilla's. */
+ *  `models/mods/xpack1`, or vanilla's own `models`), then vanilla's,
+ *  falling back to the live CDN for standalone / local dev portability. */
 export function poseBases(modelsBase) {
-  return [...new Set([modelsBase || 'models', 'models'])];
+  const baseList = Array.isArray(modelsBase) ? modelsBase : [modelsBase];
+  return [...new Set([...baseList.filter(Boolean), 'models', 'https://mesh.bfstats.io/models'])];
 }
 
 /** `rel` (a path under `poses/`) in each base, in order. */

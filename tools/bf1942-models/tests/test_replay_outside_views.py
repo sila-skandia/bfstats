@@ -50,6 +50,17 @@ class ReplayOutsideViewTests(unittest.TestCase):
         for g, w in zip(got, want, strict=True):
             self.assertAlmostEqual(g, w, places=places, msg=f"{got} != {want}")
 
+    def test_player_arrows_cycle_only_current_positions(self) -> None:
+        cycle = self.results["cycle"]
+        self.assertEqual(cycle["next"], [3, 7, 0])
+        self.assertEqual(cycle["prev"], [7, 3, 0])
+        self.assertEqual(cycle["inFight"], [3, 7, 3])
+        self.assertEqual(cycle["intoFight"], [3, 7, 3])
+        self.assertEqual(cycle["fromDead"], [3, 0, 7])
+        self.assertEqual(cycle["before"], [7, 7, 7])
+        self.assertEqual(cycle["later"], [6, 7, 8])
+        self.assertEqual(cycle["byName"], 5)
+
     def test_the_chase_rests_where_the_engines_law_puts_it(self) -> None:
         c = self.results["chase"]
         self.assertEqual((c["kind"], c["mode"], c["law"]), ("seat", "chase", "engine"))

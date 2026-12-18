@@ -17,15 +17,19 @@
 
 import { isLocalHost } from '../recordings-api.js';
 
-/** The stats site's dev server, which a page served from this PC reads. */
+export const LIVE_STATS = 'https://bfstats.io';
 export const LOCAL_STATS = 'http://localhost:5173';
 
-/** The origin `/stats` is read from: `?api=`, else the stats dev server
- *  for a page on this PC, else this origin. */
+/** The origin `/stats` is read from: `?api=`, else this origin
+ *  (proxied by serve_viewer locally, or HAProxy in production). */
 export function statsBase(page = globalThis.location) {
-  const asked = new URLSearchParams(page.search).get('api');
-  if (asked) return asked.replace(/\/+$/, '');
-  return isLocalHost(page.hostname) ? LOCAL_STATS : '';
+  const asked = new URLSearchParams(page?.search || '').get('api');
+  if (asked) {
+    if (asked === 'local') return LOCAL_STATS;
+    if (asked === 'live') return LIVE_STATS;
+    return asked.replace(/\/+$/, '');
+  }
+  return '';
 }
 
 /** The API's own edge cache holds the list for 30 s, so reading it more
@@ -58,6 +62,11 @@ export function serverRow(s) {
     pure: !!s.contentCheck,
     punkbuster: !!s.anticheat,
     joinLink: s.joinLink || (s.ip ? `bf1942://${s.ip}:${s.port}` : ''),
+    playersList: Array.isArray(s.players) ? s.players : [],
+    teams: Array.isArray(s.teams) ? s.teams : [],
+    tickets1: typeof s.tickets1 === 'number' ? s.tickets1 : -1,
+    tickets2: typeof s.tickets2 === 'number' ? s.tickets2 : -1,
+    roundTimeRemain: typeof s.roundTimeRemain === 'number' ? s.roundTimeRemain : -1,
   };
 }
 

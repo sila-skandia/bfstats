@@ -191,10 +191,13 @@ def body_from_recipe(rig_doc: dict, recipe: dict) -> dict | None:
             if extras.get("rigRoot"):
                 rig.rest_q[i] = tuple(root_q[:4])
     body = {"names": [rig.names[i] for i in rig.joints]}
+    clips = recipe.get("clips") or {}
     for stance, clip in STANCE_CLIPS.items():
+        if clip not in clips:
+            continue
         rig.reset()
         rig.apply(recipe.get("joints"))
-        rig.apply(((recipe.get("clips") or {}).get(clip) or {}).get("still"))
+        rig.apply((clips[clip] or {}).get("still"))
         body[stance] = rig.stance()
     return body
 
@@ -223,9 +226,11 @@ def body_from_glb(doc: dict, blob: bytes | None) -> dict | None:
     clips = {a.get("name"): a for a in doc.get("animations") or []}
     body = {"names": [rig.names[i] for i in rig.joints]}
     for stance, name in STANCE_CLIPS.items():
+        if name not in clips:
+            continue
         rig.reset()
-        clip = clips.get(name)
-        for channel in (clip or {}).get("channels") or []:
+        clip = clips[name]
+        for channel in clip.get("channels") or []:
             target = channel.get("target") or {}
             node, path = target.get("node"), target.get("path")
             if node is None or path not in ("rotation", "translation"):
@@ -268,9 +273,9 @@ def candidates(index: dict, kits: dict | None = None, recipes=None, singles=None
     seat's pose has no stance clips; `kits` is the tree's `kits.json`); then
     the pose most of the tree's soldiers have, so they come out posed alike
     and share a body; then by name. The first that is there and has the
-    three stance clips is the one posed. A function of the index and the
-    kits alone, so a stage that holds only the chosen files picks what the
-    whole tree would."""
+    three stance clips is preferred over one missing the prone clip.
+    A function of the index and the kits alone, so a stage that holds only
+    the chosen files picks what the whole tree would."""
     recipes = sorted(index.get("recipe") or []) if recipes is None else recipes
     singles = sorted(index.get("glb") or []) if singles is None else singles
     primary, items = kit_weapons(kits)
@@ -316,15 +321,12 @@ def build(poses: Path, glbs: Path | None = None, log=None) -> dict:
     seen: dict[str, int] = {}
     soldiers: dict[str, dict] = {}
 
-    def keep(soldier: str, source: str, body: dict | None) -> bool:
-        if not body:
-            return False
+    def keep(soldier: str, source: str, body: dict) -> None:
         text = json.dumps(body, sort_keys=True)
         if text not in seen:
             seen[text] = len(bodies)
             bodies.append(body)
         soldiers[soldier] = {"body": seen[text], "source": source}
-        return True
 
     def from_recipe(stem: str) -> dict | None:
         recipe_file = poses / f"{stem}.pose.json"
@@ -333,7 +335,7 @@ def build(poses: Path, glbs: Path | None = None, log=None) -> dict:
         recipe = json.loads(recipe_file.read_text())
         clips = recipe.get("clips") or {}
         rig_file = locate(recipe["rig"]) if recipe.get("rig") else None
-        if not rig_file or not all(name in clips for name in STANCE_CLIPS.values()):
+        if not rig_file or not {"stand", "crouch"} <= clips.keys():
             return None
         return body_from_recipe(read_glb(rig_file)[0], recipe)
 
@@ -343,18 +345,33 @@ def build(poses: Path, glbs: Path | None = None, log=None) -> dict:
             return None
         doc, blob = read_glb(file)
         names = {a.get("name") for a in doc.get("animations") or []}
-        if not set(STANCE_CLIPS.values()) <= names:
+        if not {"stand", "crouch"} <= names:
             return None           # a seat's or a gun's pose: no stance clips
         return body_from_glb(doc, blob)
 
     for soldier, stems in candidates(index, kits, recipes, singles).items():
+        chosen = None
         for kind, stem in stems:
             try:
-                if keep(soldier, stem, from_recipe(stem) if kind == "recipe" else from_single(stem)):
-                    break
+                body = from_recipe(stem) if kind == "recipe" else from_single(stem)
             except (ValueError, KeyError, IndexError, struct.error) as error:
                 if log:
                     log(f"{stem}: {error}")
+                continue
+            if not body:
+                continue
+            if "prone" in body:
+                chosen = (stem, body)
+                break
+            if chosen is None:
+                chosen = (stem, body)
+        if chosen:
+            # Infantry comments out `run AnimationStatesLie` for the whole
+            # mod. Match soldier-body.js's prone -> stand fallback only if
+            # no pose for this soldier supplies all three stances.
+            stem, body = chosen
+            body.setdefault("prone", body["stand"])
+            keep(soldier, stem, body)
     # The body most soldiers share: what a soldier the tree poses only in
     # seats is given (the skeleton is the same one).
     used = [row["body"] for row in soldiers.values()]

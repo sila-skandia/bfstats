@@ -885,8 +885,19 @@ if (params.get('mod') && params.get('mod') !== 'bf1942') {
   MENU_URL.searchParams.set('mod', params.get('mod'));
 }
 // The Range (the dogfight school and its arenas among it) goes back to THE
-// RANGE tab it was opened from, not the menu's front page.
-if (params.has('proving')) MENU_URL.searchParams.set('tab', 'proving');
+// RANGE tab it was opened from, or OPTIONS if launched from there.
+const fromSource = params.get('from');
+if (fromSource === 'options') {
+  MENU_URL.searchParams.set('tab', 'options');
+} else if (fromSource === 'loadout') {
+  MENU_URL.searchParams.set('tab', 'proving');
+  MENU_URL.searchParams.set('view', 'loadout');
+} else if (params.has('school') || fromSource === 'school') {
+  MENU_URL.searchParams.set('tab', 'proving');
+  if (params.get('school')) MENU_URL.searchParams.set('school', params.get('school'));
+} else if (params.has('proving')) {
+  MENU_URL.searchParams.set('tab', 'proving');
+}
 
 // A recording shared to the REPLAY feed: its views and comments here, and the
 // way back to the menu is its page in the feed; one opened from disk can be
@@ -3570,7 +3581,8 @@ const spawning = createSpawning(bag(
   from(() => localLook, `snapPresentation`),
   from(() => localPlayer, `discardSoldier leavePilot markOnFoot prone revive setOnFoot soldier
     soldierDead supplyTarget toggleProne`),
-  from(() => mapSurfaces, `drawFullMap fullmapBox fullmapCanvas projectToArt projectToOpenMap toggleFullMap`),
+  from(() => mapSurfaces, `artToWorld drawFullMap fullmapBox fullmapCanvas openMapWindow projectToArt projectToOpenMap toggleFullMap`),
+  { get onMapPick() { return PROVING ? (x, z) => provingPage?.teleportTo(x, z) : null; } },
   from(() => pageInput, `capture`),
   from(() => room, `netReconciler netSendAction netTickPoses noteServerSpawnAsked roomJoined
     serverOwnsSpawn serverSpawnGroups spawnCountdown`),

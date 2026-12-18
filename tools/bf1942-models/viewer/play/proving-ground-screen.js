@@ -789,45 +789,48 @@ export function createProvingGroundScreen({
    * SEA), else the one fielding the most of that kind, else the battle this
    * tab has picked. The preview's machines are the Allies'.
    */
-  async function launchFor(kind, { vehicle = null } = {}) {
+  async function launchFor(kind, { vehicle = null, map = null, soldiers = null, from = 'options' } = {}) {
     const rowsNow = levels() ?? [];
     if (!rowsNow.length) return null;
     const info = mod();
-    // The battle that fields the machine asked for, else the preview's own.
-    const want = vehicle ? { name: String(vehicle).toLowerCase(), cls: kind === 'air' ? 'air' : 'land' }
-      : kind === 'air' ? { name: 'spitfire', cls: 'air' } : kind === 'landSea' ? { name: 'sherman', cls: 'land' } : null;
-    let pickRow = null;
-    if (want) {
-      const bases = [...new Set([info?.models || 'models', 'models'])];
-      const counts = new Map();
-      for (const base of bases) {
-        const map = await catalogue(base);
-        for (const row of rowsNow) {
-          const list = map.get(row.map.toLowerCase()) ?? [];
-          const has = list.some(v => v.name.toLowerCase() === want.name);
-          const n = list.filter(v => v.cls === want.cls).length;
-          const prev = counts.get(row.map) ?? { has: false, n: 0 };
-          counts.set(row.map, { has: prev.has || has, n: prev.n + n });
+    let row = map ? rowsNow.find(r => r.map === map) : null;
+    if (!row) {
+      // The battle that fields the machine asked for, else the preview's own.
+      const want = vehicle ? { name: String(vehicle).toLowerCase(), cls: kind === 'air' ? 'air' : 'land' }
+        : kind === 'air' ? { name: 'spitfire', cls: 'air' } : kind === 'landSea' ? { name: 'sherman', cls: 'land' } : null;
+      let pickRow = null;
+      if (want) {
+        const bases = [...new Set([info?.models || 'models', 'models'])];
+        const counts = new Map();
+        for (const base of bases) {
+          const mapCatalog = await catalogue(base);
+          for (const r of rowsNow) {
+            const list = mapCatalog.get(r.map.toLowerCase()) ?? [];
+            const has = list.some(v => v.name.toLowerCase() === want.name);
+            const n = list.filter(v => v.cls === want.cls).length;
+            const prev = counts.get(r.map) ?? { has: false, n: 0 };
+            counts.set(r.map, { has: prev.has || has, n: prev.n + n });
+          }
         }
+        const ranked = rowsNow.map(r => ({ r, ...(counts.get(r.map) ?? { has: false, n: 0 }) }))
+          .filter(x => x.n > 0)
+          .sort((a, b) => Number(b.has) - Number(a.has) || b.n - a.n);
+        pickRow = ranked[0]?.r ?? null;
       }
-      const ranked = rowsNow.map(r => ({ r, ...(counts.get(r.map) ?? { has: false, n: 0 }) }))
-        .filter(x => x.n > 0)
-        .sort((a, b) => Number(b.has) - Number(a.has) || b.n - a.n);
-      pickRow = ranked[0]?.r ?? null;
+      row = pickRow ?? rowsNow.find(r => r.map === state.map) ?? rowsNow[0];
     }
-    const row = pickRow ?? rowsNow.find(r => r.map === state.map) ?? rowsNow[0];
     // In the air there is someone to fight: two enemy pilots at the far end
     // take the enemy's aircraft and fly (they shoot blanks).
-    const soldiers = kind === 'air' ? Math.max(2, state.soldiers) : state.soldiers;
-    const url = provingGroundUrl(root, { map: row.map, team: 2, soldiers, vehicle, spawn: 'FiringLine',
-                                         mod: info && !info.vanilla ? info.id : null });
+    const botCount = soldiers != null ? soldiers : (kind === 'air' ? Math.max(2, state.soldiers) : state.soldiers);
+    const url = provingGroundUrl(root, { map: row.map, team: 2, soldiers: botCount, vehicle, spawn: 'FiringLine',
+                                         mod: info && !info.vanilla ? info.id : null, from });
     onStart(url);
     return url;
   }
 
   const launchUrl = () => (state.map && !ui.enter.disabled ? provingGroundUrl(root, {
     map: state.map, team: state.team, soldiers: state.soldiers, botMix: state.botMix, spawn: state.spawn,
-    mod: mod() && !mod().vanilla ? mod().id : null,
+    mod: mod() && !mod().vanilla ? mod().id : null, from: state.view === 'loadout' ? 'loadout' : 'proving',
   }) : null);
 
   function start() {

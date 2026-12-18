@@ -179,6 +179,34 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
+    def do_GET(self) -> None:
+        if self.path.startswith("/stats/"):
+            api_target = os.environ.get("BF_STATS_API", "https://bfstats.io")
+            url = f"{api_target.rstrip('/')}{self.path}"
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "bfstats-serve-viewer/1.0", "Accept": "application/json"}
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = resp.read()
+                    self.send_response(resp.status)
+                    self.send_header("Content-Type", resp.headers.get("Content-Type", "application/json"))
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+            except urllib.error.HTTPError as err:
+                self.send_response(err.code)
+                self.end_headers()
+                return
+            except OSError as err:
+                self.send_response(502)
+                self.end_headers()
+                return
+        super().do_GET()
+
     def translate_path(self, path: str) -> str:
         local = super().translate_path(path)
         if self.remote is None or os.path.exists(local):

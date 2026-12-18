@@ -124,6 +124,46 @@ const eyeWorld = h => h.eye.getWorldPosition(new THREE.Vector3());
 
 const results = {};
 
+// Arnhem 93kmkqhqzc, 1:16: the arrows could land on an unseen soldier's
+// spawn point. Only 0 and 7 on foot and 3 in a vehicle can be watched at 5 s.
+{
+  const { ReplayUi } = await imp('replay-ui.js');
+  const pids = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  const object = pid => ({ k: 'o', t: 1, id: 100 + pid, team: 2,
+    tmpl: pid === 3 ? 'Sherman' : pid === 4 ? 'MultiPlayerFreeCamera' : 'USSoldier' });
+  const pose = pid => [100 + pid, pid * 10, 1, 2, ...q(0)];
+  const replay = recording.parseRecording([
+    { k: 'h', v: 5, hz: 10 },
+    { k: 'roster', t: 0, p: pids.map(pid => [pid, 2, 0, String(pid), 0]) },
+    { k: 'e', t: 1, e: 'createObject', netId: 101, tmpl: 'USSoldier', pos: [10, 0, 2], rot: [0, 0, 0] },
+    { k: 'e', t: 1, e: 'createObject', netId: 103, tmpl: 'Sherman', pos: [30, 0, 2], rot: [0, 0, 0] },
+    ...pids.filter(pid => pid !== 1).map(object),
+    { k: 'p', t: 1, p: pids.map(pid => [pid, 2, 100 + pid, 100 + pid, 0, 0]) },
+    { k: 's', t: 1, o: [0, 2, 4, 5, 7, 8].map(pose) },
+    { k: 'd', t: 2, id: 102 },
+    { k: 'd', t: 2, id: 108 },
+    { k: 'e', t: 3, e: 'score', kind: 4, pid: 5 },
+    { ...object(8), t: 4 }, // in range again, but still at the old position until 6 s
+    { k: 's', t: 6, o: [6, 8].map(pose) },
+    { k: 'end', t: 10 },
+  ].map(line).join('\n'));
+  const ui = Object.assign(Object.create(ReplayUi.prototype), {
+    player: { rec: replay, follow(pid) { this.followPid = pid; } },
+    syncMode() {}, flash() {},
+  });
+  const cycle = (from, dir, time = 5, fight = null) => {
+    Object.assign(ui.player, { followPid: from, time, highlights: { fightPeople: () => fight?.map(pid => ({ pid })) } });
+    return Array.from({ length: 3 }, () => { ui.stepPlayer(dir); return ui.player.followPid; });
+  };
+  results.cycle = {
+    next: cycle(0, 1), prev: cycle(0, -1), inFight: cycle(7, 1, 5, [7, 2, 3]),
+    intoFight: cycle(0, -1, 5, [7, 2, 3]), fromDead: cycle(5, -1),
+    before: cycle(7, 1, 0), later: cycle(3, 1, 7),
+  };
+  ui.follow(5);
+  results.cycle.byName = ui.player.followPid;
+}
+
 // --- the tank: chase, front chase, fly-by -----------------------------------------------
 play(2, 2.5);
 results.orbitFirst = { mode: camera.mode, toEye: +cam.position.distanceTo(eyeWorld(tank)).toFixed(2) };

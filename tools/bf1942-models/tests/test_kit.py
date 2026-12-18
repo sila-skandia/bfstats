@@ -703,6 +703,25 @@ class LevelLoadoutsPatchTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def test_inherited_root_uses_parent_patches_and_child_includes(self) -> None:
+        from bf42.rfa import write_rfa
+
+        child, base = [self.levels_dir / "Mods" / name for name in ("Infantry", "bf1942")]
+        levels = Path("Archives/bf1942/levels")
+        for mod in (child, base):
+            (mod / levels).mkdir(parents=True)
+        root = "bf1942/levels/Berlin/"
+        write_rfa(base / levels / "Berlin.rfa", {
+            root + "Init.con": b"game.setKit 1 0 Old\n",
+            root + "Slots.con": b"game.setKit 1 1 Parent\n"})
+        write_rfa(base / levels / "Berlin_003.rfa", {
+            root + "Init.con": b"game.setKit 1 0 Patched\nrun Slots\n"})
+        path = child / levels / "berlin.rfa"
+        write_rfa(path, {root + "Menu/Init.con": b"game.setKit 1 0 Menu\n",
+                         root + "Slots.con": b"game.setKit 1 1 Child\n"})
+        teams = level_loadouts([("berlin", path)], [child, base])["berlin"]
+        self.assertEqual({0: "Patched", 1: "Child"}, teams[1].slots)
+
     def test_a_patched_level_reports_the_patched_kits(self) -> None:
         (self.levels_dir / "Wake.rfa").touch()
         (self.levels_dir / "Wake_003.rfa").touch()

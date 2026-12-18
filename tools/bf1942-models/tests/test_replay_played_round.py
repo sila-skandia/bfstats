@@ -80,6 +80,18 @@ class ReplayPlayedRoundTests(unittest.TestCase):
         self.assertAlmostEqual(opening["unknown"], 63.241)
         self.assertEqual(opening["late"], 58)
 
+    def test_client_opens_on_the_recorder_even_after_a_short_pregame(self) -> None:
+        client = self.results["client"]
+        self.assertEqual(client["caen"], 47.596)
+        self.assertEqual(client["midRound"], 2.83)
+
+    def test_a_previous_seat_cannot_override_the_newly_controlled_soldier(self) -> None:
+        self.assertEqual(self.results["client"]["beforeSeatUpdate"], 835)
+
+    def test_do_not_skip_a_vehicle_or_guess_a_missing_recorders_position(self) -> None:
+        client = self.results["client"]
+        self.assertEqual([client["vehicle"], client["waiting"], client["unselected"]], [0, 0, 0])
+
 
 if __name__ == "__main__":
     unittest.main()

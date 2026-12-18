@@ -46,6 +46,18 @@ const RIG_INPUTS = ['c_PIThrottle', 'c_PIYaw', 'c_PIPitch', 'c_PIRoll'];
 
 
 export function createControlsPreview({ root = '' } = {}) {
+  const assetRoot = (() => {
+    if (typeof globalThis === 'undefined' || !globalThis.location) return root;
+    const asked = new URLSearchParams(globalThis.location.search).get('assets')
+      || new URLSearchParams(globalThis.location.search).get('models')
+      || new URLSearchParams(globalThis.location.search).get('mesh');
+    if (asked) {
+      if (asked === 'local' || asked === '.' || asked === './') return root;
+      return asked.endsWith('/') ? asked : `${asked}/`;
+    }
+    return root;
+  })();
+
   const canvas = document.createElement('canvas');
   canvas.className = 'controls-preview';
   let renderer;
@@ -80,6 +92,20 @@ export function createControlsPreview({ root = '' } = {}) {
   const flash = new THREE.PointLight(0xffc070, 0, 6, 2);
   scene.add(flash);
 
+  let zoomScale = 1.0;
+  let orbitYaw = 0;
+  let orbitPitch = 0;
+
+  function zoom(delta) {
+    const factor = delta < 0 ? 0.88 : 1.14;
+    zoomScale = Math.max(0.25, Math.min(3.0, zoomScale * factor));
+  }
+
+  function orbit(dx, dy) {
+    orbitYaw += dx * 0.008;
+    orbitPitch = Math.max(-1.2, Math.min(1.2, orbitPitch + dy * 0.008));
+  }
+
   const loader = new GLTFLoader();
   const bust = () => '';
   let mode = null;
@@ -94,6 +120,18 @@ export function createControlsPreview({ root = '' } = {}) {
                     // The camera keys (F9 to F12, C): the game's own four
                     // views, on the figure.
                     camera: 'chaseRear', toggleWas: false, orbit: 0, zoom: false };
+  let posesBase = `${assetRoot}models/poses`;
+
+  async function fetchJsonFirst(urls) {
+    for (const u of urls) {
+      try {
+        const r = await fetch(u);
+        if (r.ok) return await r.json();
+      } catch {}
+    }
+    return null;
+  }
+
   // The kit on him (`kits.json`, extract_kits.py): its worn parts grafted on
   // his bones the way the kit inspector and the seated occupant wear them
   // (`kit-graft.js`), and its primary in his hands.
@@ -102,7 +140,7 @@ export function createControlsPreview({ root = '' } = {}) {
     if (kits.loading) return kits.loading;
     kits.loading = (async () => {
       const [data, matrix] = await Promise.all([
-        fetch(`${root}models/kits.json`).then(r => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`${assetRoot}models/kits.json`).then(r => (r.ok ? r.json() : null)).catch(() => null),
         fetch(`${posesBase}/poses-matrix.json`).then(r => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       kits.rows = data?.kits ?? [];
@@ -130,7 +168,7 @@ export function createControlsPreview({ root = '' } = {}) {
       figure.traverse(o => { if (!bone && pattern.test(o.name)) bone = o; });
       if (!bone) continue;
       let part;
-      try { part = (await loader.loadAsync(`${root}models/${graft.glb}`)).scene; } catch { continue; }
+      try { part = (await loader.loadAsync(`${assetRoot}models/${graft.glb}`)).scene; } catch { continue; }
       if (current !== figure) { disposeModel(part); return; }
       part.quaternion.set(...graft.quaternion);
       part.position.set(...graft.position);
@@ -138,7 +176,6 @@ export function createControlsPreview({ root = '' } = {}) {
       kits.worn++;
     }
   }
-  let posesBase = `${root}models/poses`;
   /** The pose glb, or the split tree's recipe + rig + weapon where the tree
    *  has one (`pose-compose.js`). Uncached: `stage()` frees what it replaces,
    *  and the page-level rig cache is shared with the playable map. */
@@ -262,18 +299,30 @@ export function createControlsPreview({ root = '' } = {}) {
     let at;
     switch (soldier.zoom ? 'inside' : soldier.camera) {
       case 'inside':
-        at = target.clone().addScaledVector(behind, 1.1).addScaledVector(right, 0.45).add(new THREE.Vector3(0, 0.75, 0));
+        at = target.clone().addScaledVector(behind, 1.1 * zoomScale).addScaledVector(right, 0.45 * zoomScale).add(new THREE.Vector3(0, 0.75 * zoomScale, 0));
         target.y += 0.55;
         break;
       case 'chaseFront':
-        at = target.clone().addScaledVector(behind, -4.2).addScaledVector(right, -0.7).add(new THREE.Vector3(0, 1.4, 0));
+        at = target.clone().addScaledVector(behind, -4.2 * zoomScale).addScaledVector(right, -0.7 * zoomScale).add(new THREE.Vector3(0, 1.4 * zoomScale, 0));
         break;
       case 'flyBy':
         soldier.orbit += dt * 0.5;
-        at = new THREE.Vector3(Math.sin(soldier.orbit) * 4.6, 1.9, Math.cos(soldier.orbit) * 4.6);
+        at = new THREE.Vector3(Math.sin(soldier.orbit) * 4.6 * zoomScale, 1.9 * zoomScale, Math.cos(soldier.orbit) * 4.6 * zoomScale);
         break;
       default:
-        at = new THREE.Vector3(target.x + 4.2 * 0.18, target.y + 4.2 * 0.35, target.z + 4.2);
+        at = new THREE.Vector3(target.x + 4.2 * 0.18 * zoomScale, target.y + 4.2 * 0.35 * zoomScale, target.z + 4.2 * zoomScale);
+    }
+    if (orbitYaw !== 0 || orbitPitch !== 0) {
+      const offset = at.clone().sub(target);
+      const radius = offset.length();
+      const theta = Math.atan2(offset.x, offset.z) + orbitYaw;
+      let phi = Math.acos(Math.max(-1, Math.min(1, offset.y / (radius || 1)))) + orbitPitch;
+      phi = Math.max(0.08, Math.min(Math.PI - 0.08, phi));
+      at = target.clone().add(new THREE.Vector3(
+        radius * Math.sin(phi) * Math.sin(theta),
+        radius * Math.cos(phi),
+        radius * Math.sin(phi) * Math.cos(theta)
+      ));
     }
     // Glide, so a view change is a cut the eye can follow and the chase
     // views swing round with him rather than snapping.
@@ -286,7 +335,7 @@ export function createControlsPreview({ root = '' } = {}) {
 
   const rig = createModelRig({ rememberMap: () => {} });
   const vehicle = { controls: [], blur: [], throttle: 0.3, attitude: new THREE.Euler(),
-                    body: null, tracers: [], heading: 0, name: null };
+                    body: null, tracers: [], heading: 0, name: null, center: new THREE.Vector3(), size: 10 };
   // The guns on stage, the soldier's or the vehicle's: every FireArms node
   // the glb bakes with its muzzles (`collectGuns`), fired on the input its
   // own template names.
@@ -296,7 +345,7 @@ export function createControlsPreview({ root = '' } = {}) {
   const catalogue = { rows: null, loading: null, version: 0, chosen: { ...MODELS } };
   async function loadCatalogue() {
     if (catalogue.loading) return catalogue.loading;
-    catalogue.loading = fetch(`${root}models/models.json`).then(r => (r.ok ? r.json() : []))
+    catalogue.loading = fetch(`${assetRoot}models/models.json`).then(r => (r.ok ? r.json() : []))
       .catch(() => []).then(rows => { catalogue.rows = rows; catalogue.version++; });
     return catalogue.loading;
   }
@@ -345,7 +394,7 @@ export function createControlsPreview({ root = '' } = {}) {
   }
 
   async function loadVehicle(name, seq) {
-    const gltf = await loader.loadAsync(`${root}models/${modelFileStem(name)}.glb`);
+    const gltf = await loader.loadAsync(`${assetRoot}models/${modelFileStem(name)}.glb`);
     if (seq !== loadSeq) { disposeModel(gltf.scene); return; }
     // The glb carries its collision meshes beside the visible ones.
     gltf.scene.traverse(o => {
@@ -387,10 +436,27 @@ export function createControlsPreview({ root = '' } = {}) {
     vehicle.attitude.set(0, 0, 0);
     vehicle.heading = 0;
     const box = new THREE.Box3().setFromObject(gltf.scene);
-    const size = box.getSize(new THREE.Vector3()).length();
-    const centre = box.getCenter(new THREE.Vector3());
+    vehicle.size = box.getSize(new THREE.Vector3()).length();
+    vehicle.center.copy(box.getCenter(new THREE.Vector3()));
     grid.position.set(0, box.min.y, 0);
-    frameCamera(centre, size * 1.05, 0.6, 0.3);
+    vehicleCamera(1);
+  }
+
+  function vehicleCamera(ease = 1) {
+    const dist = vehicle.size * 1.05 * zoomScale;
+    const baseOffset = new THREE.Vector3(dist * 0.3, dist * 0.6, dist);
+    const radius = baseOffset.length();
+    const theta = Math.atan2(baseOffset.x, baseOffset.z) + orbitYaw;
+    let phi = Math.acos(Math.max(-1, Math.min(1, baseOffset.y / (radius || 1)))) + orbitPitch;
+    phi = Math.max(0.08, Math.min(Math.PI - 0.08, phi));
+    const at = vehicle.center.clone().add(new THREE.Vector3(
+      radius * Math.sin(phi) * Math.sin(theta),
+      radius * Math.cos(phi),
+      radius * Math.sin(phi) * Math.cos(theta)
+    ));
+    if (ease >= 1) camera.position.copy(at);
+    else camera.position.lerp(at, ease);
+    camera.lookAt(vehicle.center);
   }
 
   function driveVehicle(probe, dt) {
@@ -436,6 +502,7 @@ export function createControlsPreview({ root = '' } = {}) {
     }
     fireGuns(probe, dt);
     advanceTracers(dt);
+    vehicleCamera(Math.min(1, dt * 6));
   }
 
   // --- fire ------------------------------------------------------------------
@@ -562,6 +629,12 @@ export function createControlsPreview({ root = '' } = {}) {
     setVehicle,
     vehicles,
     loadCatalogue,
+    zoom,
+    orbit,
+    resetOrbit: () => { orbitYaw = 0; orbitPitch = 0; zoomScale = 1.0; },
+    get zoomScale() { return zoomScale; },
+    get orbitYaw() { return orbitYaw; },
+    get orbitPitch() { return orbitPitch; },
     /** Bumped when the catalogue arrives or a tab's machine changes. */
     get vehiclesVersion() { return catalogue.version; },
     /** The machine a tab shows (its name), `vehicle` for the one on stage. */

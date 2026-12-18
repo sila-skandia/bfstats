@@ -45,6 +45,7 @@ MODS = {
     "fhsw": "FHSW", "fhsweurope": "FHSWEurope", "gcmod": "GCMOD", "pirates": "Pirates",
     "interstate": "interstate", "bf1918": "bf1918", "bg42": "bg42",
     "finnwars": "FinnWars",
+    "infantry": "Infantry",
 }
 TOLERANCE = 0.002  # metres; the .sm and .skn agree to the float
 

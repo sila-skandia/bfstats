@@ -552,6 +552,10 @@ class LevelFiles:
         """Every file's text, in key order."""
         return [self._files[key] for key in sorted(self._files)]
 
+    def has_file(self, path: str) -> bool:
+        """Includes empty files that deliberately replace a parent's script."""
+        return path.lower() in self._files
+
     def has_dir(self, folder: str) -> bool:
         """True when the level ships any file under `folder/` (case ignored)."""
         prefix = folder.lower().rstrip("/") + "/"
@@ -922,6 +926,9 @@ def parse_teams(files: LevelFiles, kit_types: dict[str, str] | None = None,
             slots[int(team)][slot] = kit
     kits = {team: [slots[team][s] for s in sorted(slots[team], key=lambda s: int(s) if s.isdigit() else 99)]
             for team in (1, 2)}
+    # Infantry's Stalingrad and UN Berlin give both teams the same five kits.
+    # Their first slot (Canadian_Assault) says nothing about either team's flag.
+    shared_kits = [k.lower() for k in kits[1]] == [k.lower() for k in kits[2]]
 
     def per_team(text: str, command: str) -> dict[int, int]:
         return {int(t): int(float(n)) for t, n in con_values(text, command, 2)
@@ -940,7 +947,7 @@ def parse_teams(files: LevelFiles, kit_types: dict[str, str] | None = None,
         skin = skins.get(index, "")
         nation = nation_of_skin(skin) if skin else None
         kit_nat = nation_of_kits(kits[index])
-        if kit_nat and (not nation or (skin.lower().startswith("german") and kit_nat != "ger") or (skin.lower().startswith("british") and kit_nat != "brit")):
+        if kit_nat and (not nation or (not shared_kits and skin.lower().startswith(("german", "british")))):
             nation = kit_nat
         seen: set[str] = set()
         loadout = []
@@ -1065,7 +1072,8 @@ def parse_arsenal(files: LevelFiles, categories: dict[str, str],
     vehicles — a spawner refills after its TimeToLive elapses.
     """
     templates_text = files.get(f"{mode}/objectspawntemplates.con")
-    spawns_text = files.get(f"{mode}/objectspawns.con")
+    spawns_path = f"{mode}/objectspawns.con"
+    spawns_text = files.get(spawns_path)
 
     spawner_templates: dict[str, dict[int, str]] = {}
     # A spawner's own `ObjectTemplate.team`, which is the team of a spawner no
@@ -1142,9 +1150,9 @@ def parse_arsenal(files: LevelFiles, categories: dict[str, str],
             flag = True
     place()
 
-    # A level that ships no ObjectSpawns.con (or one guarded behind a host block we do
-    # not evaluate) still declares its spawners, so fall back to counting each once.
-    if not placements:
+    # Estimate one of each only when the placement script is missing. Infantry's
+    # Stalingrad keeps the declarations but places supply depots alone.
+    if not files.has_file(spawns_path):
         placements = {(name, None): 1 for name in spawner_templates}
 
     # A vehicle the round script declares that carries spawners is no vehicle
