@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using api.Constants;
 using api.DataExplorer.Models;
 using api.Gamification.Models;
@@ -645,9 +646,11 @@ public class DataExplorerService(
             WHERE ServerGuid = @p0 AND MapName = @p1
               AND ((Year > @p2) OR (Year = @p2 AND Month >= @p3))";
 
+        var activitySw = Stopwatch.StartNew();
         var mapActivityData = await dbContext.Database
             .SqlQueryRaw<ServerMapActivityQueryResult>(mapActivitySql, serverGuid, mapName, cutoffYear, cutoffMonth)
             .FirstOrDefaultAsync();
+        var activityMs = activitySw.ElapsedMilliseconds;
 
         // If no data found for this server/map combination
         if (mapActivityData == null || mapActivityData.TotalRounds == 0)
@@ -693,9 +696,11 @@ public class DataExplorerService(
             GROUP BY PlayerName
             HAVING SUM(TotalRounds) >= 3";
 
+        var playersSw = Stopwatch.StartNew();
         var playerStats = await dbContext.Database
             .SqlQueryRaw<PlayerLeaderboardQueryResult>(playerStatsSql, serverGuid, mapName, cutoffYear, cutoffMonth)
             .ToListAsync();
+        var playersMs = playersSw.ElapsedMilliseconds;
 
         // Create leaderboard entries from the player stats
         var allEntries = playerStats.Select(p => new LeaderboardEntryDto(
@@ -724,6 +729,7 @@ public class DataExplorerService(
             .ToList();
 
         // Top winners from placement achievements (1st place = tier gold) for this server/map/time range
+        var winsSw = Stopwatch.StartNew();
         var topByWinsRaw = await dbContext.PlayerAchievements
             .AsNoTracking()
             .Where(a => a.ServerGuid == serverGuid
@@ -737,6 +743,11 @@ public class DataExplorerService(
             .ThenBy(x => x.PlayerName)
             .Take(10)
             .ToListAsync();
+        var winsMs = winsSw.ElapsedMilliseconds;
+
+        logger.LogInformation(
+            "Server-map detail {ServerGuid}/{MapName} (activity {ActivityMs}ms, players {PlayersMs}ms, wins {WinsMs}ms)",
+            serverGuid, mapName, activityMs, playersMs, winsMs);
 
         var topByWins = topByWinsRaw
             .Select(w =>

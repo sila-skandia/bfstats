@@ -118,8 +118,11 @@ public class RoundsService(PlayerTrackerDbContext dbContext, ILogger<RoundsServi
             }
         }
 
-        // Apply sorting
-        query = sortBy.ToLowerInvariant() switch
+        var countSw = Stopwatch.StartNew();
+        var totalCount = await query.CountAsync();
+        var countMs = countSw.ElapsedMilliseconds;
+
+        var sortedQuery = sortBy.ToLowerInvariant() switch
         {
             "roundid" => sortOrder.ToLowerInvariant() == "asc"
                 ? query.OrderBy(r => r.RoundId)
@@ -150,15 +153,20 @@ public class RoundsService(PlayerTrackerDbContext dbContext, ILogger<RoundsServi
                 : query.OrderByDescending(r => r.StartTime)
         };
 
-        // Get total count
-        var totalCount = await query.CountAsync();
-
-        // Apply pagination and get rounds
-        var rounds = await query
+        var pageSw = Stopwatch.StartNew();
+        var rounds = await sortedQuery
             .Include(r => r.GameServer)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
+        var pageMs = pageSw.ElapsedMilliseconds;
+
+        if (!string.IsNullOrWhiteSpace(filters.ServerGuid) && !string.IsNullOrWhiteSpace(filters.MapName))
+        {
+            logger.LogInformation(
+                "Rounds listing server {ServerGuid} map {MapName} (count {CountMs}ms, page {PageMs}ms, total {TotalCount})",
+                filters.ServerGuid, filters.MapName, countMs, pageMs, totalCount);
+        }
 
         // Convert to RoundWithPlayers
         var result = rounds.Select(round => new RoundWithPlayers
