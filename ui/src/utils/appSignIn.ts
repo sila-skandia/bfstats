@@ -25,7 +25,10 @@ export const APP_CLIENTS: Record<string, AppClient> = {
   'bf42-site': {
     name: 'BF1942 Remastered',
     onDevice: false,
-    grants: ['See your public display name and check whether you can manage the BF1942 Remastered website'],
+    grants: [
+      'Let you choose a public callsign when you post a report, idea or comment',
+      'See your linked in-game names and check whether you can manage the Remastered website',
+    ],
     allowWhen: 'Allow only if you just pressed Sign in on bf42remastered.com.',
     isValidRedirectUri: (value): value is string => value === BF42_SITE_REDIRECT_URI,
     wrongRedirect: 'The sign-in must return to bf42remastered.com.',

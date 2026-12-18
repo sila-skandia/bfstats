@@ -266,8 +266,11 @@ test.describe('App sign-in through the browser', () => {
 
     await page.goto(allowPageUrl(requestParams('', challenge, state, { client, redirect_uri: redirect })));
     await expect(page.getByRole('heading', { name: 'Allow BF1942 Remastered to use your account?' })).toBeVisible();
-    await expect(page.getByText('See your public display name and check whether you can manage the BF1942 Remastered website')).toBeVisible();
-    await expect(page.getByText('Verified admin replies appear as skandia.')).toBeVisible();
+    await expect(page.getByText('Let you choose a public callsign when you post a report, idea or comment')).toBeVisible();
+    await expect(page.getByText('See your linked in-game names and check whether you can manage the Remastered website')).toBeVisible();
+    await expect(page.getByText(/only its admins can see the connection/)).toBeVisible();
+    await expect(page.getByText(/Your bfstats.io username and email stay private/)).toBeVisible();
+    await expect(page.getByText(/Verified admin replies appear as skandia/)).toBeVisible();
     await expect(page.getByText(/Signed in as/)).toHaveCount(0);
     await expect(page.getByTestId('app-sign-in-device')).toHaveCount(0);
 
@@ -290,7 +293,7 @@ test.describe('App sign-in through the browser', () => {
     expect(tokens.user.username).toBe('skandia');
     const verified = await page.request.post(identity, { headers });
     expect(verified.status()).toBe(200);
-    expect(await verified.json()).toEqual({ id: tokens.user.id, displayName: tokens.user.username, isAdmin: true });
+    expect(await verified.json()).toEqual({ id: tokens.user.id, displayName: tokens.user.username, isAdmin: true, aliases: ['skandia'] });
     expect(verified.headers()['cache-control']).toContain('no-store');
     expect((await page.request.post(identity, { headers: siteHeaders })).status()).toBe(401);
     expect((await page.request.get('/stats/account/game-profiles', { headers })).status()).toBe(401);

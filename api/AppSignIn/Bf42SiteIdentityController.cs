@@ -32,6 +32,23 @@ public sealed class Bf42SiteIdentityController(PlayerTrackerDbContext db) : Cont
         if (user is null || AccountService.IsTombstoned(user)) return Unauthorized();
 
         var isAdmin = AppSignInService.IsBf42SiteAdmin(user);
-        return Ok(new Bf42SiteIdentity(user.Id, AppSignInService.Bf42SiteDisplayName(isAdmin), isAdmin));
+        var displayName = AppSignInService.Bf42SiteDisplayName(isAdmin);
+        string[] aliases = isAdmin ? [displayName] : await LinkedAliasesAsync(userId, cancellationToken);
+        return Ok(new Bf42SiteIdentity(user.Id, displayName, isAdmin, aliases));
+    }
+
+    private async Task<string[]> LinkedAliasesAsync(int userId, CancellationToken cancellationToken)
+    {
+        var names = await db.UserPlayerNames.AsNoTracking()
+            .Where(link => link.UserId == userId)
+            .OrderBy(link => link.Id)
+            .Select(link => link.PlayerName)
+            .ToListAsync(cancellationToken);
+
+        // These dashboard links are user-entered and may contain private email addresses.
+        return names.Select(name => name.Trim())
+            .Where(name => name.Length > 0 && !name.Contains('@'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 }

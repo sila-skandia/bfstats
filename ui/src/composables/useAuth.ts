@@ -19,8 +19,6 @@ export function useAuth() {
     authState.value = event.detail;
     // Setup auto-refresh when authentication succeeds
     authService.setupAutoRefresh();
-    // Redirect to V4 dashboard after successful sign-in.
-    router.push('/v4/dashboard');
   };
 
   const handleAuthError = (_event: CustomEvent) => {
@@ -33,6 +31,7 @@ export function useAuth() {
 
   const devLogin = async (): Promise<void> => {
     await authService.devLogin();
+    await router.push('/v4/dashboard');
   };
 
   if (typeof window !== 'undefined') {

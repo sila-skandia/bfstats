@@ -68,7 +68,16 @@ public sealed class Bf42SiteSignInTests
         Assert.False(principal.IsInRole(AppRoles.Admin));
         Assert.False(principal.HasClaim(claim => claim.Type == JwtRegisteredClaimNames.Email || claim.Type == ClaimTypes.Email));
         var controller = Controller(db, principal);
-        Assert.Equal(new Bf42SiteIdentity(user.Id, "skandia", true), await ReadIdentity(controller));
+        db.UserPlayerNames.AddRange(
+            new UserPlayerName { UserId = user.Id, PlayerName = " First alias " },
+            new UserPlayerName { UserId = user.Id, PlayerName = "FIRST ALIAS" },
+            new UserPlayerName { UserId = user.Id, PlayerName = "Second alias" },
+            new UserPlayerName { UserId = user.Id, PlayerName = "  " },
+            new UserPlayerName { UserId = user.Id, PlayerName = "fixture@example.test" },
+            new UserPlayerName { UserId = user.Id, PlayerName = "Other email <other@example.test>" },
+            new UserPlayerName { User = new User { Email = "different@example.test" }, PlayerName = "Different player's alias" });
+        await db.SaveChangesAsync();
+        AssertIdentity(await ReadIdentity(controller), user.Id, "skandia", true, ["skandia"]);
 
         var wrongClient = new ClaimsPrincipal(new ClaimsIdentity(
             principal.Claims.Where(claim => claim.Type != TokenService.ClientClaim)
@@ -77,13 +86,17 @@ public sealed class Bf42SiteSignInTests
 
         user.Role = AppRoles.Support;
         await db.SaveChangesAsync();
-        Assert.Equal(new Bf42SiteIdentity(user.Id, "Player", false), await ReadIdentity(controller));
+        AssertIdentity(await ReadIdentity(controller), user.Id, "Player", false, ["First alias", "Second alias"]);
+
+        db.UserPlayerNames.RemoveRange(db.UserPlayerNames.Where(link => link.UserId == user.Id));
+        await db.SaveChangesAsync();
+        AssertIdentity(await ReadIdentity(controller), user.Id, "Player", false, []);
 
         var refresh = await service.RefreshAsync(exchanged.RefreshToken, null, null);
         Assert.Equal(AppSignInOutcome.Ok, refresh.Outcome);
         Assert.Equal(new AppTokenUser(user.Id, "Player"), refresh.Value!.User);
         var refreshed = Controller(db, Validate(refresh.Value.AccessToken, rsa));
-        Assert.Equal(new Bf42SiteIdentity(user.Id, "Player", false), await ReadIdentity(refreshed));
+        AssertIdentity(await ReadIdentity(refreshed), user.Id, "Player", false, []);
 
         user.IsActive = false;
         await db.SaveChangesAsync();
@@ -203,6 +216,14 @@ public sealed class Bf42SiteSignInTests
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = principal } },
     };
+
+    private static void AssertIdentity(Bf42SiteIdentity identity, int id, string displayName, bool isAdmin, string[] aliases)
+    {
+        Assert.Equal(id, identity.Id);
+        Assert.Equal(displayName, identity.DisplayName);
+        Assert.Equal(isAdmin, identity.IsAdmin);
+        Assert.Equal(aliases, identity.Aliases);
+    }
 
     private static async Task<Bf42SiteIdentity> ReadIdentity(Bf42SiteIdentityController controller) =>
         Assert.IsType<Bf42SiteIdentity>(Assert.IsType<OkObjectResult>((await controller.Verify(CancellationToken.None)).Result).Value);

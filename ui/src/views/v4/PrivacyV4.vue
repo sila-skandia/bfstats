@@ -19,7 +19,7 @@ const sections: LegalSection[] = [
   <MmLegalDocument
     eyebrow="Legal"
     title="Privacy Policy"
-    effective-date="5 November 2026"
+    effective-date="18 December 2026"
     :sections="sections"
   >
     <template #glance>
@@ -34,7 +34,7 @@ const sections: LegalSection[] = [
         <div class="mm-legal-fact__note">No Google Analytics, no pixels, no third-party scripts.</div>
       </div>
       <div class="mm-legal-fact mm-legal-fact--none">
-        <div class="mm-legal-fact__label">Data sold or shared</div>
+        <div class="mm-legal-fact__label">Data sold</div>
         <div class="mm-legal-fact__value">Never</div>
         <div class="mm-legal-fact__note">Not sold, not brokered, not used for profiling.</div>
       </div>
@@ -100,6 +100,16 @@ const sections: LegalSection[] = [
         <tr><td>Discord</td><td>Handles sign-in. We never see your password.</td></tr>
         <tr><td>Azure&nbsp;OpenAI</td><td>Gets your question when you use the AI assistant.</td></tr>
         <tr><td>Hetzner</td><td>Hosts the server.</td></tr>
+        <tr>
+          <td>BF1942 Remastered</td>
+          <td>
+            When you approve sign-in on bf42remastered.com, the site receives your account ID,
+            linked in-game names and admin status. You can choose a callsign to show with your
+            public reports, ideas and comments. The site links those posts to your account ID,
+            and only its admins can see that link. Your username and email stay on bfstats.io.
+            You can revoke access under Signed-in apps in your dashboard.
+          </td>
+        </tr>
       </tbody>
     </table>
     <p>Nobody else, unless legally compelled. That hasn't happened.</p>

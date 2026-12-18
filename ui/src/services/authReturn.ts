@@ -1,12 +1,11 @@
 /**
- * Signing in for another bfstats site. play.bfstats.io's REPLAY feed sends a
- * visitor to `/auth/discord/start?returnTo=<its page>`; after Discord they
- * land back on that page, where the sign-in cookie (Domain=bfstats.io) is
- * theirs too. Only bfstats.io's own hosts are taken as a place to go back to,
- * so the route is no open redirect. See features/replay-feed.
+ * Return destinations for bfstats sign-in, including app consent and the
+ * play.bfstats.io replay feed. The Discord round trip keeps its destination
+ * in this tab's session storage.
  */
 
 export const RETURN_URL_KEY = 'discord_auth_return_url'
+export const RETURN_PATH_KEY = 'discord_auth_return_path'
 
 /** A return address is honoured this long after the sign-in began: one left
  *  behind by an abandoned sign-in must not hijack a later one. */
@@ -31,6 +30,7 @@ export function safeReturnUrl(
   } catch {
     return null
   }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return null
   if (url.origin === here.origin) return url.href
   if (url.protocol === 'https:' && BFSTATS_HOST.test(url.hostname)) return url.href
   if (url.protocol === 'http:' && LOCAL_HOST.test(url.hostname) && LOCAL_HOST.test(here.hostname)) return url.href
@@ -39,8 +39,9 @@ export function safeReturnUrl(
 
 export function rememberReturnUrl(url: string | null): void {
   try {
-    if (url) localStorage.setItem(RETURN_URL_KEY, JSON.stringify({ url, at: Date.now() }))
-    else localStorage.removeItem(RETURN_URL_KEY)
+    const destination = safeReturnUrl(url)
+    if (destination) sessionStorage.setItem(RETURN_URL_KEY, JSON.stringify({ url: destination, at: Date.now() }))
+    else sessionStorage.removeItem(RETURN_URL_KEY)
   } catch {
     // Private mode: the visitor lands on the dashboard instead.
   }
@@ -49,7 +50,7 @@ export function rememberReturnUrl(url: string | null): void {
 /** The address a sign-in in progress will go back to, without using it up. */
 export function peekReturnUrl(): string | null {
   try {
-    const kept = JSON.parse(localStorage.getItem(RETURN_URL_KEY) ?? 'null') as { url?: string; at?: number } | null
+    const kept = JSON.parse(sessionStorage.getItem(RETURN_URL_KEY) ?? 'null') as { url?: string; at?: number } | null
     if (!kept?.url || !kept.at || Date.now() - kept.at > RETURN_URL_MAX_AGE_MS) return null
     return safeReturnUrl(kept.url)
   } catch {
@@ -74,12 +75,11 @@ export function signUpViaFor(returnUrl: string | null | undefined): 'bfv' | unde
 
 /** The address a sign-in that just finished goes back to, once. */
 export function takeReturnUrl(): string | null {
+  const destination = peekReturnUrl()
   try {
-    const kept = JSON.parse(localStorage.getItem(RETURN_URL_KEY) ?? 'null') as { url?: string; at?: number } | null
-    localStorage.removeItem(RETURN_URL_KEY)
-    if (!kept?.url || !kept.at || Date.now() - kept.at > RETURN_URL_MAX_AGE_MS) return null
-    return safeReturnUrl(kept.url)
+    sessionStorage.removeItem(RETURN_URL_KEY)
   } catch {
     return null
   }
+  return destination
 }

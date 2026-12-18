@@ -114,6 +114,8 @@ function deny() {
         </h1>
 
         <p v-if="request.client === 'bf42-site'" class="mm-appsign__as">
+          The Remastered website privately links your posts to your account so only its admins
+          can see the connection. Your bfstats.io username and email stay private.
           Verified admin replies appear as skandia.
         </p>
         <p v-else class="mm-appsign__as">

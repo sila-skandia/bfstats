@@ -82,6 +82,7 @@ export default defineConfig({
   // verify.sh starts the API and UI itself and sets PW_SKIP_WEBSERVER.
   webServer: process.env.PW_SKIP_WEBSERVER ? undefined : {
     command: 'npm run dev',
+    env: { VITE_DISCORD_CLIENT_ID: process.env.VITE_DISCORD_CLIENT_ID || 'playwright' },
     url: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173',
     reuseExistingServer: true,
   },

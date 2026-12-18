@@ -446,6 +446,8 @@ else
     " > "$E2E_API_LOG" 2>&1 &
     API_PID=$!
 
+    # The sign-in browser tests intercept Discord before any request leaves.
+    export VITE_DISCORD_CLIENT_ID="${VITE_DISCORD_CLIENT_ID:-playwright}"
     if [ -n "${E2E_PREVIEW:-}" ]; then
         echo "📦 Building UI for preview (E2E_PREVIEW set)..."
         (cd ui && npm run build > "$E2E_UI_BUILD_LOG" 2>&1) || {

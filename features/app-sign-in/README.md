@@ -37,7 +37,7 @@ bodies and the `Authorization` header.
 |---|---|---|---|---|
 | POST | `/stats/auth/app/authorize` | first-party bfstats.io Bearer (signed-in user) | `{ client, device, redirectUri, state, codeChallenge, codeChallengeMethod }` | `{ code, redirectUri }` |
 | POST | `/stats/auth/app/token` | none | `{ code, codeVerifier, redirectUri }` | `{ accessToken, expiresAt, refreshToken, refreshExpiresAt, user: { id, username } }` |
-| POST | `/stats/auth/app/bf42-site/identity` | `bf42-site` Bearer | | `{ id, displayName, isAdmin }` |
+| POST | `/stats/auth/app/bf42-site/identity` | `bf42-site` Bearer | | `{ id, displayName, isAdmin, aliases: string[] }` |
 | POST | `/stats/auth/app/refresh` | none | `{ refreshToken }` | same shape as `token` (the refresh token rotates) |
 | POST | `/stats/auth/app/revoke` | none | `{ refreshToken }` | 204 (signs this app out) |
 | GET | `/stats/auth/app/sessions` | the site's Bearer | | `[{ id, client, device, createdAt, lastUsedAt, expiresAt }]` |
@@ -80,10 +80,21 @@ server-side. Its identity request validates the signed RS256 token, issuer,
 audience, expiration and exact client. The audience is
 `https://bf42remastered.com`. The signing key stays with bfstats.io.
 
-Identity returns the current account's ID, display name and Admin status. It
-reads the role and configured admin email from bfstats.io on each request.
-The token response and identity both show `skandia` for Admin accounts and
-`Player` for other accounts. The site never receives the account username or email.
+Identity returns the current account's ID, display name, admin status and
+linked in-game aliases. It checks the account's current role and the configured
+admin rule on each request. The token response and identity both show `skandia`
+for admins and `Player` for other accounts. The only admin alias is `skandia`.
+For other accounts, aliases come from the dashboard's linked player names
+(`UserPlayerNames`). The endpoint trims the names, removes blanks and values
+containing `@`, and keeps the first spelling of duplicate names regardless of
+case. Accounts without eligible links get `[]`. The account username, email,
+and imported game profile settings stay on bfstats.io.
+
+The consent page explains that signed-in players can choose the public callsign
+shown with their reports, ideas and comments. The Worker uses the verified
+account ID to link those posts to an account for admins. Dashboard aliases are
+self-entered and do not establish account ownership.
+
 An inactive or erased account, unusable token or revoked sign-in family
 returns 401. The Worker can refresh an expired token through the standard
 app refresh endpoint.

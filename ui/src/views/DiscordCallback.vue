@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BfGameLoader } from '@/components/common'
 import { authService } from '@/services/authService'
-import { takeReturnUrl } from '@/services/authReturn'
+import { RETURN_PATH_KEY, safeReturnUrl, takeReturnUrl } from '@/services/authReturn'
 import '@/styles/modern-minimal.css'
 
 const router = useRouter()
@@ -26,19 +26,18 @@ onMounted(async () => {
 
   try {
     await authService.handleDiscordCallback(code)
-    // Default landing is the V4 dashboard; legacy `/dashboard` is no
-    // longer the target so the user never sees the old sidebar layout
-    // even momentarily on sign-in.
-    const returnPath = localStorage.getItem('discord_auth_return_path') || '/v4/dashboard'
-    localStorage.removeItem('discord_auth_return_path')
-    // Sent here to sign in by another bfstats site (play.bfstats.io): back
-    // there, where the sign-in cookie now reaches too.
+    const returnPath = safeReturnUrl(sessionStorage.getItem(RETURN_PATH_KEY))
+    sessionStorage.removeItem(RETURN_PATH_KEY)
     const returnUrl = takeReturnUrl()
     if (returnUrl) {
       window.location.replace(returnUrl)
       return
     }
-    router.push(returnPath)
+    if (returnPath && new URL(returnPath).origin === window.location.origin) {
+      window.location.replace(returnPath)
+      return
+    }
+    router.replace('/v4/dashboard')
   } catch (err) {
     console.error('Discord callback error:', err)
     error.value = err instanceof Error ? err.message : 'An unknown error occurred during Discord authentication.'
@@ -59,7 +58,6 @@ const redirectToHome = () => router.push('/v4/servers/bf1942')
       <template v-else>
         <div class="mm-eyebrow mm-eyebrow--strong">Signing in with Discord</div>
         <BfGameLoader status-text="Signing you in" />
-        <p class="mm-callback__msg">Completing authentication — you'll land on your dashboard shortly.</p>
       </template>
     </div>
   </div>

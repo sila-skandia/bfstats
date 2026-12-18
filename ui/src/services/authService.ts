@@ -1,4 +1,4 @@
-import { peekReturnUrl, rememberReturnUrl, signUpViaFor } from './authReturn';
+import { peekReturnUrl, rememberReturnUrl, RETURN_PATH_KEY, signUpViaFor } from './authReturn';
 
 export interface UserProfile {
   id: number;
@@ -95,7 +95,7 @@ class AuthService {
     }
 
     // Save the path to redirect back to after auth
-    localStorage.setItem('discord_auth_return_path', returnPath);
+    sessionStorage.setItem(RETURN_PATH_KEY, returnPath);
 
     // Build Discord OAuth URL
     const params = new URLSearchParams({

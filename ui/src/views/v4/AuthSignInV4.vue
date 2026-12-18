@@ -2,10 +2,10 @@
 // Sign-in / sign-up page: username+password, with Discord as the other
 // option. Email on sign-up is optional and stored only as a keyed hash —
 // the copy below has to keep saying that, it is the whole trust pitch.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { authService } from '@/services/authService'
-import { peekReturnUrl, rememberReturnUrl, safeReturnUrl, signUpViaFor, takeReturnUrl } from '@/services/authReturn'
+import { safeReturnUrl, signUpViaFor } from '@/services/authReturn'
 import MmBfvBand from '@/components/v4/MmBfvBand.vue'
 import '@/styles/modern-minimal.css'
 import 'primeicons/primeicons.css'
@@ -13,24 +13,17 @@ import 'primeicons/primeicons.css'
 const router = useRouter()
 const route = useRoute()
 
-// Sign-in on behalf of another bfstats site (play.bfstats.io's REPLAY feed):
-// /auth/login?returnTo=<page>. Remembered on the way in, honoured once on the
-// way out — for both the password form and the Discord button.
-const returnUrl = ref<string | null>(null)
-onMounted(() => {
-  const requested = safeReturnUrl(new URLSearchParams(window.location.search).get('returnTo'))
-  if (requested) {
-    returnUrl.value = requested
-    rememberReturnUrl(requested)
-  }
-})
+// Keep the caller's page with this form and carry it between sign-in and sign-up.
+const returnUrl = computed(() => safeReturnUrl(
+  typeof route.query.returnTo === 'string' ? route.query.returnTo : null,
+))
+const returnQuery = computed(() => returnUrl.value ? { returnTo: route.query.returnTo } : {})
 
 const isRegister = computed(() => route.path === '/auth/register')
 
 // On the way to bfv.bfstats.io's Allow page (features/bfv-through-bfstats): its banner and
-// colours, so a BattleView Vietnam player knows where they are. The tabs drop the query,
-// so the remembered return address is read too.
-const fromBfv = computed(() => signUpViaFor(returnUrl.value ?? peekReturnUrl()) === 'bfv')
+// colours, so a BattleView Vietnam player knows where they are.
+const fromBfv = computed(() => signUpViaFor(returnUrl.value) === 'bfv')
 
 const username = ref('')
 const password = ref('')
@@ -152,6 +145,7 @@ onBeforeUnmount(() => {
 })
 
 const submit = async () => {
+  const destination = returnUrl.value
   error.value = null
   if (isRegister.value && password.value !== confirmPassword.value) {
     error.value = 'Passwords do not match'
@@ -165,20 +159,13 @@ const submit = async () => {
         password: password.value,
         email: email.value.trim() || null,
         playerName: playerName.value.trim() || null,
-        signUpVia: signUpViaFor(returnUrl.value),
+        signUpVia: signUpViaFor(destination),
       })
     } else {
       await authService.loginWithPassword(username.value.trim(), password.value)
     }
-    // The cross-site sign-in return address wins: takeReturnUrl is consumed
-    // once. It is an absolute URL on another bfstats host, so it leaves via
-    // the browser, not the router (the same way DiscordCallback goes back).
-    // The dashboard only gets the visitor when there is nowhere they came
-    // from. The discord-auth-success handler (useAuth.ts) pushes the
-    // dashboard for the Discord path; for password sign-in we go here.
-    const destination = takeReturnUrl()
     if (destination) window.location.replace(destination)
-    else router.push('/v4/dashboard')
+    else router.replace('/v4/dashboard')
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Something went wrong'
   } finally {
@@ -224,10 +211,13 @@ const askForNewLink = () => {
   router.push('/auth/login')
 }
 
-const signInWithDiscord = () => {
-  // The return address is already in storage (onMounted); pass it through so
-  // the Discord callback goes back to the calling site, not the dashboard.
-  authService.initiateDiscordLogin({ returnPath: '/v4/dashboard', returnUrl: returnUrl.value })
+const signInWithDiscord = async () => {
+  error.value = null
+  try {
+    await authService.initiateDiscordLogin({ returnPath: '/v4/dashboard', returnUrl: returnUrl.value })
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Discord sign-in could not start.'
+  }
 }
 </script>
 
@@ -320,12 +310,12 @@ const signInWithDiscord = () => {
           <RouterLink
             class="mm-signin__tab"
             :class="{ 'mm-signin__tab--active': !isRegister }"
-            to="/auth/login"
+            :to="{ path: '/auth/login', query: returnQuery }"
           >Sign in</RouterLink>
           <RouterLink
             class="mm-signin__tab"
             :class="{ 'mm-signin__tab--active': isRegister }"
-            to="/auth/register"
+            :to="{ path: '/auth/register', query: returnQuery }"
           >Create account</RouterLink>
         </div>
 
