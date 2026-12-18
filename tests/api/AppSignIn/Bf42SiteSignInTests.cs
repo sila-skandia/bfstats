@@ -1,0 +1,158 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using api.AppSignIn;
+using api.AppSignIn.Models;
+using api.Auth;
+using api.Authorization;
+using api.PlayerTracking;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.IdentityModel.Tokens;
+using NodaTime;
+
+namespace api.tests.AppSignIn;
+
+public sealed class Bf42SiteSignInTests
+{
+    private const string Issuer = "https://bfstats.io";
+    private const string ApiAudience = "bfstats-api";
+    private const string Client = AppSignInRules.Bf42SiteClient;
+    private const string Redirect = AppSignInRules.Bf42SiteRedirectUri;
+
+    [Theory]
+    [InlineData(Redirect, true)]
+    [InlineData(Redirect + "/", false)]
+    [InlineData(Redirect + "?next=/admin", false)]
+    [InlineData("https://BF42REMASTERED.com/auth/callback", false)]
+    [InlineData("https://bf42remastered.com:443/auth/callback", false)]
+    [InlineData("https://bf42remastered.com.example.org/auth/callback", false)]
+    [InlineData("https://www.bf42remastered.com/auth/callback", false)]
+    [InlineData("http://localhost:53683/auth/callback", false)]
+    public void OnlyTheRegisteredCallbackIsAccepted(string redirect, bool accepted)
+    {
+        Assert.True(AppSignInRules.IsKnownClient(Client));
+        Assert.Equal(accepted, AppSignInRules.IsValidRedirectUri(Client, redirect));
+    }
+
+    [Theory]
+    [InlineData(null, "Developer")]
+    [InlineData(" ", "Developer")]
+    [InlineData("someone@example.test", "Developer")]
+    [InlineData("  Skandia  ", "Skandia")]
+    public void DisplayNameDoesNotExposeAnAddress(string? username, string displayName) =>
+        Assert.Equal(displayName, AppSignInService.Bf42SiteDisplayName(new User { Username = username, Email = "secret@example.test" }));
+
+    [Fact]
+    public async Task ExchangedTokenChecksTheCurrentRoleAndLiveSession()
+    {
+        using var rsa = RSA.Create(2048);
+        var config = Config(rsa);
+        using var connection = new SqliteConnection("Filename=:memory:");
+        await connection.OpenAsync();
+        await using var db = new PlayerTrackerDbContext(
+            new DbContextOptionsBuilder<PlayerTrackerDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var user = new User { Username = "tester", Email = "fixture@example.test", Role = AppRoles.Admin };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        var service = new AppSignInService(db, new RefreshTokenService(db, config), new TokenService(config),
+            SystemClock.Instance, NullLogger<AppSignInService>.Instance);
+        var verifier = new string('a', 43);
+        var authorize = await service.AuthorizeAsync(user.Id,
+            new AuthorizeAppRequest(Client, null, Redirect, "state", AppSignInRules.ChallengeFor(verifier), "S256"));
+        Assert.Equal(AppSignInOutcome.Ok, authorize.Outcome);
+
+        var exchange = await service.ExchangeAsync(new AppTokenRequest(authorize.Value!.Code, verifier, Redirect), null, null);
+        Assert.Equal(AppSignInOutcome.Ok, exchange.Outcome);
+        var exchanged = exchange.Value!;
+        var principal = Validate(exchanged.AccessToken, rsa);
+        Assert.False(principal.IsInRole(AppRoles.Admin));
+        Assert.False(principal.HasClaim(claim => claim.Type == JwtRegisteredClaimNames.Email || claim.Type == ClaimTypes.Email));
+        var controller = Controller(db, principal);
+        Assert.Equal(new Bf42SiteIdentity(user.Id, "tester", true), await ReadIdentity(controller));
+
+        var wrongClient = new ClaimsPrincipal(new ClaimsIdentity(
+            principal.Claims.Where(claim => claim.Type != TokenService.ClientClaim)
+                .Append(new Claim(TokenService.ClientClaim, AppSignInRules.BfvSiteClient)), "test"));
+        Assert.IsType<UnauthorizedResult>((await Controller(db, wrongClient).Verify(CancellationToken.None)).Result);
+
+        user.Role = AppRoles.Support;
+        await db.SaveChangesAsync();
+        Assert.Equal(new Bf42SiteIdentity(user.Id, "tester", false), await ReadIdentity(controller));
+
+        var refresh = await service.RefreshAsync(exchanged.RefreshToken, null, null);
+        Assert.Equal(AppSignInOutcome.Ok, refresh.Outcome);
+        var refreshed = Controller(db, Validate(refresh.Value!.AccessToken, rsa));
+        Assert.Equal(new Bf42SiteIdentity(user.Id, "tester", false), await ReadIdentity(refreshed));
+
+        user.IsActive = false;
+        await db.SaveChangesAsync();
+        Assert.IsType<UnauthorizedResult>((await refreshed.Verify(CancellationToken.None)).Result);
+
+        user.IsActive = true;
+        await db.SaveChangesAsync();
+        await service.RevokeAsync(refresh.Value.RefreshToken);
+        Assert.IsType<UnauthorizedResult>((await refreshed.Verify(CancellationToken.None)).Result);
+    }
+
+    [Fact]
+    public void VerifierRejectsInvalidSignatureIssuerAudienceAndExpiry()
+    {
+        using var rsa = RSA.Create(2048);
+        using var untrustedKey = RSA.Create(2048);
+        var credentials = new SigningCredentials(new RsaSecurityKey(rsa), SecurityAlgorithms.RsaSha256);
+        var untrustedCredentials = new SigningCredentials(new RsaSecurityKey(untrustedKey), SecurityAlgorithms.RsaSha256);
+        var now = DateTime.UtcNow;
+        var handler = new JwtSecurityTokenHandler();
+        string Token(string issuer, string audience, DateTime expires, SigningCredentials? signer = null) =>
+            handler.WriteToken(new JwtSecurityToken(issuer, audience, [new Claim(TokenService.ClientClaim, Client)],
+                now.AddMinutes(-2), expires, signer ?? credentials));
+
+        var token = Token(Issuer, Bf42SiteAuthentication.Audience, now.AddMinutes(1));
+        var segments = token.Split('.');
+        var payload = Base64UrlEncoder.Decode(segments[1]).Replace(Client, "bfv-site", StringComparison.Ordinal);
+        var tampered = string.Join('.', segments[0], Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes(payload)), segments[2]);
+        var unsigned = handler.WriteToken(new JwtSecurityToken(Issuer, Bf42SiteAuthentication.Audience,
+            [new Claim(TokenService.ClientClaim, Client)], now, now.AddMinutes(1)));
+        Assert.ThrowsAny<SecurityTokenException>(() => Validate(tampered, rsa));
+        Assert.ThrowsAny<SecurityTokenException>(() => Validate(unsigned, rsa));
+        Assert.ThrowsAny<SecurityTokenException>(() =>
+            Validate(Token(Issuer, Bf42SiteAuthentication.Audience, now.AddMinutes(1), untrustedCredentials), rsa));
+        Assert.Throws<SecurityTokenInvalidIssuerException>(() =>
+            Validate(Token("https://other.example", Bf42SiteAuthentication.Audience, now.AddMinutes(1)), rsa));
+        Assert.Throws<SecurityTokenInvalidAudienceException>(() =>
+            Validate(Token(Issuer, ApiAudience, now.AddMinutes(1)), rsa));
+        Assert.Throws<SecurityTokenInvalidAudienceException>(() =>
+            Validate(Token(Issuer, Bf42SiteAuthentication.Audience + "/", now.AddMinutes(1)), rsa));
+        Assert.Throws<SecurityTokenExpiredException>(() =>
+            Validate(Token(Issuer, Bf42SiteAuthentication.Audience, now.AddSeconds(-1)), rsa));
+    }
+
+    private static IConfiguration Config(RSA rsa) => new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jwt:PrivateKey"] = rsa.ExportPkcs8PrivateKeyPem(),
+            ["Jwt:Issuer"] = Issuer,
+            ["Jwt:Audience"] = ApiAudience,
+            ["RefreshToken:Secret"] = "test-secret-for-bf42-site",
+        })
+        .Build();
+
+    private static ClaimsPrincipal Validate(string token, RSA rsa) =>
+        new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(token,
+            Bf42SiteAuthentication.ValidationParameters(Issuer, new RsaSecurityKey(rsa)), out _);
+
+    private static Bf42SiteIdentityController Controller(PlayerTrackerDbContext db, ClaimsPrincipal principal) => new(db)
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = principal } },
+    };
+
+    private static async Task<Bf42SiteIdentity> ReadIdentity(Bf42SiteIdentityController controller) =>
+        Assert.IsType<Bf42SiteIdentity>(Assert.IsType<OkObjectResult>((await controller.Verify(CancellationToken.None)).Result).Value);
+}

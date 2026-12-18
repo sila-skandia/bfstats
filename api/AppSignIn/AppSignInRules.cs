@@ -33,8 +33,11 @@ public static partial class AppSignInRules
     /// a bfv page served from the visitor's own computer while it is being worked on.</summary>
     public const string BfvSiteRedirectUri = "https://bfv.bfstats.io/auth/callback";
 
+    public const string Bf42SiteClient = "bf42-site";
+    public const string Bf42SiteRedirectUri = "https://bf42remastered.com/auth/callback";
+
     public static readonly IReadOnlySet<string> KnownClients =
-        new HashSet<string>(StringComparer.Ordinal) { RelayClient, BfvSiteClient, ShortsClient };
+        new HashSet<string>(StringComparer.Ordinal) { RelayClient, BfvSiteClient, ShortsClient, Bf42SiteClient };
 
     public const int MaxDeviceLength = 64;
     public const string UnnamedDevice = "Unnamed device";
@@ -71,19 +74,23 @@ public static partial class AppSignInRules
     public static bool IsValidRedirectUri(string? redirectUri) => Loopback(RedirectUriPattern(), redirectUri);
 
     /// <summary>Where <paramref name="client"/> may be sent back to: the relay's or the Shorts
-    /// job's loopback listener, or bfv.bfstats.io's callback (or a local bfv page's), exactly.</summary>
+    /// job's loopback listener, or the web client's registered callback.</summary>
     public static bool IsValidRedirectUri(string? client, string? redirectUri) => client switch
     {
         RelayClient or ShortsClient => IsValidRedirectUri(redirectUri),
         BfvSiteClient => string.Equals(redirectUri, BfvSiteRedirectUri, StringComparison.Ordinal)
             || Loopback(LocalSiteRedirectUriPattern(), redirectUri),
+        Bf42SiteClient => string.Equals(redirectUri, Bf42SiteRedirectUri, StringComparison.Ordinal),
         _ => false,
     };
 
     /// <summary>What a refused redirect URI is told, for <paramref name="client"/>.</summary>
-    public static string RedirectRule(string? client) => client == BfvSiteClient
-        ? $"redirectUri must be {BfvSiteRedirectUri} or http://localhost:<port>/auth/callback"
-        : "redirectUri must be http://127.0.0.1:<port>/callback or http://localhost:<port>/callback";
+    public static string RedirectRule(string? client) => client switch
+    {
+        BfvSiteClient => $"redirectUri must be {BfvSiteRedirectUri} or http://localhost:<port>/auth/callback",
+        Bf42SiteClient => $"redirectUri must be {Bf42SiteRedirectUri}",
+        _ => "redirectUri must be http://127.0.0.1:<port>/callback or http://localhost:<port>/callback",
+    };
 
     private static bool Loopback(Regex pattern, string? redirectUri)
     {

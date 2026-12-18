@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
+using api.AppSignIn;
 using api.Authorization;
 using api.PlayerTracking;
 
@@ -15,7 +16,7 @@ public interface ITokenService
     /// <summary>An app sign-in's access token (features/app-sign-in), marked with its
     /// <paramref name="client"/>. For a site hosted for someone else (bfv-site) it lives
     /// minutes, not days, and is a plain user's whatever the account's role.</summary>
-    (string accessToken, DateTime expiresAt) CreateAppAccessToken(User user, string client);
+    (string accessToken, DateTime expiresAt) CreateAppAccessToken(User user, string client, Guid? familyId = null);
 }
 
 public class TokenService(IConfiguration configuration) : ITokenService
@@ -26,8 +27,7 @@ public class TokenService(IConfiguration configuration) : ITokenService
     private readonly string _audience = configuration["Jwt:Audience"] ?? "";
     private readonly int _accessMinutes = int.TryParse(configuration["Jwt:AccessTokenMinutes"], out var m) ? m : 10080 /* 7 days */;
 
-    /// <summary>bfv-site's tokens: what a revoked bfv sign-in can still do, at most
-    /// (features/bfv-through-bfstats). Nothing checks an access token against revoked sessions.</summary>
+    /// <summary>Web app access tokens are short-lived (features/app-sign-in).</summary>
     private readonly int _siteAccessMinutes = int.TryParse(configuration["Jwt:SiteAccessTokenMinutes"], out var s) ? s : 15;
 
     /// <summary>The claim an app's access token names its client in.</summary>
@@ -52,12 +52,13 @@ public class TokenService(IConfiguration configuration) : ITokenService
 
     public (string accessToken, DateTime expiresAt) CreateAccessToken(User user) => Create(user, null);
 
-    public (string accessToken, DateTime expiresAt) CreateAppAccessToken(User user, string client) => Create(user, client);
+    public (string accessToken, DateTime expiresAt) CreateAppAccessToken(User user, string client, Guid? familyId = null) => Create(user, client, familyId);
 
-    private (string accessToken, DateTime expiresAt) Create(User user, string? client)
+    private (string accessToken, DateTime expiresAt) Create(User user, string? client, Guid? familyId = null)
     {
         var now = DateTime.UtcNow;
-        var site = client == api.AppSignIn.AppSignInRules.BfvSiteClient;
+        var bf42Site = client == AppSignInRules.Bf42SiteClient;
+        var site = bf42Site || client == AppSignInRules.BfvSiteClient;
         var expires = now.AddMinutes(site ? _siteAccessMinutes : _accessMinutes);
 
         // A site hosted for someone else holds this token in its own pages' script: never more
@@ -81,10 +82,12 @@ public class TokenService(IConfiguration configuration) : ITokenService
             claims.Add(new Claim(ClaimTypes.Email, user.Email));
         }
         if (client is not null) claims.Add(new Claim(ClientClaim, client));
+        if (bf42Site && familyId is { } family)
+            claims.Add(new Claim(Bf42SiteAuthentication.FamilyClaim, family.ToString("D")));
 
         var token = new JwtSecurityToken(
             issuer: _issuer,
-            audience: _audience,
+            audience: bf42Site ? Bf42SiteAuthentication.Audience : _audience,
             claims: claims,
             notBefore: now,
             expires: expires,

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using api.AppSignIn;
 using api.AppSignIn.Models;
+using api.Auth;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
@@ -35,6 +36,20 @@ public sealed class AppSignInControllerTests
         var result = await Controller().Authorize(Body, CancellationToken.None);
 
         Assert.Same(answer, Assert.IsType<OkObjectResult>(result).Value);
+    }
+
+    [Theory]
+    [InlineData(AppSignInRules.BfvSiteClient, AppSignInRules.Bf42SiteClient)]
+    [InlineData(AppSignInRules.BfvSiteClient, AppSignInRules.ShortsClient)]
+    [InlineData(AppSignInRules.ShortsClient, AppSignInRules.Bf42SiteClient)]
+    [InlineData(AppSignInRules.RelayClient, AppSignInRules.Bf42SiteClient)]
+    public async Task AppTokensCannotAuthorizeAnotherApp(string sourceClient, string targetClient)
+    {
+        var controller = Controller();
+        Assert.IsType<ClaimsIdentity>(controller.User.Identity).AddClaim(new Claim(TokenService.ClientClaim, sourceClient));
+
+        Assert.IsType<ForbidResult>(await controller.Authorize(Body with { Client = targetClient }, CancellationToken.None));
+        await service.DidNotReceiveWithAnyArgs().AuthorizeAsync(default, default!);
     }
 
     [Theory]

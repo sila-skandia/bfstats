@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// /auth/app: an app on this computer asks to sign in with the visitor's
+// /auth/app: an app or website asks to sign in with the visitor's
 // account (features/app-sign-in). Signed out, the visitor goes through the
 // normal sign-in and comes back here. Nothing leaves this page without a click:
-// Allow mints a one-time code and sends the browser to the app's loopback
-// listener; Deny sends it there with error=access_denied. A request the API
+// Allow mints a one-time code and sends the browser to the app's registered
+// callback; Deny sends it there with error=access_denied. A request the API
 // would refuse gets an error page and no way back to the address it named.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -97,9 +97,10 @@ function deny() {
         <h1 class="mm-appsign__title">
           {{ leaving === 'allowed' ? `Returning to ${request!.clientName}` : 'Sign-in declined' }}
         </h1>
-        <p class="mm-appsign__note" role="status">
+        <p v-if="request?.app.onDevice" class="mm-appsign__note" role="status">
           {{ leaving === 'allowed' ? 'The app finishes signing in. You can close this tab once it says so.' : 'The app was told. You can close this tab.' }}
         </p>
+        <p v-else class="mm-appsign__note" role="status">Taking you back to {{ request?.returnsTo }}…</p>
       </template>
 
       <template v-else-if="request">
@@ -124,8 +125,8 @@ function deny() {
         </section>
 
         <p class="mm-appsign__note">
-          {{ request.app.allowWhen }} It stays signed in until you sign it out, here under Dashboard,
-          Signed-in apps, or in {{ request.app.onDevice ? 'the app' : request.clientName }}.
+          {{ request.app.allowWhen }} You can revoke access under Signed-in apps in your dashboard
+          or sign out {{ request.app.onDevice ? 'in the app' : `on ${request.returnsTo}` }}.
         </p>
         <p class="mm-appsign__target">Returns to {{ request.returnsTo }}</p>
 

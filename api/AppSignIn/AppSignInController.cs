@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using api.AppSignIn.Models;
+using api.Auth;
 using api.Recordings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
@@ -31,6 +32,7 @@ public class AppSignInController(IAppSignInService appSignIn) : ControllerBase
     [EnableRateLimiting(AuthorizeLimit)]
     public async Task<IActionResult> Authorize([FromBody] AuthorizeAppRequest request, CancellationToken cancellationToken)
     {
+        if (User.HasClaim(claim => claim.Type == TokenService.ClientClaim)) return Forbid();
         if (CurrentUserId() is not { } userId) return Unauthorized(new { message = "Not signed in" });
         return Answer(await appSignIn.AuthorizeAsync(userId, request, cancellationToken));
     }

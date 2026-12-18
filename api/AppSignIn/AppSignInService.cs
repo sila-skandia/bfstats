@@ -182,11 +182,12 @@ public class AppSignInService(
 
     private AppTokenResponse Answer(User user, string rawRefresh, RefreshToken entity)
     {
-        // The app's own kind of access token: bfv-site's are short-lived and a plain user's.
+        // The app's own kind of access token, with the family used for BF42 site revocation.
         var (accessToken, expiresAt) = entity.Client is { } client
-            ? tokens.CreateAppAccessToken(user, client)
+            ? tokens.CreateAppAccessToken(user, client, entity.FamilyId)
             : tokens.CreateAccessToken(user);
-        return new AppTokenResponse(accessToken, ToInstant(expiresAt), rawRefresh, ToInstant(entity.ExpiresAt), new AppTokenUser(user.Id, DisplayName(user)));
+        var displayName = entity.Client == AppSignInRules.Bf42SiteClient ? Bf42SiteDisplayName(user) : DisplayName(user);
+        return new AppTokenResponse(accessToken, ToInstant(expiresAt), rawRefresh, ToInstant(entity.ExpiresAt), new AppTokenUser(user.Id, displayName));
     }
 
     /// <summary>The account's sign-in name; a Discord account has none, so its address, or its id.</summary>
@@ -196,6 +197,9 @@ public class AppSignInService(
         var email = AccountService.MaskStoredEmail(user.Email);
         return email.Length > 0 ? email : $"Account {user.Id}";
     }
+
+    internal static string Bf42SiteDisplayName(User user) =>
+        !string.IsNullOrWhiteSpace(user.Username) && !user.Username.Contains('@') ? user.Username.Trim() : "Developer";
 
     /// <summary>RefreshToken times are UTC DateTimes; SQLite hands them back unspecified.</summary>
     private static Instant ToInstant(DateTime value) =>

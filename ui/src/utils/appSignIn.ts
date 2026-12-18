@@ -19,8 +19,17 @@ export interface AppClient {
 }
 
 export const BFV_SITE_REDIRECT_URI = 'https://bfv.bfstats.io/auth/callback'
+export const BF42_SITE_REDIRECT_URI = 'https://bf42remastered.com/auth/callback'
 
 export const APP_CLIENTS: Record<string, AppClient> = {
+  'bf42-site': {
+    name: 'BF1942 Remastered',
+    onDevice: false,
+    grants: ['Verify your account name and whether you can manage the BF1942 Remastered website'],
+    allowWhen: 'Allow only if you just pressed Sign in on bf42remastered.com.',
+    isValidRedirectUri: (value): value is string => value === BF42_SITE_REDIRECT_URI,
+    wrongRedirect: 'The sign-in must return to bf42remastered.com.',
+  },
   'bfstats-relay': {
     name: 'bfstats Relay',
     onDevice: true,
@@ -126,7 +135,7 @@ function one(query: Query, key: string): string | null {
 /** The page's query (`client`, `device`, `redirect_uri`, `state`, `code_challenge`, `code_challenge_method`). */
 export function parseAppSignIn(query: Query): AppSignInParse {
   const client = one(query, 'client')
-  if (!client || !(client in APP_CLIENTS)) return { ok: false, reason: 'The app that sent you here is not one bfstats.io knows.' }
+  if (!client || !Object.prototype.hasOwnProperty.call(APP_CLIENTS, client)) return { ok: false, reason: 'The app that sent you here is not one bfstats.io knows.' }
 
   const app = APP_CLIENTS[client]
   const redirectUri = one(query, 'redirect_uri')

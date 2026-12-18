@@ -251,6 +251,51 @@ test.describe('App sign-in through the browser', () => {
     expect((await asBfv.json()).isAdmin).toBe(false);
   });
 
+  test('BF1942 Remastered signs in to its exact callback with an identity-only token', async ({ page }) => {
+    await loginAsAdmin(page);
+    const siteHeaders = await authHeaders(page);
+    const { challenge, verifier } = pkce();
+    const state = randomBytes(16).toString('base64url');
+    const redirect = 'https://bf42remastered.com/auth/callback';
+    const client = 'bf42-site';
+    const identity = `${API}/bf42-site/identity`;
+
+    await page.goto(allowPageUrl(requestParams('', challenge, state, { client, redirect_uri: redirect + '/' })));
+    await expect(page.getByTestId('app-sign-in-error')).toBeVisible();
+    await expect(page.getByTestId('app-sign-in-allow')).toHaveCount(0);
+
+    await page.goto(allowPageUrl(requestParams('', challenge, state, { client, redirect_uri: redirect })));
+    await expect(page.getByRole('heading', { name: 'Allow BF1942 Remastered to use your account?' })).toBeVisible();
+    await expect(page.getByTestId('app-sign-in-device')).toHaveCount(0);
+
+    const back = new Promise<URL>(resolve => {
+      void page.route(`${redirect}?*`, async route => {
+        resolve(new URL(route.request().url()));
+        await route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>BF1942 Remastered</title>' });
+      });
+    });
+    await page.getByTestId('app-sign-in-allow').click();
+    const callback = await back;
+    expect(callback.searchParams.get('state')).toBe(state);
+    const exchanged = await page.request.post(`${API}/token`, {
+      data: { code: callback.searchParams.get('code'), codeVerifier: verifier, redirectUri: redirect },
+    });
+    expect(exchanged.status()).toBe(200);
+    const tokens = await exchanged.json();
+    const headers = { Authorization: `Bearer ${tokens.accessToken}` };
+
+    const verified = await page.request.post(identity, { headers });
+    expect(verified.status()).toBe(200);
+    expect(await verified.json()).toEqual({ id: tokens.user.id, displayName: tokens.user.username, isAdmin: true });
+    expect(verified.headers()['cache-control']).toContain('no-store');
+    expect((await page.request.post(identity, { headers: siteHeaders })).status()).toBe(401);
+    expect((await page.request.get('/stats/account/game-profiles', { headers })).status()).toBe(401);
+
+    const revoked = await page.request.post(`${API}/revoke`, { data: { refreshToken: tokens.refreshToken } });
+    expect(revoked.status()).toBe(204);
+    expect((await page.request.post(identity, { headers })).status()).toBe(401);
+  });
+
   // The Replay Shorts job (features/replay-shorts, "Signing in"): the relay's loopback
   // hand-off under its own name, and a token that carries the account's role, so the
   // render job writes Shorts, prunes included, as the admin who allowed it.

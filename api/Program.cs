@@ -532,6 +532,7 @@ try
     var issuer = builder.Configuration["Jwt:Issuer"] ?? "";
     var audience = builder.Configuration["Jwt:Audience"] ?? "";
     var privateKeyPem = TokenServiceConfigHelpers.ReadConfigStringOrFile(builder.Configuration, "Jwt:PrivateKey", "Jwt:PrivateKeyPath");
+    var signingKey = CreateRsaKey(privateKeyPem ?? throw new InvalidOperationException("JWT private key not configured. Set Jwt:PrivateKey (inline PEM) or Jwt:PrivateKeyPath (file path)."));
 
     builder.Services.AddAuthentication(options =>
     {
@@ -551,6 +552,12 @@ try
                     context.NoResult();
                 return Task.CompletedTask;
             },
+            OnTokenValidated = context =>
+            {
+                if (context.Principal?.HasClaim(TokenService.ClientClaim, api.AppSignIn.AppSignInRules.Bf42SiteClient) == true)
+                    context.Fail("BF42 site tokens are scoped to site identity verification");
+                return Task.CompletedTask;
+            },
         };
         options.TokenValidationParameters = new TokenValidationParameters
         {
@@ -561,8 +568,13 @@ try
             ValidateIssuerSigningKey = true,
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromSeconds(30),
-            IssuerSigningKey = CreateRsaKey(privateKeyPem ?? throw new InvalidOperationException("JWT private key not configured. Set Jwt:PrivateKey (inline PEM) or Jwt:PrivateKeyPath (file path)."))
+            IssuerSigningKey = signingKey
         };
+    })
+    .AddJwtBearer(api.AppSignIn.Bf42SiteAuthentication.Scheme, options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = api.AppSignIn.Bf42SiteAuthentication.ValidationParameters(issuer, signingKey);
     })
     // BF1942 Remastered's own tokens (features/game-sign-in): not the default scheme, so only
     // the game's endpoints, which name it, accept one.
@@ -1208,9 +1220,9 @@ try
 
     static SecurityKey CreateRsaKey(string pem)
     {
-        var rsa = RSA.Create();
+        using var rsa = RSA.Create();
         rsa.ImportFromPem(pem);
-        return new RsaSecurityKey(rsa);
+        return new RsaSecurityKey(rsa.ExportParameters(includePrivateParameters: false));
     }
     host.MapControllers();
     host.MapHealthChecks("/health");

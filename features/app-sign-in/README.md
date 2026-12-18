@@ -35,8 +35,9 @@ bodies and the `Authorization` header.
 
 | method | path | auth | body | answer |
 |---|---|---|---|---|
-| POST | `/stats/auth/app/authorize` | the site's Bearer (signed-in user) | `{ client, device, redirectUri, state, codeChallenge, codeChallengeMethod }` | `{ code, redirectUri }` |
+| POST | `/stats/auth/app/authorize` | first-party bfstats.io Bearer (signed-in user) | `{ client, device, redirectUri, state, codeChallenge, codeChallengeMethod }` | `{ code, redirectUri }` |
 | POST | `/stats/auth/app/token` | none | `{ code, codeVerifier, redirectUri }` | `{ accessToken, expiresAt, refreshToken, refreshExpiresAt, user: { id, username } }` |
+| POST | `/stats/auth/app/bf42-site/identity` | `bf42-site` Bearer | | `{ id, displayName, isAdmin }` |
 | POST | `/stats/auth/app/refresh` | none | `{ refreshToken }` | same shape as `token` (the refresh token rotates) |
 | POST | `/stats/auth/app/revoke` | none | `{ refreshToken }` | 204 (signs this app out) |
 | GET | `/stats/auth/app/sessions` | the site's Bearer | | `[{ id, client, device, createdAt, lastUsedAt, expiresAt }]` |
@@ -44,16 +45,17 @@ bodies and the `Authorization` header.
 
 Rules:
 
-- **`client`** is `bfstats-relay`, `bfv-site` (features/bfv-through-bfstats)
-  or `bfstats-shorts`, the Replay Shorts job (features/replay-shorts,
-  "Signing in"; the relay's loopback rule, a token with the account's role).
-  Anything else is a 400.
+- **`client`** is `bfstats-relay`, `bfv-site` (features/bfv-through-bfstats),
+  `bf42-site` or `bfstats-shorts` (features/replay-shorts). An unknown
+  client returns 400. The Allow page uses the first-party bfstats.io
+  sign-in. App tokens cannot authorize another client.
 - **`device`** is free text the app sends (its hostname), cut to 64
   characters and shown on the Allow page and in the sessions list.
-- **`redirectUri`** must be `http://127.0.0.1:<port>/callback` or
-  `http://localhost:<port>/callback`, any port 1024-65535, and nothing else:
-  no other host, path or query. The site's page checks this before it shows
-  Allow, and so does the API.
+- **`redirectUri`** for Relay and Shorts is `http://127.0.0.1:<port>/callback`
+  or `http://localhost:<port>/callback`, port 1024–65535. For BattleView
+  Vietnam it is `https://bfv.bfstats.io/auth/callback` or the local site
+  callback. For Remastered it is exactly `https://bf42remastered.com/auth/callback`.
+  The API and the Allow page both enforce the registered addresses.
 - **The code** is single use, lives 2 minutes, and is bound to the user, the
   client, the redirect URI and the challenge. Only `S256` is accepted.
   `token` with a wrong verifier, a different redirect URI or a used or
@@ -63,13 +65,28 @@ Rules:
   app sign-in. It is marked with the client and device so it can be listed
   and revoked, and it is never set as a cookie. It lasts the configured
   `RefreshToken__Days` (60), extended on every refresh.
-- **The access token** is the normal one (`TokenService.CreateAccessToken`),
-  so every existing `[Authorize]` endpoint, game profiles included, works
-  with it.
+- **The access token** uses the standard API audience for Relay, Shorts and
+  BattleView Vietnam. Remastered's access token is scoped to its identity
+  endpoint and expires after `Jwt:SiteAccessTokenMinutes` (15 by default).
 - **Rate limits:** `authorize` per user, `token` and `refresh` per address,
   in line with the auth endpoints' existing limits.
 - **Account erasure** revokes and removes app sessions; the account export
   lists them (without token material).
+
+## BF1942 Remastered website
+
+The Remastered Worker exchanges the code using PKCE and keeps both tokens
+server-side. Its identity request validates the signed RS256 token, issuer,
+audience, expiration and exact client. The audience is
+`https://bf42remastered.com`. The signing key stays with bfstats.io.
+
+Identity returns the current account's ID, display name and Admin status. It
+reads the role and configured admin email from bfstats.io on each request.
+Accounts without a public username appear as `Developer`. Email addresses
+are never used as display names for this client.
+An inactive or erased account, unusable token or revoked sign-in family
+returns 401. The Worker can refresh an expired token through the standard
+app refresh endpoint.
 
 ## Site
 
@@ -114,9 +131,9 @@ The API is `api/AppSignIn/` (controller, `AppSignInService`, the pure checks in
   family id (stable across refreshes), `createdAt` the family's first token,
   `lastUsedAt` its latest (the last refresh), `expiresAt` the live token's.
   `DELETE sessions/{id}` and `revoke` revoke every token of the family.
-- **The access token** is `TokenService.CreateAccessToken`, unchanged.
-  `user.username` is the account's username, or for a Discord account (which
-  has none) its address, or `Account <id>`.
+- **Access tokens** include the app's client claim. Remastered tokens also
+  identify the refresh family for live sign-out checks.
+  `user.username` is the account's username, masked email or `Account <id>`.
 - **Errors:** 400 `{ error: "invalid_request" | "invalid_grant", message }`;
   `refresh` answers 401 `{ error: "invalid_grant" }` for any unusable token;
   `revoke` is 204 even for an unknown token.
