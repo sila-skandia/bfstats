@@ -164,6 +164,42 @@ public sealed class RoundsServiceFilterTests : IDisposable
     }
 
     [Fact]
+    public async Task GetRounds_ServerGuidAndMapName_CountIgnoresOtherMapsOnSameServer()
+    {
+        SeedServer("moon-guid", "MoonGamers.com | Est. 2004");
+        for (var i = 0; i < 20; i++)
+        {
+            SeedRound(
+                $"r-wake-{i}",
+                "moon-guid",
+                "MoonGamers.com | Est. 2004",
+                new DateTime(2026, 9, 6, 8, i, 0, DateTimeKind.Utc),
+                "wake");
+        }
+
+        SeedRound(
+            "r-bocage-new",
+            "moon-guid",
+            "MoonGamers.com | Est. 2004",
+            new DateTime(2026, 12, 18, 16, 0, 0, DateTimeKind.Utc),
+            "bocage");
+        SeedRound(
+            "r-bocage-old",
+            "moon-guid",
+            "MoonGamers.com | Est. 2004",
+            new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc),
+            "bocage");
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _service.GetRounds(
+            1, 5, "startTime", "desc",
+            new RoundFilters { ServerGuid = "moon-guid", MapName = "bocage" });
+
+        Assert.Equal(2, result.TotalItems);
+        Assert.Equal(["r-bocage-new", "r-bocage-old"], result.Items.Select(r => r.RoundId).ToArray());
+    }
+
+    [Fact]
     public async Task GetRounds_FiltersByExactMapName_NotSubstring()
     {
         SeedServer("simple-guid", "*NEW* SiMPLE | BF1942");
