@@ -16,7 +16,8 @@ public class AppController(
     ICacheService cacheService,
     ILogger<AppController> logger,
     PlayerTrackerDbContext dbContext,
-    IOptions<JsonOptions> jsonOptions) : ControllerBase
+    IOptions<JsonOptions> jsonOptions,
+    api.Maintenance.IMaintenanceModeService maintenanceService) : ControllerBase
 {
     private readonly JsonSerializerOptions _jsonSerializerOptions = jsonOptions.Value.JsonSerializerOptions;
 
@@ -31,30 +32,51 @@ public class AppController(
 
         try
         {
-            // Try to get from cache first
+            // If maintenance mode is active in memory, build immediate live notice
+            SiteNoticeDto? maintenanceNotice = null;
+            if (maintenanceService.IsMaintenanceActive)
+            {
+                maintenanceNotice = new SiteNoticeDto
+                {
+                    Id = "backup_maintenance",
+                    Content = maintenanceService.MaintenanceMessage ?? "⚠️ **Weekly backup in progress.** Match stats will resume recording soon",
+                    Type = "warning",
+                    Dismissible = false,
+                    CreatedAt = (maintenanceService.MaintenanceStartedAt ?? DateTime.UtcNow).ToString("o")
+                };
+            }
+
+            // Try to get from cache first (only if NOT in maintenance mode, or overlay maintenance notice onto cached data)
             var cachedData = await cacheService.GetAsync<AppInitialData>(cacheKey);
             if (cachedData != null)
             {
                 logger.LogDebug("Returning cached initial data");
+                if (maintenanceNotice != null)
+                {
+                    cachedData.SiteNotice = maintenanceNotice;
+                }
                 return Ok(cachedData);
             }
 
             // Generate fresh data
             var badgeDefinitions = badgeDefinitionsService.GetAllBadges();
 
-            SiteNoticeDto? siteNotice = null;
-            var siteNoticeRow = await dbContext.AppData
-                .AsNoTracking()
-                .FirstOrDefaultAsync(a => a.Id == "site_notice");
-            if (siteNoticeRow != null && !string.IsNullOrEmpty(siteNoticeRow.Value))
+            SiteNoticeDto? siteNotice = maintenanceNotice;
+            if (siteNotice == null)
             {
-                try
+                var siteNoticeRow = await dbContext.AppData
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.Id == "site_notice");
+                if (siteNoticeRow != null && !string.IsNullOrEmpty(siteNoticeRow.Value))
                 {
-                    siteNotice = JsonSerializer.Deserialize<SiteNoticeDto>(siteNoticeRow.Value, _jsonSerializerOptions);
-                }
-                catch (JsonException)
-                {
-                    // Invalid JSON stored for site_notice — leave null
+                    try
+                    {
+                        siteNotice = JsonSerializer.Deserialize<SiteNoticeDto>(siteNoticeRow.Value, _jsonSerializerOptions);
+                    }
+                    catch (JsonException)
+                    {
+                        // Invalid JSON stored for site_notice — leave null
+                    }
                 }
             }
 
