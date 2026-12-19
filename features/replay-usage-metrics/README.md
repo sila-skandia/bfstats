@@ -110,33 +110,30 @@ run against a throwaway Seq 2025.2 (see "Checked").
 | Disk | `/opt/seq` is on `/dev/sda1`, the 76 GB local OS disk (`findmnt`), not `/dev/sdb`, the network Cloud Volume |
 | Size | 776 MB after 96 days of this pod; `/` has 44 GB free of 75 GB |
 
-So the shape the request describes (SQLite and Neo4j on the local-path PVCs
-under `/mnt/bfstats-data`, which cannot move; everything disposable on the
-local SSD by `hostPath`) is how the cluster is already laid out, and Seq, the
-recordings (`deploy/app/recordings-storage.yaml`) and the search index
-(`features/omnisearch-fts5`) are all on it. Nothing in the manifests changed.
+At that check, SQLite and Neo4j used local-path PVCs under `/mnt/bfstats-data`,
+and Seq, shared recordings and the search index used hostPath storage on the
+local SSD. After the planned cutover, the shared recordings will use
+`/mnt/bfstats-data/recordings` and the API will check the space available on
+the data volume. See the [recordings migration](../../deploy/volume-migration/recordings.md)
+and the [node storage layout](../../deploy/NODE_TUNING.md).
 
-What was missing was a record of it. `deploy/NODE_TUNING.md` now lists Seq
-among what the root disk holds, with the budget below, and its data-volume row
-says 300 GB (it said 80; `df` reads 295 GB).
+### Root disk measurements before the recordings cutover
 
-### The root disk's budget
+Seq and the original recordings directory shared `/dev/sda1` when this budget
+was recorded. Neither was backed up at that time.
 
-Three things share `/dev/sda1`, and none is backed up:
-
-| | now | bound |
+| | Recorded size | Bound |
 | --- | --- | --- |
 | Seq `/opt/seq` | 776 MB | none of its own: Seq's retention policies (Settings, Retention) are the only cap |
 | Recordings `/var/lib/bfstats/recordings` | 11 GB | 25 GiB quota, enforced by the API (20 GiB until 2026-12-14) |
 | The API's free-space floor | | max(8 GiB, 15%) free, refused uploads beyond it |
 
-Seq has averaged about 8 MB a day (776 MB over 96 days, under whatever
-retention it has), and the replay events add little: one small event per action. The thing to watch is that **Seq has no quota here**:
-if its retention is ever set to keep everything, it eats the recordings' floor
-before the kubelet's image GC (85%) does. Check:
+Seq averaged about 8 MB a day over that 96-day sample. Replay usage adds one
+small event per action. Seq's retention policies control its disk use. Check
+the size of the event store and the free space on the OS disk together.
 
 ```bash
-ssh -i ~/.ssh/hetzner root@77.42.38.148 'du -sh /opt/seq /var/lib/bfstats/recordings; df -h /'
+ssh -i ~/.ssh/hetzner root@77.42.38.148 'du -sh /opt/seq && df -h /'
 ```
 
 ### Not done, and why

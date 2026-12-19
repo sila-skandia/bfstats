@@ -11,8 +11,8 @@ putting it in FileBrowser (features/gameplay-recordings).
 
 ## Status
 
-Built (2026-09-28), verified locally end to end. Production needs the
-rollout steps below, in order.
+Built (2026-09-28), verified locally end to end. The recordings volume
+cutover has its own [migration runbook](../../deploy/volume-migration/recordings.md).
 
 ## What a visitor sees
 
@@ -445,7 +445,7 @@ origin, whatever got past the checks above.
 | Limit | |
 |---|---|
 | All recordings | 25 GiB, gzipped, covers and server logs included (`Recordings__QuotaBytes`; 20 GiB until 2026-12-14) |
-| The disk | never below max(8 GiB, 15%) free (`MinFreeBytes`, `MinFreeFraction`): it is the node's root disk, where the kubelet garbage-collects images at 85% and evicts pods at 90% |
+| The recording filesystem | The API rejects uploads that would leave less than max(8 GiB, 15%) free (`MinFreeBytes`, `MinFreeFraction`). After the cutover this floor applies to the mounted data disk shared with SQLite and Neo4j. |
 | One recording | 95 MB gzipped (Cloudflare refuses a request body over 100 MB), 512 MB unpacked and past 64 MB no more than 32 times its gzipped size, 1 MB a line |
 | One server log | 20 MB gzipped, 256 MB unpacked and past 64 MB no more than 64 times its gzipped size, 64 KB without markup |
 | A cover | 1 MB in, 16 to 2048 px a side, JPEG, PNG or WebP, one frame |
@@ -453,10 +453,10 @@ origin, whatever got past the checks above.
 | Titles, comments | 100 and 1000 characters, plain text: control characters and bidi overrides removed, never rendered as HTML |
 | Rate | per address (Cloudflare's `CF-Connecting-IP`): 10 uploads an hour, 20 comments or covers in 10 minutes, 120 likes or reactions in 10 minutes, 60 views a minute |
 
-A recording is in the feed only while its file is on disk: the root disk is
-not backed up, so `RecordingFileReconciler` looks every six hours (and at
-start-up) and marks a recording whose file has gone as missing. Sharing the
-same file again puts it back under its old link, views and comments intact.
+A recording is in the feed only while its file is on disk.
+`RecordingFileReconciler` checks every six hours and at start-up and marks a
+recording whose file has gone as missing. Sharing the same file again puts it
+back under its old link, views and comments intact.
 
 **Views** are written in batches, a few seconds apart (`RecordingViewCounter`),
 not one UPDATE per request: the aggregate sweeps hold long write transactions
@@ -927,16 +927,20 @@ fill.
 
 ## Storage
 
-`deploy/app/recordings-storage.yaml`: a 20Gi hostPath PV at
-`/var/lib/bfstats/recordings` on the node's root disk, and its claim, bound
-statically (`storageClassName: ""`, so the default local-path class on /mnt
-does not provision one instead), reclaim Retain. The 20Gi limits nothing (a
-hostPath volume has no size): the quota is the API's, 25 GiB, and raising it
-is a change to `RecordingsOptions.QuotaBytes` alone. The API mounts it at
-`/mnt/recordings`; an init container hands the directory to uid 1000, since
-the kubelet makes a hostPath directory root-owned and fsGroup does not reach
-one. Recordings are served by the API, not the mesh nginx: one pod owns the
-volume, and a recording is a few MB gzipped.
+The [planned cutover](../../deploy/volume-migration/recordings.md) moves shared
+recordings from `/var/lib/bfstats/recordings` on the OS disk to
+`/mnt/bfstats-data/recordings` on the mounted Hetzner data volume. The new
+`bfstats-recordings-v2` hostPath PV and PVC bind statically in
+`deploy/app/recordings-storage.yaml` with `storageClassName: ""` and reclaim
+policy `Retain`. The `Directory` hostPath requires an existing directory.
+Confirm the data disk is mounted before creating it with owner `1000:1000`
+and mode `0750`.
+
+The API serves the files from `/mnt/recordings` and enforces the 25 GiB quota
+(`RecordingsOptions.QuotaBytes`). The hostPath capacity is a Kubernetes
+binding value. The API checks the filesystem's max(8 GiB, 15%) free-space
+floor separately. The dogfights job reads the same files at `/recordings`.
+The Battlefield Vietnam recordings use separate storage.
 
 ### Support
 
@@ -949,26 +953,15 @@ a press elsewhere or following the link. The heart is there whether or not the
 API reported the storage. The words and the address are `SUPPORT_NOTE`,
 `SUPPORT_SIGN` and `KOFI` at the top of `viewer/play/recordings-feed.js`.
 
-## Rollout
+## Original feed rollout (2026-09-28)
 
-Every step touches production; each one is confirmed before it runs.
-
-1. **Room on the root disk.** `ssh -i ~/.ssh/hetzner root@77.42.38.148 df -h /`
-   (or `kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary`). The
-   quota is 25 GiB and the API keeps max(8 GiB, 15%) free on top.
-2. **The volume.** `kubectl --context hetzner apply -f deploy/app/recordings-storage.yaml`;
-   `kubectl -n bf42-stats get pvc bfstats-recordings` shows Bound.
-3. **HAProxy.** `kubectl --context hetzner apply -f deploy/app/ingress/deployment.yaml`
-   then `kubectl --context hetzner -n haproxy rollout restart deployment/haproxy`
-   (a few seconds without any bfstats site). Until this, play.bfstats.io's
-   `/stats` is the mesh nginx's 404 and the feed says it cannot be reached.
-4. **The API deployment** (mount, init container, `Recordings__Path`): Jenkins'
-   API stage only restarts the pod, so `kubectl --context hetzner diff -f deploy/app/deployment.yaml`
-   first, then apply. The pod restarts once (`strategy: Recreate`).
-5. **Push.** Jenkins builds the API (the migration runs at start-up), the UI
-   (the sign-in route) and the mesh image (the feed and the replay's comments).
-6. **Check**: `play.bfstats.io/play/index.html?tab=replay` lists; share a
-   recording; watch it; comment; its view counts.
+The original rollout bound `bfstats-recordings` on the root disk and applied
+the API mount and HAProxy's `/stats` route on play.bfstats.io. Jenkins built
+the API, the UI sign-in route and the mesh image with the feed. The smoke
+check was to list recordings, share and watch a recording, post a comment and
+check that the view counted. Follow the
+[migration runbook](../../deploy/volume-migration/recordings.md) for the
+data-disk cutover.
 
 **Rounds** (2026-09-29) need nothing beyond the push. The migration
 (`AddRecordingRounds`) runs at start-up: a nullable `RoundId` column and two

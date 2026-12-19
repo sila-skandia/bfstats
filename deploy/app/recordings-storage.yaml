@@ -1,59 +1,43 @@
-# Shared gameplay recordings: the REPLAY feed's files (features/replay-feed).
+# BF1942 replays, Shorts and uploads share one directory on the data disk.
+# Follow deploy/volume-migration/recordings.md before switching either consumer.
+# The old PV's hostPath is immutable. A separate retained binding lets us
+# copy and check the files while the old claim is still in use.
 #
-# A directory on the node's own root disk (/dev/sda, the 76 GB OS disk), not
-# the network-attached volume under /mnt/bfstats-data that the local-path
-# provisioner hands every other claim out of: recordings are large sequential
-# reads, and the volume's IOPS belong to SQLite (deploy/NODE_TUNING.md).
-#
-# The root disk is not backed up and a rebuilt node comes back without this
-# directory. The API copes: RecordingFileReconciler marks a recording whose
-# file has gone as missing, which takes it out of the feed, and sharing the
-# same file again puts it back under its old link with its views and comments.
-#
-# The feed's quota is the API's own (RecordingsOptions.QuotaBytes, 25 GiB):
-# a hostPath volume has no size of its own, so the 20Gi below limits nothing.
-# It is the quota the feed started with, and it stays: a claim bound
-# statically, with no storage class, refuses a change to its request.
-# The API also refuses a file that would leave the disk with less than
-# max(8 GiB, 15%) free, ahead of the kubelet's image GC (85%) and eviction
-# (90%) thresholds.
-#
-# Static binding: the claim names this volume, and `storageClassName: ""`
-# keeps the default class (local-path, on /mnt) from provisioning one instead.
-# Apply by hand before the API deployment that mounts it; Jenkins' role
-# covers neither PVs nor PVCs. Retain: deleting the claim leaves the files.
+# Apply by hand (Jenkins cannot create PVs or PVCs). An empty storage class
+# keeps local-path from provisioning a different directory. The 25Gi here
+# describes the API quota. A hostPath does not enforce it. The API keeps
+# max(8 GiB, 15%) free for other users of the data volume, including SQLite.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: bfstats-recordings
+  name: bfstats-recordings-v2
   labels:
     app: bf42-stats
 spec:
   capacity:
-    storage: 20Gi
+    storage: 25Gi
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   claimRef:
     namespace: bf42-stats
-    name: bfstats-recordings
+    name: bfstats-recordings-v2
   hostPath:
-    # Made by the kubelet as root:root 0755 on first mount; the API
-    # deployment's init container hands it to uid 1000.
-    path: /var/lib/bfstats/recordings
-    type: DirectoryOrCreate
+    path: /mnt/bfstats-data/recordings
+    # Never let kubelet create an empty media tree on the OS disk at boot.
+    type: Directory
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: bfstats-recordings
+  name: bfstats-recordings-v2
   namespace: bf42-stats
 spec:
   accessModes:
     - ReadWriteOnce
   storageClassName: ""
-  volumeName: bfstats-recordings
+  volumeName: bfstats-recordings-v2
   resources:
     requests:
-      storage: 20Gi
+      storage: 25Gi

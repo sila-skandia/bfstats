@@ -35,12 +35,9 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
       initContainers:
-        # The recordings directory is a hostPath on the node's root disk
-        # (recordings-storage.yaml): the kubelet makes it root-owned and
-        # fsGroup does not reach a hostPath, so it is handed to the API's uid
-        # here. Runs before the containers, so it adds nothing to the pod's
-        # memory budget. Battlefield Vietnam's folder on bfv's disk
-        # (bfv-recordings-storage.yaml) likewise.
+        # fsGroup does not change hostPath permissions. Give the API access
+        # to the pre-created folder on the data volume (recordings-storage.yaml)
+        # and the separate BFV folder (bfv-recordings-storage.yaml).
         - name: recordings-owner
           image: busybox:1.36
           command: ["sh", "-c", "chown 1000:1000 /mnt/recordings /mnt/bfv-recordings && chmod 0750 /mnt/recordings /mnt/bfv-recordings"]
@@ -72,7 +69,7 @@ spec:
               value: "/mnt/data/assets"
             # The REPLAY feed's files (features/replay-feed, recordings-storage.yaml).
             # The quota and the disk margin are RecordingsOptions' defaults: 25 GiB,
-            # and never below max(8 GiB, 15%) free on the node's root disk.
+            # and never below max(8 GiB, 15%) free on the data volume.
             - name: Recordings__Path
               value: "/mnt/recordings"
             # Battlefield Vietnam's recordings, on bfv's disk where no bfv pod
@@ -287,7 +284,7 @@ spec:
             claimName: bf42-stats-pvc-v2
         - name: recordings
           persistentVolumeClaim:
-            claimName: bfstats-recordings
+            claimName: bfstats-recordings-v2
         - name: bfv-recordings
           persistentVolumeClaim:
             claimName: bfstats-bfv-recordings

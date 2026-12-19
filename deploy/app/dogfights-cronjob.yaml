@@ -10,7 +10,7 @@
 #
 # Inputs, read in place, so nothing is downloaded or cached: the API's
 # recordings volume (recordings-storage.yaml, `<slug>.ndjson.gz` on the
-# node's root disk), the aircraft catalogues in mesh/models, and for the tank
+# data volume), the aircraft catalogues in mesh/models, and for the tank
 # fights the trees' AI data, catalogues and glbs under mesh/. Output: a fresh
 # folder under mesh/replays/.dogfights/ (or .tankfights/), then one rename of
 # the list's symlink (dogfights/refresh.mjs). A failed run leaves the live
@@ -118,7 +118,7 @@ spec:
           volumes:
             - name: recordings
               persistentVolumeClaim:
-                claimName: bfstats-recordings
+                claimName: bfstats-recordings-v2
                 readOnly: true
             - name: assets-data
               persistentVolumeClaim:

@@ -8,8 +8,14 @@ Hardware: arm64, 4 vCPU, 7.6GiB RAM, no swap, Debian 13 / k3s
 
 | device | role |
 |---|---|
-| `/dev/sda` | 76GB OS disk (local SSD). Holds everything disposable, by hostPath: `/var/lib/bfstats/recordings`, the REPLAY feed's shared recordings (a hostPath PV, `deploy/app/recordings-storage.yaml`, features/replay-feed): up to 25 GiB, not backed up, and the API keeps max(8 GiB, 15%) of this disk free; and `/opt/seq`, Seq's event store (`deploy/app/seq-deployment.yaml`): 776 MB on 2026-11-17, no quota of its own, so it is bounded only by its retention policies (features/replay-usage-metrics) |
-| `/dev/sdb` | 300GB Hetzner Cloud Volume, ext4, mounted `/mnt/bfstats-data` (`df` 2026-11-17: 295G, 181G used) — holds SQLite + Neo4j, through the local-path PVCs, which k3s points here and which cannot move. Nothing disposable belongs on it: Seq, the recordings and the search index use hostPath on `/dev/sda` instead |
+| `/dev/sda` | 76 GB OS disk (local SSD). Seq at `/opt/seq` and the search index use hostPath storage here. Seq measured 776 MB on 2026-11-17 and is bounded by its retention policies. The original shared recordings directory is `/var/lib/bfstats/recordings`. |
+| `/dev/sdb` | 300 GB Hetzner Cloud Volume, ext4, mounted at `/mnt/bfstats-data` (`df` on 2026-11-17 showed 295G, 181G used). Holds SQLite and Neo4j through local-path PVCs. The planned recordings cutover adds `/mnt/bfstats-data/recordings`. |
+
+The [recordings cutover runbook](volume-migration/recordings.md) covers moving
+the files to the retained `bfstats-recordings-v2` PV and PVC. Confirm that the
+data disk is mounted before creating the hostPath directory with owner
+`1000:1000` and mode `0750`. The API's 25 GiB quota and max(8 GiB, 15%)
+free-space floor apply to the recordings on that filesystem after the cutover.
 
 ---
 
