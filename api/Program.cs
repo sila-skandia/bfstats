@@ -763,6 +763,7 @@ try
         {
             sqliteOptions.CommandTimeout(60); // 60 second command timeout
         })
+        .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning))
         .AddInterceptors(interceptor)
         .EnableSensitiveDataLogging(false)
         .UseLoggerFactory(loggerFactory); // Use ILoggerFactory to enable LogContext property filtering
