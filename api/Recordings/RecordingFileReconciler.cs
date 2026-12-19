@@ -8,9 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace api.Recordings;
 
 /// <summary>
-/// Keeps the feed to what is on disk (features/replay-feed). The recordings live on the
-/// node's root disk, which nothing backs up: a rebuilt node comes back with the database
-/// (on its own volume) and none of the files. At start-up and every few hours this marks a
+/// Keeps the feed to what is on disk (features/replay-feed). A database restore can
+/// bring back rows without the media files. At start-up and every few hours this marks a
 /// recording whose file has gone as missing, which takes it out of the feed, and one whose
 /// file is back as present; it also clears out uploads that never finished. Then it reads which
 /// recorder wrote each recording shared before that was kept (features/recording-source): the

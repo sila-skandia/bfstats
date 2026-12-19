@@ -5,7 +5,26 @@ so it can publish uploads by rename. The API and the dogfights CronJob both
 need the same files. The database stores slugs, so no URLs or rows change.
 BFV uses a separate disk. Database backups do not include this directory.
 
-The original `bfstats-recordings` PV has an immutable host path. Bind a second
+## Production status
+
+Completed 2026-12-19. The API and the read-only dogfights job use
+`bfstats-recordings-v2` at `/mnt/bfstats-data/recordings`. The original
+claim, PV and OS-disk copies have been removed. For recovery, mount the
+data volume and restore this directory **before** starting the API. Keep
+the v2 mount even if rolling back an application image.
+
+The final copy matched all 1,418 files (19,146,230,089 bytes) by SHA-256,
+size, modification time, owner and mode. The database referenced 1,416
+files. We kept an unlisted MP4 and poster as well. The API was healthy
+40 seconds after scale-down. Checks covered all 102 public recordings
+and 597 live Shorts in the catalogue, playback and seeking on sample
+files, a temporary write and rename as uid 1000, and a read-only mount
+test. After cleanup the OS disk went from 43% to 19% used.
+
+## Original migration procedure
+
+Use this procedure only on a node still serving the original OS-disk
+directory. The original `bfstats-recordings` PV has an immutable host path. Bind a second
 retained PV and PVC before switching consumers. Jenkins cannot do this.
 Coordinate the single-replica API interruption and obtain production approval
 as described in [CLAUDE.md](../../CLAUDE.md). Run these commands from the
@@ -50,10 +69,15 @@ Record a public replay and Short for the playback check. Avoid the 08:41 UTC
 CronJob window. Confirm both workloads currently use `bfstats-recordings`.
 Patch only the named volume to preserve unrelated live settings. The last sync
 mirrors uploads, replacements and removals into staging while writes are stopped.
+Wait for the active writer by name. Failed pods from earlier deployments
+can keep the same label indefinitely.
 
 ```sh
+writer=$(stats_cluster get pods -l app=bf42-stats --field-selector=status.phase=Running -o name)
+test -n "$writer" && test "$(echo "$writer" | wc -l)" -eq 1
 stats_cluster scale deployment/bf42-stats --current-replicas=1 --replicas=0
-stats_cluster wait --for=delete pod -l app=bf42-stats --timeout=120s
+stats_cluster wait --for=delete "$writer" --timeout=120s
+test -z "$(stats_cluster get pods -l app=bf42-stats --field-selector='status.phase!=Succeeded,status.phase!=Failed' -o name)"
 stats_node sh -s -- finish < deploy/volume-migration/recordings.sh
 stats_cluster patch deployment/bf42-stats --type=strategic -p '{"spec":{"template":{"spec":{"volumes":[{"name":"recordings","persistentVolumeClaim":{"claimName":"bfstats-recordings-v2"}}]}}}}'
 stats_cluster patch cronjob/bfstats-dogfights --type=strategic -p '{"spec":{"jobTemplate":{"spec":{"template":{"spec":{"volumes":[{"name":"recordings","persistentVolumeClaim":{"claimName":"bfstats-recordings-v2","readOnly":true}}]}}}}}}'

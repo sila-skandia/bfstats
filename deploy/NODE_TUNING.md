@@ -8,14 +8,15 @@ Hardware: arm64, 4 vCPU, 7.6GiB RAM, no swap, Debian 13 / k3s
 
 | device | role |
 |---|---|
-| `/dev/sda` | 76 GB OS disk (local SSD). Seq at `/opt/seq` and the search index use hostPath storage here. Seq measured 776 MB on 2026-11-17 and is bounded by its retention policies. The original shared recordings directory is `/var/lib/bfstats/recordings`. |
-| `/dev/sdb` | 300 GB Hetzner Cloud Volume, ext4, mounted at `/mnt/bfstats-data` (`df` on 2026-11-17 showed 295G, 181G used). Holds SQLite and Neo4j through local-path PVCs. The planned recordings cutover adds `/mnt/bfstats-data/recordings`. |
+| `/dev/sda` | 76 GB OS disk (local SSD). Seq at `/opt/seq` and the search index use hostPath storage here. Seq measured 776 MB on 2026-11-17 and is bounded by its retention policies. |
+| `/dev/sdb` | 300 GB Hetzner Cloud Volume, ext4, mounted at `/mnt/bfstats-data` (`df` on 2026-11-17 showed 295G, 181G used). Holds SQLite and Neo4j through local-path PVCs. Also holds `/mnt/bfstats-data/recordings` since 2026-12-19. |
 
-The [recordings cutover runbook](volume-migration/recordings.md) covers moving
-the files to the retained `bfstats-recordings-v2` PV and PVC. Confirm that the
+The [recordings cutover runbook](volume-migration/recordings.md) documents
+the move to the retained `bfstats-recordings-v2` PV and PVC. Confirm that the
 data disk is mounted before creating the hostPath directory with owner
 `1000:1000` and mode `0750`. The API's 25 GiB quota and max(8 GiB, 15%)
-free-space floor apply to the recordings on that filesystem after the cutover.
+free-space floor apply to the recordings on that filesystem. Nightly cleanup
+targets 20 GiB for BF1942 recordings and Shorts together.
 
 ---
 

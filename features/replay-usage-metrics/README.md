@@ -112,8 +112,8 @@ run against a throwaway Seq 2025.2 (see "Checked").
 
 At that check, SQLite and Neo4j used local-path PVCs under `/mnt/bfstats-data`,
 and Seq, shared recordings and the search index used hostPath storage on the
-local SSD. After the planned cutover, the shared recordings will use
-`/mnt/bfstats-data/recordings` and the API will check the space available on
+local SSD. Since 2026-12-19 the shared recordings use
+`/mnt/bfstats-data/recordings` and the API checks the space available on
 the data volume. See the [recordings migration](../../deploy/volume-migration/recordings.md)
 and the [node storage layout](../../deploy/NODE_TUNING.md).
 

@@ -9,9 +9,8 @@ namespace api.Recordings;
 /// <summary>
 /// The recordings directory (features/replay-feed): <c>&lt;slug&gt;.ndjson.gz</c> and
 /// <c>&lt;slug&gt;.xml.gz</c>, with uploads arriving in <c>.incoming/</c> on the same file
-/// system so that sharing one is a rename. In production the directory is a PV on the
-/// node's root disk, which the kubelet also needs, so every write asks first whether the
-/// disk can spare it.
+/// system so that sharing one is a rename. In production BF1942 shares the attached
+/// data disk with SQLite and Neo4j, so uploads must preserve free space there.
 /// </summary>
 public interface IRecordingStorage
 {

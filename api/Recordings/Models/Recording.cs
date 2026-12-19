@@ -91,8 +91,8 @@ public class Recording
 
     public int CommentCount { get; set; }
 
-    /// <summary>The file was not on disk when the API last looked (the host's root volume is
-    /// not backed up): the recording leaves the feed until the same file is shared again.</summary>
+    /// <summary>The API last found the file missing. The recording leaves the feed
+    /// until the file returns or is shared again.</summary>
     public bool FileMissing { get; set; }
 
     public Instant CreatedAt { get; set; }

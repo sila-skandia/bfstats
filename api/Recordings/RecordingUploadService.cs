@@ -175,8 +175,8 @@ public sealed class RecordingUploadService(
 
     /// <summary>
     /// Weighs the room, then moves the files into place and records the recording. The same
-    /// round shared again is the one already there; if that one's file has gone (the
-    /// node's disk is not backed up), this upload puts it back under its old link, with its
+    /// round shared again is the one already there. If the file has gone,
+    /// this upload puts it back under its old link, with its
     /// views and comments.
     /// </summary>
     private async Task<Recording> CommitAsync(
