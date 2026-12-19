@@ -17,7 +17,7 @@ import { createOperaHint } from './opera-gestures.js';
  * reassigns is read live):
  * `aircraft`, `altFireDemolitions`, `bfmap`, `camera`, `cameraMode`, `activeCodes`,
  * `cancelDeploy`, `car`, `closeDeploy`, `chatCaptures`, `chatKeydown`, `chatOpen`,
- * `clampAltitude`, `consoleCaptures`, `codeTriggers`,
+ * `clampAltitude`, `consoleCaptures`, `codeTriggers`, `mobileCycleWeapon`,
  * `cycleKitWeapon`, `cycleView`, `deployActive`, `deploySpawn`,
  * `dollyCamera`, `ensureAudioContext`, `enterVehicle`,
  * `escMenuCaptures`, `escMenuKeydown`, `escMenuKeyup`, `exitSeat`, `FLY_KEYS`, `FLY_SLOW`,
@@ -35,7 +35,14 @@ import { createOperaHint } from './opera-gestures.js';
  * `toggleToolTip` for the tooltip key.
  */
 export function createPageInput(page) {
-  const pageInput = {};
+  // The pad and pointer (mouse or touch) can overlap. Releasing either one
+  // must leave the other's held trigger alone, including on disconnect.
+  const pointer = { fire: false, aim: false };
+  const pad = { fire: false, aim: false };
+  const pageInput = {
+    get triggerHeld() { return pointer.fire || pad.fire; },
+    get aimHeld() { return pointer.aim || pad.aim; },
+  };
 
   const keys = new Set();
   /** Keys let go while the chat line had the keyboard (see `openChat`). */
@@ -478,12 +485,6 @@ export function createPageInput(page) {
     }
   }
 
-  /** The joystick's triggers, dispatched by `controls.pollGamepad`'s edge
-   *  detection onto the same bodies the keyboard branches run. Only triggers
-   *  the control map actually binds arrive (the poller looks each button up
-   *  in the active overlay); the F9-F12 direct camera modes
-   *  (`c_PICameraMode1..4`) have no viewer implementation yet, so their
-   *  buttons do nothing — as those keys do on the keyboard today. */
   /** F9-F12 (`c_PICameraMode1..4`: INSIDE, CHASE REAR, CHASE FRONT, FLY BY)
    *  straight to that view, and SHOW SPAWNINTERFACE (`c_GIInGameMenu`, Enter
    *  in every shipped map) up — the Caps Lock branch's job, from the binding
@@ -493,18 +494,39 @@ export function createPageInput(page) {
     const camera = /^c_PICameraMode([1-4])$/.exec(trigger);
     if (camera) { page.cameraMode(Number(camera[1])); return true; }
     if (trigger === 'c_GIInGameMenu') {
-      // The pad's Enter too: while the briefing is up it accepts the
-      // briefing; once it is gone it opens the spawn interface.
+      // Start follows Enter through the briefing and spawn interface.
       if (page.overlay?.briefingCaptures?.()) { page.overlay.acceptBriefing(); return true; }
-      if (!page.deployActive() && !page.optPilot.checked) page.openDeploy();
+      if (page.deployActive()) {
+        if (!page.scoreFromSpawn) page.deploySpawn();
+      } else if (!page.optPilot.checked) page.openDeploy();
       return true;
     }
     return false;
   }
 
+  // These overlays can keep pointer capture. Stop the continuously sampled
+  // sticks and buttons too, even for a trigger held before the overlay opened.
+  pageInput.padBlocked = () => pageInput.gamePaused || page.consoleCaptures()
+    || page.chatCaptures?.() || page.overlay?.briefingCaptures?.() || page.deployActive();
+
   pageInput.padTriggerDown = trigger => {
+    // Keep gameplay presses out of chat and menus, especially DEFINE KEY
+    // which polls the very same pad. Start and Map can bring capture back.
+    if (page.escMenuCaptures() || page.scoreFromSpawn) return;
+    if (trigger === 'c_GIInGameMenu' || trigger === 'c_PIMap') {
+      if (pageInput.gamePaused || page.consoleCaptures() || page.chatCaptures?.()) return;
+      if (trigger === 'c_PIMap' && page.overlay?.briefingCaptures?.()) return;
+    } else if (!pageInput.captured || pageInput.padBlocked()) return;
     if (cameraOrSpawnTrigger(trigger)) return;
-    if (trigger === 'c_PIMap') mapKey();
+    if (trigger === 'c_PIFire' || trigger === 'c_PIAltFire') {
+      // Seats sample the controller level directly. On foot the hand
+      // weapon needs the same clicks and zoom edges as the mouse.
+      if (page.optOnFoot.checked && page.soldier && !page.soldierDead && !page.occupancy) {
+        footPress(pad, trigger === 'c_PIAltFire');
+      }
+    } else if (trigger === 'c_PINextItem' || trigger === 'c_PIPrevItem') {
+      if (inPlay() && !page.soldierDead) page.mobileCycleWeapon(trigger === 'c_PINextItem' ? 1 : -1);
+    } else if (trigger === 'c_PIMap') mapKey();
     else if (trigger === 'c_PIZoomMap') zoomMapKey();
     else if (trigger === 'c_PIUse' && pageInput.seatToggleReady()) useKey();
     else if (trigger === 'c_PIToggleCameraMode') page.cycleView();
@@ -524,6 +546,8 @@ export function createPageInput(page) {
     }
   };
   pageInput.padTriggerUp = trigger => {
+    if (trigger === 'c_PIFire') pad.fire = false;
+    if (trigger === 'c_PIAltFire') pad.aim = false;
     // Push-and-hold: the board held up on the pad button goes with it, the
     // way the keyboard's keyup does.
     if (trigger === 'c_PIShowScoreBoard' && page.scoreboardOpen()
@@ -587,13 +611,9 @@ export function createPageInput(page) {
   const SEAT_TOGGLE_COOLDOWN_MS = 1000;
   pageInput.lastSeatToggle = -Infinity;
 
-  // The soldier's two buttons, while pointer-locked on foot: the left held,
-  // one queued semi-auto shot per press (the hand weapon spends it with
-  // `dropClick`), and the right held, which zooms only mod weapons without
-  // `altFireOnce`. These five are written here and nowhere else.
-  pageInput.triggerHeld = false;
+  // One queued semi-auto shot per press, spent by the hand weapon with
+  // `dropClick` even if the trigger was released before its next tick.
   pageInput.clickQueued = false;
-  pageInput.aimHeld = false;
   /** A press of the right button a weapon with an alternate fire spends
    *  (`hand-fire.js` `stepAlt`): SW's knives stab, RtR's bayonets stab. */
   pageInput.altQueued = false;
@@ -633,10 +653,10 @@ export function createPageInput(page) {
   /** Every button let go: nothing held across a mode change, an Escape, a
    *  console or a seat change may still be pulling a trigger afterwards. */
   pageInput.releaseButtons = () => {
-    pageInput.triggerHeld = false;
+    pointer.fire = pad.fire = false;
     pageInput.clickQueued = false;
     pageInput.firePress = false;
-    pageInput.aimHeld = false;
+    pointer.aim = pad.aim = false;
     pageInput.altQueued = false;
     pageInput.altPress = false;
     pageInput.seatFire = false;
@@ -653,10 +673,10 @@ export function createPageInput(page) {
       if (on && page.handWeapon?.alt && !page.itemsLocked()) pageInput.altQueued = true;
       return;
     }
-    pageInput.triggerHeld = !!on;
+    pointer.fire = !!on;
     if (on) pageInput.clickQueued = pageInput.firePress = true;
   };
-  pageInput.setAim = on => { pageInput.aimHeld = !!on; };
+  pageInput.setAim = on => { pointer.aim = !!on; };
   /** The seat's `c_PIFire` and `c_PIAltFire`. */
   pageInput.setSeatTriggers = (main, alt = false) => {
     pageInput.seatFire = !!main;
@@ -668,20 +688,16 @@ export function createPageInput(page) {
   /** The touch FIRE button: the soldier's trigger (a press queues its shot)
    *  and the seat's `c_PIFire`, whichever the mode lets it reach. */
   pageInput.setTouchTriggers = (foot, seat) => {
-    pageInput.triggerHeld = foot;
-    pageInput.clickQueued = foot;
-    if (foot) pageInput.firePress = true;
+    pointer.fire = foot;
+    if (foot) pageInput.clickQueued = pageInput.firePress = true;
     pageInput.seatFire = seat;
   };
-  /** The touch ADS button: the soldier's aim (zoom) and the seat's
-   *  `c_PIAltFire`, the touch twins of setTouchTriggers' right-hand paths. */
-  /** The right button's press edge on foot, the mouse's and the touch SIGHTS
-   *  button's alike. Returns true when the press is a HOLD the caller must
-   *  release (`footAltRelease`), false when the press was spent on its edge.
+  /** The alternate fire press on foot from a mouse, touch or controller.
+   *  Returns true for a hold, false when the press was spent on its edge.
    *  The touch button used to set only the held flag, which every vanilla
    *  weapon ignores (all of them latch the zoom per press, `altFireOnce`), so
    *  on a phone the sights never came up. */
-  function footAltPress() {
+  function footAltPress(source = pointer) {
     if (page.itemsLocked()) return false;
     pageInput.altPress = true;
     const hw = page.handWeapon;
@@ -708,11 +724,11 @@ export function createPageInput(page) {
       hw.rezoom = 0;
       return false;
     }
-    pageInput.aimHeld = true;
+    source.aim = true;
     return true;
   }
   pageInput.footAltPress = footAltPress;
-  pageInput.footAltRelease = () => { pageInput.aimHeld = false; };
+  pageInput.footAltRelease = () => { pointer.aim = false; };
   pageInput.setTouchAltFire = (foot, seat) => {
     // A weapon with an alternate fire of its own (a bayonet's or a knife's
     // stab) spends the press on it, as the right button does in
@@ -721,7 +737,7 @@ export function createPageInput(page) {
     const stab = !!alt && !alt.soundOnly;
     if (alt && !pageInput.touchAltHeld) pageInput.altQueued = true;
     pageInput.touchAltHeld = !!foot;
-    pageInput.aimHeld = foot && !stab;
+    pointer.aim = foot && !stab;
     pageInput.seatAltFire = seat;
   };
   /** SEAT-6's cooldown, shared by the E key and the touch ENTER button. */
@@ -1022,8 +1038,8 @@ export function createPageInput(page) {
     if (page.consoleCaptures()) return;
     const pressed = !!(e.buttons & BUTTON_BIT[e.button]);
     if (!pressed) {
-      if (e.button === 0) { pageInput.triggerHeld = false; pageInput.seatFire = false; }
-      else if (e.button === 2) { pageInput.aimHeld = false; pageInput.seatAltFire = false; }
+      if (e.button === 0) { pointer.fire = false; pageInput.seatFire = false; }
+      else if (e.button === 2) { pointer.aim = false; pageInput.seatAltFire = false; }
       return;
     }
     // `c_PIFire` and `c_PIAltFire` are zeroed while the chat line is open
@@ -1047,22 +1063,24 @@ export function createPageInput(page) {
       return;
     }
     if (!(page.optOnFoot.checked && page.soldier)) return;
+    if (e.button === 0 || e.button === 2) footPress(pointer, e.button === 2);
+  }
+
+  function footPress(source, alternate) {
     // The weapon bar the wheel raised takes either button first: the client's
     // input dispatcher swallows Fire and AltFire while it is up and turns the
     // press into the highlighted slot's `c_PIMenuSelect` (0x00448e41, ledger
     // HUD-16). A bar raised by a number key lets the shot through.
-    if ((e.button === 0 || e.button === 2) && page.weaponBarFire?.()) return;
-    // No active item, no mouse. Both buttons are `handleMessage` messages -- Fire
+    if (page.weaponBarFire?.()) return;
+    // No active item, no shot. Both buttons are `handleMessage` messages -- Fire
     // is 6 and AltFire is 7 -- and the gate at `0x082772ac` drops the dispatch
     // whole while `c_AsmHideWeapon` is up. `footFire` would refuse the trigger
     // anyway; this is here so a swimmer does not bank a click or toggle a zoom on
     // a weapon he is not holding.
-    if (page.itemsLocked()) return;
-    if (e.button === 0) {
-      pageInput.triggerHeld = true;
+    if (alternate) footAltPress(source);
+    else if (!page.itemsLocked()) {
+      source.fire = true;
       pageInput.clickQueued = pageInput.firePress = true;
-    } else if (e.button === 2) {
-      footAltPress();
     }
   }
 

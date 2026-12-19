@@ -166,16 +166,44 @@ already behaves this way; the flag makes it data).
 
 ### 3.3 Joystick — the Gamepad API
 
-The browser natively speaks the hardware the profile binds: `IDFGameController_0`
-is `navigator.getGamepads()[0]`.
+`IDFGameController_0` uses the first connected controller in
+`navigator.getGamepads()`, skipping empty slots. With the game in focus, press
+a controller button so the browser can detect it.
+
+The viewer supplies a layout for standard gamepads and the Razer Kishi.
+[Chromium on Android](https://chromium.googlesource.com/chromium/src/+/main/device/gamepad/android/java/src/org/chromium/device/gamepad/GamepadMappings.java)
+also maps the sticks and triggers of unrecognised controllers to standard
+positions. For an empty mapping on Android the viewer assumes this layout
+with at least four axes and sixteen buttons. These defaults stay out of saved profiles. An
+explicit joystick binding takes priority for both its input and its action
+in that context.
+
+| Control | On foot | In a vehicle |
+|---|---|---|
+| Left stick | Move | Drive and steer, or throttle and rudder |
+| Right stick | Look | Aim or look, or roll and pitch as pilot |
+| R2 / L2 | Fire / aim or alternate fire | Primary / alternate fire |
+| A / B / X | Jump or open parachute / crouch / reload | |
+| Y | Enter vehicle | Exit vehicle |
+| L1 / R1 | Previous / next weapon | Previous / next free seat |
+| Left stick press | Walk | Hold for pilot free look |
+| Right stick press | Change camera | Change camera |
+| D-pad up / right | Map / zoom map | Map / zoom map |
+| D-pad down / left | Prone / pick up kit | |
+| Select | Scoreboard | Scoreboard |
+| Start | Accept briefing, open spawn screen or confirm selection | |
+
+Use touch to choose a spawn point. Touch controls remain available during
+play. Run `node tools/bf1942-models/tests/gamepad_harness.mjs` to exercise
+the input path with simulated controllers.
 
 - A per-frame poll in the frame loop (after keyboard sampling, before
   `world.setInput`) reads buttons into the same held/pressed state machine the
   keyboard feeds, and axes into `controls.axis()` with the profile's invert
   flag applied and a deadzone (~0.15, tune against the live game).
-- For flight this lands directly on the channels the flight model already
-  consumes: pitch/roll/yaw/throttle axes, fire/altfire on buttons 0/2,
-  chute/enter-exit/map/scoreboard on buttons 10-15. No sim changes.
+- The imported flight profile in the test fixtures puts pitch, roll, yaw and
+  throttle on joystick axes. It uses buttons 0 and 2 for primary and alternate
+  fire and buttons 10–15 for the parachute, vehicle entry, map and scoreboard.
 - **Axis-order caveat**: DirectInput axis slots 0-3 on a 2002 joystick are
   X/Y/Z/Rz; a modern pad under the standard mapping puts the right stick on
   axes 2-3. The owner's stick is presumably a real joystick (axes 0-3 in

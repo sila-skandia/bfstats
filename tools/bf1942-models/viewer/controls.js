@@ -42,6 +42,56 @@ import { describeSeat, seatProfile } from './mouse-look-key.js';
 
 const STORAGE_KEY = 'viewer.controls.profile';
 
+// Browser defaults live outside the two editable .con slots. In particular
+// a pilot already has both mouse and arrows there. Keep the player's files
+// unchanged, and defer to both ends of any explicit controller binding.
+function gamepadLayout(context, bindings) {
+  const buttons = { c_GIInGameMenu: 9 };
+  const axes = {};
+  if (context) {
+    Object.assign(buttons, {
+      c_PIUse: 3, c_PIPrevItem: 4, c_PINextItem: 5, c_PIAltFire: 6, c_PIFire: 7,
+      c_PIShowScoreBoard: 8, c_PIToggleCameraMode: 11, c_PIMap: 12, c_PIZoomMap: 15,
+    });
+    if (context === 'infantry') Object.assign(buttons, {
+      c_PIAction: 0, c_PICrouch: 1, c_PIReload: 2, c_PIWalk: 10,
+      c_PILie: 13, c_PIDrop: 14,
+    });
+    if (context === 'air') buttons.c_PIMouseLook = 10;
+    axes.c_PIYaw = { axis: 0 };
+    axes.c_PIThrottle = { axis: 1, invert: true };
+    axes.c_PIMouseLookX = { axis: 2 };
+    axes.c_PIMouseLookY = { axis: 3 };
+    if (context === 'air') {
+      axes.c_PIRoll = { axis: 2 };
+      axes.c_PIPitch = { axis: 3, invert: true };
+    }
+  }
+  for (const b of bindings) {
+    for (const part of b.parts ?? [b]) {
+      if (part?.device !== 'controller' || part.index !== 0) continue;
+      delete buttons[b.trigger];
+      delete axes[b.trigger];
+      for (const [name, button] of Object.entries(buttons)) {
+        if (button === part.button) delete buttons[name];
+      }
+      for (const [name, slot] of Object.entries(axes)) {
+        if (slot.axis === part.axis) delete axes[name];
+      }
+    }
+  }
+  return { buttons, axes };
+}
+
+// Chromium on Android also puts unrecognised controllers' sticks and
+// triggers in the standard positions, but may leave Gamepad.mapping empty.
+// A raw desktop flight stick should still follow its joystick profile.
+function usesGamepadLayout(pad) {
+  if (pad.mapping === 'standard') return true;
+  return !pad.mapping && (/kishi/i.test(pad.id)
+    || (/Android/i.test(navigator.userAgent) && pad.axes.length >= 4 && pad.buttons.length >= 16));
+}
+
 /** The engine's key names, `IDKey_*` -> the browser's physical `event.code`.
  *  The names are the engine's own table (BF1942.exe `0x0061e850`, a chain
  *  of compares that turns a `.con` key name into its DirectInput scancode);
@@ -223,8 +273,8 @@ export function parseCon(text) {
         // module's to read -- mouse-input.js turns counts into the device's
         // rate -- so it only reaches a channel when the caller hands that
         // pumped pair to `axis` (the pilot's stick). The look axes'
-        // `c_PIMouseLookX/Y` lines are recorded too and asked for by nobody:
-        // the look stage reads the pair itself.
+        // `c_PIMouseLookX/Y` are queried without a mouse pair to feed the
+        // right stick into the look stage before it pumps.
         bindings.push({ kind: 'axis', device: dev.device, index: dev.index,
                         trigger: a[0], axis,
                         invert: Number(a[3]) === 1,
@@ -490,7 +540,7 @@ export function parsePlayerName(text) {
  * Built once by the page. `page` hands in, as live getters:
  * `keys` (the pageInput key Set), `captured`, `optOnFoot`, `optPilot`,
  * `occupancy` (the local player's; `rootKind` names air vs land vs sea),
- * `soldier`, `padTriggerDown`/`padTriggerUp` (the pageInput's edge dispatch).
+ * `soldier`, `padBlocked`, `padTriggerDown`/`padTriggerUp` (pageInput's edge dispatch).
  */
 export function createControls(page) {
   const controls = {};
@@ -538,6 +588,11 @@ export function createControls(page) {
   let radioCodes = new Map();  // code -> 1..8, over the common bucket
   let padButtons = [];       // per button index: level (bool), last poll
   let padAxes = [];
+  let padLayouts;
+  let usePadLayout = false;
+  let padBlocked = false;
+  const padPressed = button => !padBlocked && Boolean(padButtons[button]);
+  const padPresses = new Map(); // button -> triggers at press, even after a seat change
   // The CONTROLS screen's boxes for the maps in use, read once per rebuild.
   let savedBoxes = null;
   // The keyboard layout's legends for the box text (`setKeyNames`).
@@ -569,6 +624,11 @@ export function createControls(page) {
         const radio = /^c_PIRadio([1-8])$/.exec(b.trigger);
         if (radio) radioCodes.set(b.code, Number(radio[1]));
       }
+    }
+    padLayouts = {};
+    for (const context of [null, 'infantry', 'air', 'land']) {
+      padLayouts[context] = gamepadLayout(context,
+        [...buckets.game, ...buckets.common, ...(buckets[context] ?? [])]);
     }
     keyIndex = new Map();
     for (const bucket of Object.values(buckets)) {
@@ -661,9 +721,18 @@ export function createControls(page) {
       if (!b.secondary) primary = b;
       else if (primary) secondary = b;
     }
-    if (!primary) return 0;
-    const first = slotValue(primary, keys, mouse);
-    return secondary ? resolveAxisSlots(first, slotValue(secondary, keys, mouse)) : first;
+    let value = primary ? slotValue(primary, keys, mouse) : 0;
+    if (secondary) value = resolveAxisSlots(value, slotValue(secondary, keys, mouse));
+    const stick = usePadLayout && padLayouts[context]?.axes[trigger];
+    return stick ? resolveAxisSlots(value, padAxis(stick)) : value;
+  }
+
+  function padAxis({ axis, invert }) {
+    if (padBlocked) return 0;
+    const raw = padAxes[axis] ?? 0;
+    if (Math.abs(raw) <= JOY_DEADZONE) return 0;
+    const value = (raw - Math.sign(raw) * JOY_DEADZONE) / (1 - JOY_DEADZONE);
+    return invert ? -value : value;
   }
 
   /** One slot's value, off its own device (`resolveAxisMapping` 0x083f1ef0). */
@@ -680,13 +749,7 @@ export function createControls(page) {
       if (keys.has(b.codes[0])) return 1;
       return keys.has(b.codes[1]) ? -1 : 0;
     }
-    if (b.device === 'controller') {
-      if (b.index !== 0) return 0;
-      const raw = padAxes[b.axis] ?? 0;
-      const mag = Math.abs(raw) < JOY_DEADZONE
-        ? 0 : (raw - Math.sign(raw) * JOY_DEADZONE) / (1 - JOY_DEADZONE);
-      return mag * (b.invert ? -1 : 1);
-    }
+    if (b.device === 'controller') return b.index === 0 ? padAxis(b) : 0;
     if (b.device === 'mouse' && mouse) {
       // DirectInput's axis 0 is X and 1 is Y; the wheel (2) is a trigger
       // pair, never an axis-to-axis line in shipped data.
@@ -703,7 +766,7 @@ export function createControls(page) {
   function partHeld(p, keys) {
     if (!p) return false;
     if (p.device === 'keyboard') return keys.has(p.code);
-    if (p.device === 'controller') return p.index === 0 && Boolean(padButtons[p.button]);
+    if (p.device === 'controller') return p.index === 0 && padPressed(p.button);
     const mask = [1, 2, 4, 8, 16][p.button] ?? 0;
     return Boolean((page.buttons | 0) & mask);
   }
@@ -712,14 +775,15 @@ export function createControls(page) {
    *  or any of its controller buttons down. Mouse buttons stay the page's
    *  own latches (`seatFire`, `triggerHeld`) — they already funnel through
    *  `buttonChange` with the zoom/chord semantics a raw level lacks. */
-  controls.held = trigger => (page.captured
-    ? heldIn(trigger, controls.context(), heldKeys(), null) : false);
+  controls.held = (trigger, device = null) => (page.captured
+    ? heldIn(trigger, controls.context(), heldKeys(), null, device) : false);
 
-  function heldIn(trigger, context, keys, mouse) {
+  function heldIn(trigger, context, keys, mouse, device = null) {
+    if (device !== 'keyboard' && usePadLayout && padPressed(padLayouts[context]?.buttons[trigger])) return true;
     for (const b of bindingsFor(trigger, context)) {
-      if (b.kind !== 'trigger') continue;
+      if (b.kind !== 'trigger' || (device && b.device !== device)) continue;
       if (b.device === 'keyboard' && keys.has(b.code)) return true;
-      if (b.device === 'controller' && b.index === 0 && padButtons[b.button]) return true;
+      if (b.device === 'controller' && b.index === 0 && padPressed(b.button)) return true;
       if (b.device === 'mouse' && mouse?.has(b.button)) return true;
     }
     return false;
@@ -849,6 +913,11 @@ export function createControls(page) {
   controls.buttonTriggers = button => {
     const out = new Set();
     const context = controls.context();
+    if (usePadLayout) {
+      for (const [trigger, index] of Object.entries(padLayouts[context].buttons)) {
+        if (index === button) out.add(trigger);
+      }
+    }
     for (const bucket of ['game', 'common', ...(context ? [context] : [])]) {
       for (const b of buckets[bucket]) {
         if (b.kind === 'trigger' && b.device === 'controller'
@@ -891,10 +960,19 @@ export function createControls(page) {
    *  absent (browsers expose it only after a press) — that is the normal
    *  state, and the no-pad frame costs one empty array. */
   controls.pollGamepad = () => {
-    const pads = typeof navigator !== 'undefined' && navigator.getGamepads
-      ? navigator.getGamepads() : [];
+    let pads;
+    try {
+      pads = globalThis.navigator?.getGamepads?.() ?? [];
+    } catch (error) {
+      // A frame denied the gamepad Permissions Policy must still be playable.
+      if (error.name !== 'SecurityError') throw error;
+      pads = [];
+    }
     let pad = null;
     for (const p of pads) if (p && p.connected) { pad = p; break; }
+    usePadLayout = !!pad && usesGamepadLayout(pad);
+    // Outside capture, OPTIONS can still sample the pad for rebinding.
+    padBlocked = !!pad && page.captured && page.padBlocked?.();
     const levels = [];
     if (pad) {
       for (let i = 0; i < pad.buttons.length; i++) {
@@ -902,11 +980,13 @@ export function createControls(page) {
         levels[i] = !!(btn && (btn.pressed || btn.value > 0.5));
       }
       padAxes = pad.axes.slice();
-      // The hat, as the game numbers it: four more buttons after the
-      // physical ones (see `hatDirection`).
-      const dir = hatDirection(pad);
-      const base = pad.buttons.length;
-      for (let i = 0; i < 4; i++) levels[base + i] = dir === i;
+      // Standard pads already have D-pad buttons. A stick at full travel
+      // would otherwise be mistaken for a joystick's discrete POV hat.
+      if (!usePadLayout) {
+        const dir = hatDirection(pad);
+        const base = pad.buttons.length;
+        for (let i = 0; i < 4; i++) levels[base + i] = dir === i;
+      }
     } else {
       padAxes = [];
       hatSeen = new Map();
@@ -914,9 +994,14 @@ export function createControls(page) {
     const top = Math.max(levels.length, padButtons.length);
     for (let i = 0; i < top; i++) {
       if (Boolean(levels[i]) === Boolean(padButtons[i])) continue;
-      const triggers = controls.buttonTriggers(i);
-      if (levels[i]) for (const t of triggers) page.padTriggerDown?.(t);
-      else for (const t of triggers) page.padTriggerUp?.(t);
+      if (levels[i]) {
+        const triggers = controls.buttonTriggers(i);
+        padPresses.set(i, triggers);
+        for (const t of triggers) page.padTriggerDown?.(t);
+      } else {
+        for (const t of padPresses.get(i) ?? []) page.padTriggerUp?.(t);
+        padPresses.delete(i);
+      }
     }
     padButtons = levels;
   };

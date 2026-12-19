@@ -32,7 +32,7 @@ import { createDeathCamera } from './death-camera.js';
  * `footLookPair`, `footWirePair`, `forgetSeatViews`, `handleParachuteEvent`, `handleSoldierFootstep`,
  * `playWorldShot` (optional),
  * `hudBridge`, `kbLockLeave`, `keys`, `killOccupantInSeat`, `loadSeatPose`, `LOCAL_PLAYER`,
- * `lookKeyHeld`, `lookNeedsKey`,
+ * `lookDelta`, `lookKeyHeld`, `lookNeedsKey`,
  * `mobileJumpHeld`, `mobilePadAxis`, `mobilePadHeld`,
  * `mobilePadVector`, `mouseInput`, `netSeatRow`, `netSendAction`,
  * `netVehicleIdFor`, `noteDeath`, `noteOccupiedVehicle`, `onFootCamera`, `optOnFoot`,
@@ -696,6 +696,18 @@ export function createLocalPlayer(page) {
     // MLK-15). The touch pad stays the page's own override, exactly as before.
     const axis = t => page.axis(t);
     const heldTrigger = t => page.held(t);
+    const needsKey = seated && page.lookNeedsKey();
+    const lookHeld = needsKey && page.lookKeyHeld();
+    // The right stick is a rate, just like the touch aim ring. Feed the
+    // existing mouse path before this frame's pump so sensitivity, zoom,
+    // turret limits and the network look pair all see the same movement.
+    // With free look released the pilot uses these axes directly below.
+    if ((seated || onFoot) && (!needsKey || lookHeld)) {
+      const x = axis('c_PIMouseLookX');
+      const y = axis('c_PIMouseLookY');
+      const pixels = 2200 * dt;
+      if (x || y) page.lookDelta(x * pixels, y * pixels);
+    }
     if (seated) {
       // The pad's deflection must land in the device stage BEFORE the pump
       // turns the counts into an axis, or this frame's pad aim arrives a
@@ -717,8 +729,6 @@ export function createLocalPlayer(page) {
       // keyed passenger (DC's MH-6 bench, MLK-14) routes the same way; his own
       // PCO binds no part to the stick, and only the pilot's word reaches
       // the hull (`world-vehicle-tick.js`, the root seat's input).
-      const needsKey = page.lookNeedsKey();
-      const lookHeld = needsKey && page.lookKeyHeld();
       const mouse = needsKey && !lookHeld
         ? { x: page.mouseInput.x, y: page.mouseInput.y } : null;
       const stick = t => page.axis(t, mouse);
@@ -804,22 +814,23 @@ export function createLocalPlayer(page) {
         // the JUMP button doubles as the ripcord while the state machine says
         // you are falling — a jump is worth nothing in mid-air, and a
         // bail-out is no time to hunt for a control that would otherwise
-        // have to be added to the pad.
+        // have to be added to the pad. The gamepad jump button does the same.
         deploy: heldTrigger('c_PIMenuSelect9') || held.has('Numpad9')
           || localPlayer.debugDeployHeld
-          || (page.mobileJumpHeld && localPlayer.soldier?.parachuteState === 'falling'),
+          || (localPlayer.soldier?.parachuteState === 'falling'
+            && (page.mobileJumpHeld || page.held('c_PIAction', 'controller'))),
         dead: localPlayer.soldierDead,
         // The trigger, on the wire as the engine's Fire bit: a real server
         // fires the soldier's weapon from it (the relay), and the room
         // server's fire rows read it (server/room.mjs). The hand weapon's own
         // fire is still driven locally by the trigger.
-        fire: !!page.triggerHeld || heldTrigger('c_PIFire'),
+        fire: !!page.triggerHeld || page.held('c_PIFire', 'keyboard'),
         // A semi-auto click the hand weapon holds for its round, for a click
         // shorter than the frame (page-input.js `wireFirePress`).
         firePress: !!page.wireFirePress?.(),
-        // The right button's press (page-input.js `wireAltFire`), or a key
-        // or pad button bound to `c_PIAltFire`.
-        altFire: !!page.wireAltFire?.() || heldTrigger('c_PIAltFire'),
+        // Gamepad triggers already passed the same hand weapon gates as
+        // pointer presses. Reading their raw levels again would repeat zoom.
+        altFire: !!page.wireAltFire?.() || page.held('c_PIAltFire', 'keyboard'),
         // A kit-item press (hand-weapon.js selectKitWeapon), for this word.
         menu: page.takeMenuPress?.() ?? 0,
       };

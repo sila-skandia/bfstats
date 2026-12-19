@@ -1036,7 +1036,7 @@ const level = createLevel(bag(
 // per event; its own bag reads pageInput through thunks, so the order is
 // only about who parses first.
 const controls = createControls(bag(
-  from(() => pageInput, `buttons captured keys padTriggerDown padTriggerUp`),
+  from(() => pageInput, `buttons captured keys padBlocked padTriggerDown padTriggerUp`),
   from(() => localPlayer, `occupancy soldier`),
   {
     get optOnFoot() { return optOnFoot; }, get optPilot() { return optPilot; },
@@ -1098,7 +1098,7 @@ const pageInput = createPageInput(bag(
   // first (the bench), else the one at the feet as in the game.
   { pickupKit: () => (PROVING ? kitDrops.pickupAimed(camera) : null) ?? kitDrops.pickup() },
   from(() => spawning, `cancelDeploy closeDeploy deploySpawn openDeploy selectDeployFlag spawnAtFlag`),
-  from(() => touchControls, `updateMobileControls`),
+  from(() => touchControls, `mobileCycleWeapon updateMobileControls`),
   from(() => room, `requestSeatToggle`),
   from(() => vehicleEntry, `enterVehicle exitSeat nearEntry nearestEntry`),
   // E with no free door in reach: ask the bot holding the nearest door.
@@ -1566,7 +1566,7 @@ const localPlayer = createLocalPlayer(bag(
   from(() => footBodies, `syncFootBody`),
   from(() => freeCamera, `applyLook fly:flyFreeCamera`),
   from(() => level, `warmSubtree world`),
-  from(() => localLook, `footLookPair footWirePair lookKeyHeld lookNeedsKey mouseInput pumpLook
+  from(() => localLook, `footLookPair footWirePair lookDelta lookKeyHeld lookNeedsKey mouseInput pumpLook
     rebuildVehicleInterp`),
   from(() => mapSurfaces, `toggleFullMap`),
   from(() => pageAudio, `handleParachuteEvent handleSoldierFootstep packHum playSoldierDeathSound
