@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import MmBaseModal from '@/components/v4/MmBaseModal.vue'
 import { parseUtc, formatLocalTooltip } from '@/utils/timeUtils'
 import { apiKeysService, type ApiKeyItem, type CreatedApiKey } from '@/services/apiKeysService'
-import { useAuth } from '@/composables/useAuth'
 import 'primeicons/primeicons.css'
 
 const emit = defineEmits<{ (e: 'count', count: number): void }>()
 
-const { user } = useAuth()
 const keys = ref<ApiKeyItem[]>([])
 const loading = ref(false)
 const loadError = ref<string | null>(null)
@@ -128,8 +127,8 @@ onMounted(load)
             Personal API keys for scripts, tools, and background automation (such as home server backups). Keys inherit your exact account permissions.
           </p>
         </div>
-        <button type="button" class="mm-btn mm-btn--primary" @click="openCreateModal">
-          <i class="pi pi-plus" style="font-size: 11px; margin-right: 6px;" /> Generate Key
+        <button type="button" class="mm-btn mm-btn--accent" @click="openCreateModal">
+          + Generate Key
         </button>
       </div>
     </header>
@@ -171,83 +170,84 @@ onMounted(load)
     </ol>
 
     <div v-else class="mm-empty" style="padding: 28px">
-      No API keys generated yet. Click "Generate Key" to create one.
+      No API keys generated yet. Click "+ Generate Key" to create one.
     </div>
 
-    <!-- Generate Key Modal -->
-    <div v-if="showCreateModal" class="mm-modal-backdrop" @click.self="showCreateModal = false">
-      <div class="mm-modal" role="dialog" aria-modal="true" aria-labelledby="create-key-title">
-        <header class="mm-modal__head">
-          <h3 id="create-key-title" class="mm-modal__title">
-            {{ newlyCreatedKey ? 'API Key Generated' : 'Generate Personal API Key' }}
-          </h3>
-          <button type="button" class="mm-modal__close" aria-label="Close" @click="showCreateModal = false">✕</button>
-        </header>
+    <!-- Generate Key Modal using standard MmBaseModal -->
+    <MmBaseModal
+      v-model="showCreateModal"
+      :title="newlyCreatedKey ? 'API Key Generated' : 'Generate Personal API Key'"
+      subtitle="API Access"
+      size="md"
+      @close="showCreateModal = false"
+    >
+      <div v-if="newlyCreatedKey">
+        <p class="mm-card__hint" style="margin-bottom: 12px; color: var(--mm-text);">
+          Make sure to copy your new API key now. <strong>You won't be able to see it again!</strong>
+        </p>
 
-        <div v-if="newlyCreatedKey" class="mm-modal__body">
-          <p class="mm-card__hint" style="margin-bottom: 12px; color: var(--mm-text);">
-            Make sure to copy your new API key now. <strong>You won't be able to see it again!</strong>
-          </p>
+        <div class="mm-key-reveal">
+          <input
+            type="text"
+            readonly
+            :value="newlyCreatedKey.key"
+            class="mm-key-reveal__input"
+            @focus="($event.target as HTMLInputElement).select()"
+          />
+          <button
+            type="button"
+            class="mm-btn mm-btn--accent mm-key-reveal__copy"
+            @click="copyToClipboard(newlyCreatedKey.key)"
+          >
+            <i class="pi" :class="copied ? 'pi-check' : 'pi-copy'" style="margin-right: 4px;" />
+            {{ copied ? 'Copied' : 'Copy' }}
+          </button>
+        </div>
+      </div>
 
-          <div class="mm-key-reveal">
-            <input
-              type="text"
-              readonly
-              :value="newlyCreatedKey.key"
-              class="mm-key-reveal__input"
-              @focus="($event.target as HTMLInputElement).select()"
-            />
-            <button
-              type="button"
-              class="mm-btn mm-btn--primary mm-key-reveal__copy"
-              @click="copyToClipboard(newlyCreatedKey.key)"
-            >
-              <i class="pi" :class="copied ? 'pi-check' : 'pi-copy'" style="margin-right: 4px;" />
-              {{ copied ? 'Copied' : 'Copy' }}
-            </button>
-          </div>
+      <form v-else id="create-api-key-form" @submit.prevent="handleCreateKey">
+        <div v-if="createError" class="mm-keys__error" role="alert">{{ createError }}</div>
 
-          <div class="mm-modal__actions" style="margin-top: 20px;">
-            <button type="button" class="mm-btn mm-btn--secondary" @click="showCreateModal = false">Done</button>
-          </div>
+        <div class="mm-field">
+          <label for="key-name" class="mm-field__label">Key Name / Description</label>
+          <input
+            id="key-name"
+            v-model="keyName"
+            type="text"
+            placeholder="e.g. Home Server Backup, CI Automation"
+            class="mm-input"
+            style="width: 100%"
+            required
+            autofocus
+          />
         </div>
 
-        <form v-else class="mm-modal__body" @submit.prevent="handleCreateKey">
-          <div v-if="createError" class="mm-keys__error" role="alert">{{ createError }}</div>
+        <div class="mm-field" style="margin-top: 14px;">
+          <label for="key-expiry" class="mm-field__label">Expiration</label>
+          <select id="key-expiry" v-model="expiryOption" class="mm-select" style="width: 100%">
+            <option value="never">No expiry (Never)</option>
+            <option value="30">30 days</option>
+            <option value="60">60 days</option>
+            <option value="90">90 days</option>
+            <option value="365">1 year</option>
+          </select>
+        </div>
+      </form>
 
-          <div class="mm-form-group">
-            <label for="key-name" class="mm-form-label">Key Name / Description</label>
-            <input
-              id="key-name"
-              v-model="keyName"
-              type="text"
-              placeholder="e.g. Home Server Backup, CI Automation"
-              class="mm-input"
-              required
-              autofocus
-            />
-          </div>
-
-          <div class="mm-form-group" style="margin-top: 14px;">
-            <label for="key-expiry" class="mm-form-label">Expiration</label>
-            <select id="key-expiry" v-model="expiryOption" class="mm-select">
-              <option value="never">No expiry (Never)</option>
-              <option value="30">30 days</option>
-              <option value="60">60 days</option>
-              <option value="90">90 days</option>
-              <option value="365">1 year</option>
-            </select>
-          </div>
-
-          <div class="mm-modal__actions" style="margin-top: 24px;">
+      <template #footer>
+        <div class="mm-modal__actions" style="display: flex; justify-content: flex-end; gap: 8px; width: 100%;">
+          <template v-if="newlyCreatedKey">
+            <button type="button" class="mm-btn mm-btn--secondary" @click="showCreateModal = false">Done</button>
+          </template>
+          <template v-else>
             <button type="button" class="mm-btn mm-btn--secondary" @click="showCreateModal = false">Cancel</button>
-            <button type="submit" class="mm-btn mm-btn--primary" :disabled="creating">
+            <button type="submit" form="create-api-key-form" class="mm-btn mm-btn--accent" :disabled="creating">
               {{ creating ? 'Generating…' : 'Generate Key' }}
             </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </template>
+        </div>
+      </template>
+    </MmBaseModal>
   </section>
 </template>
 
@@ -328,55 +328,13 @@ onMounted(load)
   margin-top: 4px;
 }
 
-.mm-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 16px;
-}
-
-.mm-modal {
-  background: var(--mm-surface);
-  border: 1px solid var(--mm-border);
-  border-radius: var(--mm-radius-lg);
-  width: 100%;
-  max-width: 480px;
-  padding: 20px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-}
-
-.mm-modal__head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.mm-modal__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.mm-modal__close {
-  background: transparent;
-  border: none;
-  color: var(--mm-muted);
-  cursor: pointer;
-  font-size: 16px;
-}
-
-.mm-form-group {
+.mm-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.mm-form-label {
+.mm-field__label {
   font-size: 13px;
   font-weight: 500;
   color: var(--mm-text);
@@ -389,7 +347,6 @@ onMounted(load)
   border-radius: var(--mm-radius-md);
   color: var(--mm-text);
   font-size: 14px;
-  width: 100%;
 }
 
 .mm-key-reveal {
@@ -407,11 +364,5 @@ onMounted(load)
   color: var(--mm-accent);
   font-family: monospace;
   font-size: 13px;
-}
-
-.mm-modal__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
 }
 </style>
