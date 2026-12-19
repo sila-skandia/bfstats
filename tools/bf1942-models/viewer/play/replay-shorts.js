@@ -226,13 +226,14 @@ const STYLE = `
 .rs-related-clip { color: var(--rf-ink); display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px;
   border: 1px solid transparent; border-radius: 5px; text-decoration: none; }
 .rs-related-clip:hover, .rs-related-clip:focus-visible { border-color: var(--rf-edge-strong); background: var(--rf-card); }
-.rs-related-image { display: grid; place-items: center; width: 48px; height: 32px; flex: none; border-radius: 4px;
+.rs-related-image { display: grid; place-items: center; width: 72px; height: 54px; flex: none; border-radius: 5px;
   position: relative; overflow: hidden; background: #11110d; }
 .rs-related-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.rs-related-image svg { position: relative; z-index: 1; color: white; filter: drop-shadow(0 1px 2px #000); }
+.rf-root .rs-related-image svg { width: 20px; height: 20px; position: relative; z-index: 1; color: white; filter: drop-shadow(0 1px 2px #000); }
 .rs-related-text { overflow: hidden; min-width: 0; }
-.rs-related-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rs-related-kind { display: block; color: var(--rf-muted); font-size: 10.5px; }
+.rs-related-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  line-height: 1.25; overflow: hidden; overflow-wrap: anywhere; text-wrap: balance; }
+.rs-related-kind { display: block; color: var(--rf-muted); font-size: 11.5px; margin-top: 2px; }
 .rs-related-more summary { cursor: pointer; padding: 4px; color: var(--rf-muted); }
 .rs-related-more summary:hover, .rs-related-more summary:focus-visible { color: var(--rf-ink); }
 .rs-related-list { max-height: min(210px, 45svh); overflow-y: auto; scrollbar-gutter: stable;
@@ -798,7 +799,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
       const list = el('div', 'rs-related-list');
       list.setAttribute('role', 'group');
       list.setAttribute('aria-label', 'More clips');
-      if (items.length > 6) list.tabIndex = 0;
+      if (items.length > 4) list.tabIndex = 0;
       list.append(...items.slice(1).map(link));
       more.append(el('summary', '', count(items.length - 1, 'more clip')), list);
       area.append(more);
