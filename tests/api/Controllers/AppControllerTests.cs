@@ -39,7 +39,8 @@ public class AppControllerTests
             _cacheService,
             logger,
             dbContext,
-            jsonOptions);
+            jsonOptions,
+            Substitute.For<api.Maintenance.IMaintenanceModeService>());
     }
 
     [Fact]

@@ -29,7 +29,6 @@ public record MaintenanceStatusResult(
 
 public sealed class MaintenanceModeService(
     IServiceScopeFactory scopeFactory,
-    ICacheService cacheService,
     ILogger<MaintenanceModeService> logger
 ) : IMaintenanceModeService, IDisposable
 {
@@ -98,7 +97,7 @@ public sealed class MaintenanceModeService(
                 await dbContext.SaveChangesAsync(ct);
 
                 // 2. Invalidate cache so all users see notice immediately
-                await cacheService.RemoveAsync(InitialDataCacheKey, ct);
+                await scope.ServiceProvider.GetRequiredService<ICacheService>().RemoveAsync(InitialDataCacheKey, ct);
 
                 // 3. Issue PRAGMA wal_checkpoint(TRUNCATE) to cleanly flush WAL into DB file
                 try
@@ -155,7 +154,7 @@ public sealed class MaintenanceModeService(
                 await dbContext.SaveChangesAsync(ct);
             }
 
-            await cacheService.RemoveAsync(InitialDataCacheKey, ct);
+            await scope.ServiceProvider.GetRequiredService<ICacheService>().RemoveAsync(InitialDataCacheKey, ct);
 
             return GetStatus();
         }
@@ -187,7 +186,7 @@ public sealed class MaintenanceModeService(
                     await dbContext.SaveChangesAsync(ct);
                 }
 
-                await cacheService.RemoveAsync(InitialDataCacheKey, ct);
+                await scope.ServiceProvider.GetRequiredService<ICacheService>().RemoveAsync(InitialDataCacheKey, ct);
             }
 
             return GetStatus();

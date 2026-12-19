@@ -1,4 +1,5 @@
 using api.Bflist;
+using api.Maintenance;
 using api.PlayerTracking;
 using api.Servers;
 using api.StatsCollectors;
@@ -162,6 +163,7 @@ public sealed class StatsCollectionBackgroundServiceTests : IDisposable
         return new StatsCollectionBackgroundService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             configuration,
+            Substitute.For<IMaintenanceModeService>(),
             logger);
     }
 
