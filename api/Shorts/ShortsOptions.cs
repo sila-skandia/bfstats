@@ -41,12 +41,10 @@ public record ShortsOptions
     /// <summary>A chunked upload not joined this long after its first part is swept by the prune.</summary>
     public int PartsMaxAgeHours { get; init; } = 24;
 
-    /// <summary>A Short this many days old or more is weighed for retention
-    /// (<c>POST /stats/shorts/prune</c>, run by the nightly Shorts job; the owner, 2026-11-11:
-    /// "for any short >= week old with 0-1 views we get rid of").</summary>
+    /// <summary>A BFV Short this many days old or more is weighed for retention.</summary>
     public int RetentionDays { get; init; } = 7;
 
-    /// <summary>A Short weighed for retention with this many views or fewer is taken down.</summary>
+    /// <summary>A BFV Short weighed for retention with this many views or fewer is taken down.</summary>
     public int RetentionMaxViews { get; init; } = 1;
 
     /// <summary>The ffmpeg that converts a studio share iPhones cannot play (VP9, Opus) to

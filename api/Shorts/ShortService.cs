@@ -22,7 +22,8 @@ public sealed class ShortService(
     IOptions<ShortsOptions> options,
     ILogger<ShortService> logger,
     IVideoFlattener? flattener = null,
-    IShortTranscoder? transcoder = null) : IShortService
+    IShortTranscoder? transcoder = null,
+    IOptions<RecordingsOptions>? recordingOptions = null) : IShortService
 {
     public const int DefaultDays = 7;
     /// <summary>Ten years: a player's or a server's page asks for all of them.</summary>
@@ -138,7 +139,7 @@ public sealed class ShortService(
             ? ShortDto.From(row)
             : null;
 
-    /// <summary>Pruned Shorts' keys too: a kill taken down for want of views is not filmed again.</summary>
+    /// <summary>Pruned Shorts' keys too: the nightly job skips a kill it already filmed.</summary>
     public async Task<ShortKeysDto> KeysAsync(string? recordingSlug, CancellationToken ct)
     {
         var slug = (recordingSlug ?? "").Trim();
@@ -178,56 +179,85 @@ public sealed class ShortService(
         return true;
     }
 
-    public async Task<ShortPruneDto> PruneUnwatchedAsync(bool dryRun, CancellationToken ct, string? game = null)
+    public async Task<ShortPruneDto> PruneAsync(bool dryRun, CancellationToken ct, string? game = null)
     {
         var limits = options.Value;
         var now = clock.GetCurrentInstant();
-        var cutoff = (now - Duration.FromDays(limits.RetentionDays)).ToUnixTimeMilliseconds();
-        // Never a creator's share (CreatorUserId set): that is a player's own clip from the
-        // studio, theirs to take down, not the render job's to tidy away.
-        var stale = await db.ReplayShorts
-            .Where(s => s.PrunedAt == null && s.CreatedAtMs <= cutoff && s.Views <= limits.RetentionMaxViews
-                && s.CreatorUserId == null && (game == null || s.Game == game)
-                // One somebody commented on or reacted to was watched, whatever its count says.
-                && s.CommentCount == 0 && !db.ReplayShortReactions.Any(r => r.ShortId == s.Id))
-            .OrderBy(s => s.CreatedAtMs)
-            .ToListAsync(ct);
-        var taken = new List<PrunedShortDto>(stale.Count);
-        foreach (var s in stale)
+        var eligible = db.ReplayShorts.Where(s => s.PrunedAt == null && s.CreatorUserId == null
+            && s.CommentCount == 0 && !db.ReplayShortReactions.Any(r => r.ShortId == s.Id));
+        var taken = new List<PrunedShortDto>();
+        Bf1942RetentionDto? bf1942 = null;
+        if (game is null or RecordingGames.Bf1942)
+        {
+            var target = (recordingOptions?.Value ?? new RecordingsOptions()).RetentionTargetBytes;
+            var before = await VolumeUsage.StoredBytesAsync(db, RecordingGames.Bf1942, ct);
+            var after = before;
+            if (target > 0 && before > target)
+            {
+                var oldest = await eligible.Where(s => s.Game == RecordingGames.Bf1942 && s.Kind != ShortKinds.Creator
+                        && s.VideoBytes + s.HdVideoBytes + s.LinkVideoBytes + s.PosterBytes > 0)
+                    .OrderBy(s => s.CreatedAtMs).ThenBy(s => s.Id).ToListAsync(ct);
+                foreach (var s in oldest)
+                {
+                    var size = s.VideoBytes + s.HdVideoBytes + s.LinkVideoBytes + s.PosterBytes;
+                    // Leave newer Shorts in place if removing the oldest did not succeed.
+                    if (!await TakeDownAsync(s)) break;
+                    after -= size;
+                    if (after <= target) break;
+                }
+            }
+            bf1942 = new Bf1942RetentionDto(target, before, after);
+            logger.LogInformation("BF1942 retention: {BeforeBytes} before, {AfterBytes} {Outcome}, target {TargetBytes}",
+                before, after, dryRun ? "projected" : "remaining", target);
+            if (after > target)
+                logger.LogWarning("BF1942 retention still needs to free {OverageBytes} bytes", after - target);
+        }
+
+        if (game is null or RecordingGames.Bfv)
+        {
+            // Battlefield Vietnam keeps its existing age and views policy.
+            var cutoff = (now - Duration.FromDays(limits.RetentionDays)).ToUnixTimeMilliseconds();
+            var stale = await eligible.Where(s => s.Game == RecordingGames.Bfv && s.CreatedAtMs <= cutoff
+                    && s.Views <= limits.RetentionMaxViews)
+                .OrderBy(s => s.CreatedAtMs).ThenBy(s => s.Id).ToListAsync(ct);
+            foreach (var s in stale)
+                await TakeDownAsync(s);
+        }
+
+        var swept = !dryRun && (game is null or RecordingGames.Bf1942)
+            ? storage.SweepStaleParts(TimeSpan.FromHours(limits.PartsMaxAgeHours)) : 0;
+        logger.LogInformation("Retention {Verb} {Count} Shorts and swept {Parts} unjoined parts",
+            dryRun ? "would take down" : "took down", taken.Count, swept);
+        return new ShortPruneDto(dryRun, taken, swept, game ?? "all", bf1942);
+
+        async Task<bool> TakeDownAsync(ReplayShort s)
         {
             var ageDays = Math.Round((now - s.CreatedAt).TotalDays, 1);
-            if (dryRun)
+            if (!dryRun)
             {
-                taken.Add(new PrunedShortDto(s.Slug, s.Kind, ageDays, s.Views));
-                continue;
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    storage.Of(s.Game).Delete(s.Slug);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(ex, "Retention could not remove Short {Slug}'s files; the next run tries again", s.Slug);
+                    return false;
+                }
+                // Keep the key so the nightly job does not film this Short again.
+                s.PrunedAt = now;
+                s.VideoBytes = 0;
+                s.HdVideoBytes = 0;
+                s.LinkVideoBytes = 0;
+                s.PosterBytes = 0;
+                await db.SaveChangesAsync(CancellationToken.None);
+                logger.LogInformation("Retention took down Short {Slug} ({Kind}), {AgeDays:0.0} days old with {Views} views",
+                    s.Slug, s.Kind, ageDays, s.Views);
             }
-            // A tombstone, not a delete: the row keeps its key, which /keys still names, so the
-            // nightly render job does not film the kill again. Its files go and its sizes are 0,
-            // so the volume's sum stops counting them.
-            try
-            {
-                storage.Of(s.Game).Delete(s.Slug);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                logger.LogWarning(ex, "Retention could not remove Short {Slug}'s files; the next run tries again", s.Slug);
-                continue;
-            }
-            s.PrunedAt = now;
-            s.VideoBytes = 0;
-            s.HdVideoBytes = 0;
-            s.LinkVideoBytes = 0;
-            s.PosterBytes = 0;
-            await db.SaveChangesAsync(ct);
             taken.Add(new PrunedShortDto(s.Slug, s.Kind, ageDays, s.Views));
-            logger.LogInformation("Retention took down Short {Slug} ({Kind}), {AgeDays:0.0} days old with {Views} views",
-                s.Slug, s.Kind, ageDays, s.Views);
+            return true;
         }
-        var swept = dryRun ? 0 : storage.SweepStaleParts(TimeSpan.FromHours(limits.PartsMaxAgeHours));
-        logger.LogInformation(
-            "Retention {Verb} {Count} Shorts {Days} days old or more with {MaxViews} views or fewer, and swept {Parts} unjoined parts",
-            dryRun ? "would take down" : "took down", taken.Count, limits.RetentionDays, limits.RetentionMaxViews, swept);
-        return new ShortPruneDto(dryRun, taken, swept);
     }
 
     public async Task<ShortDto?> SetPosterAsync(string slug, Stream body, CancellationToken ct)

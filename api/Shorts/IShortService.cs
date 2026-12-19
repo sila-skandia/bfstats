@@ -69,13 +69,10 @@ public interface IShortService
     /// <summary>Takes a Short down, row and files. False when there is none.</summary>
     Task<bool> DeleteAsync(string slug, CancellationToken ct);
 
-    /// <summary>Takes down every Short <see cref="ShortsOptions.RetentionDays"/> days old or more
-    /// with <see cref="ShortsOptions.RetentionMaxViews"/> views or fewer, except a creator's share:
-    /// its files go, and its row stays as a tombstone (<see cref="Models.ReplayShort.PrunedAt"/>)
-    /// whose key <see cref="KeysAsync"/> still names. Then sweeps the chunked uploads left
-    /// unjoined for <see cref="ShortsOptions.PartsMaxAgeHours"/>. On a dry run it only lists what
-    /// it would take, and sweeps nothing. Never runs by itself: the nightly Shorts job calls it.</summary>
-    Task<ShortPruneDto> PruneUnwatchedAsync(bool dryRun, CancellationToken ct, string? game = null);
+    /// <summary>Retains BF1942 Shorts within the shared recordings budget; Battlefield Vietnam
+    /// keeps its age and view rule. Keeps each pruned Short's key as a tombstone, and sweeps old
+    /// BF1942 upload parts. A dry run lists the removals and leaves the files and database alone.</summary>
+    Task<ShortPruneDto> PruneAsync(bool dryRun, CancellationToken ct, string? game = null);
 
     /// <summary>A Short's id and its views as counted so far, or null when there is none.</summary>
     Task<(int Id, int Views)?> WatchableAsync(string slug, CancellationToken ct);

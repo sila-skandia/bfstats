@@ -35,12 +35,52 @@ import { recordedAt, titled } from '../replay-open.js';
 import { loadMods, packWithLevel, servable, VANILLA } from '../mods.js';
 import { artCandidates, firstLoadable, isBlankFrame } from '../level-art.js';
 import { loadHudPaths } from '../hud-pack.js';
-import { createShorts } from './replay-shorts.js';
+import { createShorts, SHORTS_DAYS } from './replay-shorts.js';
 import { unrealBadge, unrealLink } from '../unreal-badge.js';
 import { reactionBar } from '../comment-reactions.js';
 import { BATTLEVIEW, DISCORD, remindToUpdate } from '../recorder-update.js';
 
 const PAGE_SIZE = 24;
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+const WEEK_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+
+/** The week a recording was shared. Grouped rounds use their newest share,
+ *  which is also the date the feed orders them by. */
+export function recordingWeeks(items) {
+  const weeks = new Map();
+  for (const item of items) {
+    const time = Date.parse(item.roundCard?.createdAt ?? item.createdAt);
+    const day = Math.floor(time / DAY_MS);
+    // 1970-01-01 UTC was a Thursday. Week starts are Monday UTC.
+    const start = Number.isFinite(day) ? (Math.floor((day + 3) / 7) * 7 - 3) * DAY_MS : null;
+    if (!weeks.has(start)) weeks.set(start, []);
+    weeks.get(start).push(item);
+  }
+  return weeks;
+}
+
+/** Index each Short under the displayed card for its exact source recording.
+ *  A grouped card owns clips from its lead and every visible perspective. */
+export function shortsByRecording(items, shorts) {
+  const owner = new Map();
+  for (const item of items) {
+    owner.set(item.slug, item.slug);
+    for (const member of item.round ?? []) {
+      if (!owner.has(member.slug)) owner.set(member.slug, item.slug);
+    }
+  }
+  const related = new Map();
+  const seen = new Set();
+  for (const short of shorts) {
+    const slug = owner.get(short.recordingSlug);
+    if (!slug || !short.slug || seen.has(short.slug)) continue;
+    seen.add(short.slug);
+    if (!related.has(slug)) related.set(slug, []);
+    related.get(slug).push(short);
+  }
+  return related;
+}
 
 /** What a recording's page says of its recorder (features/recording-source). */
 const SOURCE_NOTE = {
@@ -107,6 +147,8 @@ const STYLE = `
   background: var(--rf-khaki); color: var(--rf-khaki-ink); font: 800 12px/1 'Trebuchet MS', 'Segoe UI', sans-serif;
   letter-spacing: .16em; text-transform: uppercase; }
 .rf-head h1 { margin: 0; font: inherit; }
+.rf-head .rf-jump-shorts { border-radius: 12px; }
+.rf-head .rf-jump-shorts:focus-visible { outline-color: var(--rf-khaki-ink); }
 .rf-head .rf-count { font-weight: 700; letter-spacing: .08em; opacity: .7; }
 .rf-spacer { flex: 1 1 auto; }
 .rf-account { display: flex; align-items: center; gap: 6px; min-width: 0; font: 700 11px/1 'Trebuchet MS', 'Segoe UI', sans-serif;
@@ -233,8 +275,20 @@ const STYLE = `
 .rf-pick:hover { color: var(--rf-ink); text-decoration: underline; text-decoration-color: var(--rf-khaki); text-underline-offset: 3px; }
 .rf-pick:focus-visible { outline: 1px solid var(--rf-gold); outline-offset: 1px; }
 .rf-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px; }
+.rf-week + .rf-week { margin-top: 22px; }
+.rf-week-title { margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--rf-edge);
+  font-size: 12px; font-weight: 700; color: var(--rf-muted); }
 .rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px 14px; }
 .rf-card { display: flex; flex-direction: column; min-width: 0; }
+@media (min-width: 561px) {
+  @supports (grid-template-rows: subgrid) {
+    .rf-grid:has(.rs-related) { row-gap: 0; }
+    .rf-grid:has(.rs-related) > .rf-card {
+      display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 0; padding-bottom: 16px;
+    }
+    .rf-grid:has(.rs-related) > .rf-card > * { align-self: start; }
+  }
+}
 .rf-unreal { position: relative; }
 .rf-unreal > .rs-origin { position: absolute; top: 31px; left: 8px; z-index: 2; }
 .rf-take a.rs-origin-button, .rf-round-item a.rs-origin-button { flex: none; min-height: 20px; font-size: 9px; padding: 3px 5px; }
@@ -734,6 +788,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     page: 0,
     pages: 1,
     storage: null,
+    listShorts: [],
     loading: false,
     error: null,
     detail: null,       // the recording whose page is up
@@ -754,6 +809,9 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   const head = el('div', 'rf-head');
   const heading = el('h1', '', 'Recordings');
   const countEl = el('span', 'rf-count');
+  const jumpShorts = button('rf-jump-shorts', 'Shorts', () => shorts.jump(), 'play');
+  jumpShorts.title = 'Browse recent Shorts';
+  jumpShorts.hidden = true;
   const account = el('div', 'rf-account');
   const discord = el('a', 'rf-discord');
   discord.href = DISCORD;
@@ -769,7 +827,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   thanks.rel = 'noopener';
   thanks.title = 'The players who helped make the replays';
   thanks.innerHTML = `${icon('star')}<span>Thanks</span>`;
-  head.append(heading, countEl, el('span', 'rf-spacer'), thanks, discord, account);
+  head.append(heading, countEl, jumpShorts, el('span', 'rf-spacer'), thanks, discord, account);
   const bar = el('div', 'rf-bar');
   const sortSeg = el('div', 'rf-seg');
   sortSeg.setAttribute('role', 'group');
@@ -876,8 +934,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   rootEl.append(panel);
   document.body.append(rootEl);
 
-  // The week's Shorts (features/replay-shorts): a strip above the cards, and
-  // their player. They wait on the API the feed finds.
+  // Recent Shorts and the shared player for the feed's clip links.
   const shorts = createShorts({
     root,
     api: async () => { await start(); return state.api; },
@@ -885,6 +942,24 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     levelTitle: (mod, level) => artFor(mod, level).then(art => art.title),
     // Whom a comment on a Short goes up as, by default.
     playerName,
+    onBrowsePlayer: () => applyFilter({}),
+    onVisibility: visible => { jumpShorts.hidden = !visible; },
+    onRemove: slug => {
+      state.listShorts = state.listShorts.filter(short => short.slug !== slug);
+      for (const link of body.querySelectorAll(`.rs-related-clip[data-slug="${CSS.escape(slug)}"]`)) {
+        const area = link.closest('.rs-related');
+        const remaining = new Set([...area.querySelectorAll('.rs-related-clip')].map(clip => clip.dataset.slug));
+        const items = state.listShorts.filter(short => remaining.has(short.slug));
+        if (items.length) {
+          const next = shorts.related(items, area.getAttribute('aria-label'));
+          const more = next.querySelector('details');
+          if (more) more.open = Boolean(area.querySelector('details[open]'));
+          area.replaceWith(next);
+        } else {
+          area.remove();
+        }
+      }
+    },
   });
 
   // --- the API and who is signed in --------------------------------------------
@@ -962,14 +1037,14 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     state.listAs = readAs();
     try {
       const read = await Promise.all(Array.from({ length: pages }, (_, i) => state.api.list({
-        sort: state.sort, ...state.filter, page: i + 1, pageSize: PAGE_SIZE, signal: abort.signal,
+        sort: state.sort, ...state.filter, page: i + 1, pageSize: PAGE_SIZE, includeShorts: true, signal: abort.signal,
       })));
       if (abort !== listAbort) return;
       const items = [];
       for (const item of read.flatMap(page => page.items)) if (!items.some(o => o.slug === item.slug)) items.push(item);
       const last = read.at(-1);
       Object.assign(state, {
-        items, total: last.totalCount, recordings: last.recordingCount ?? last.totalCount,
+        items, listShorts: read.flatMap(page => page.shorts ?? []), total: last.totalCount, recordings: last.recordingCount ?? last.totalCount,
         page: last.page, pages: last.totalPages, storage: last.storage,
       });
     } catch (error) {
@@ -1055,8 +1130,8 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     commentsEl = null;
     body.scrollTop = 0;
     if (changed || !state.choices) loadChoices();
-    if (changed || !state.items.length) loadList(true);
-    else renderList();
+    if (changed || !state.items.length) return loadList(true);
+    renderList();
   }
 
   let listAbort = null;
@@ -1074,6 +1149,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     if (reset) {
       listAbort?.abort();
       state.items = [];
+      state.listShorts = [];
       state.page = 0;
       state.pages = 1;
     }
@@ -1086,11 +1162,12 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     const asked = readAs();
     try {
       const page = await state.api.list({
-        sort: state.sort, ...state.filter, page: state.page + 1, pageSize: PAGE_SIZE, signal: abort.signal,
+        sort: state.sort, ...state.filter, page: state.page + 1, pageSize: PAGE_SIZE, includeShorts: true, signal: abort.signal,
       });
       if (abort !== listAbort) return;
       state.listAs = reset || !state.items.length || state.listAs === asked ? asked : null;
       state.items = reset ? page.items : [...state.items, ...page.items.filter(i => !state.items.some(o => o.slug === i.slug))];
+      state.listShorts = reset ? page.shorts ?? [] : [...state.listShorts, ...(page.shorts ?? [])];
       state.total = page.totalCount;
       state.recordings = page.recordingCount ?? page.totalCount;
       state.page = page.page;
@@ -1208,10 +1285,16 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     bar.hidden = false;
     renderFilters();
     countEl.textContent = feedCount(state.total, state.recordings);
-    storageEl.textContent = state.storage ? `${size(state.storage.usedBytes)} of ${size(state.storage.quotaBytes)} used` : '';
+    const { usedBytes, quotaBytes, targetBytes } = state.storage ?? {};
+    const used = targetBytes && usedBytes >= 1024 ** 3 ? `${(usedBytes / 1024 ** 3).toFixed(1)} GB` : size(usedBytes);
+    storageEl.textContent = state.storage ? `${used} of ${size(targetBytes ?? quotaBytes)} used` : '';
+    storageEl.title = targetBytes
+      ? `Nightly cleanup aims for ${size(targetBytes)}. The hard storage limit is ${size(quotaBytes)}.`
+      : '';
     body.replaceChildren();
-    // The Shorts are the whole feed's week: not over a narrowed one.
-    if (!state.filter.server && !state.filter.uploader && !state.filter.source) shorts.place(body);
+    body.classList.remove('rs-browsing');
+    jumpShorts.hidden = true;
+    const showRecentShorts = !state.filter.server && !state.filter.uploader && !state.filter.source;
     if (state.error && !state.items.length) {
       const note = el('div', 'rf-note');
       note.append(el('p', 'rf-error', state.error), button('', 'Try again', () => loadList(true)));
@@ -1238,11 +1321,39 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
         el('p', '', 'Record a round with bf42plus and share it: everyone can watch it in 3D.'));
       if (state.api?.canWrite) note.append(button('primary', 'Share a recording', () => openShare(), 'upload'));
       body.append(note);
+      if (showRecentShorts) shorts.place(body, []);
       return;
     }
-    const grid = el('div', 'rf-grid');
-    for (const recording of state.items) grid.append(card(recording));
-    body.append(grid);
+
+    const related = shortsByRecording(state.items, state.listShorts);
+    const shown = [...related.values()].flat().map(short => short.slug);
+    const recordingGrid = items => {
+      const grid = el('div', 'rf-grid');
+      for (const item of items) grid.append(card(item, related.get(item.slug)));
+      return grid;
+    };
+    if (state.sort === 'views') {
+      body.append(recordingGrid(state.items));
+      if (showRecentShorts) shorts.place(body, shown);
+    } else {
+      const cutoff = Date.now() - SHORTS_DAYS * DAY_MS;
+      let placed = false;
+      let hasWeek = false;
+      for (const [start, items] of recordingWeeks(state.items)) {
+        // Place the last seven days' Shorts after the visible recordings of
+        // those weeks, above older weeks. Always lead with recordings.
+        if (showRecentShorts && !placed && hasWeek && (start === null || start + WEEK_MS <= cutoff)) {
+          shorts.place(body, shown);
+          placed = true;
+        }
+        const week = el('section', 'rf-week');
+        const title = start === null ? 'Date unavailable' : `Week of ${WEEK_DATE.format(start)}`;
+        week.append(el('h2', 'rf-week-title', title), recordingGrid(items));
+        body.append(week);
+        hasWeek = true;
+      }
+      if (showRecentShorts && !placed) shorts.place(body, shown);
+    }
     if (state.page < state.pages || state.loading) {
       const more = el('div', 'rf-more');
       const moreBtn = button('', state.loading ? 'Loading' : 'Show more', () => loadList(false));
@@ -1372,7 +1483,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
    * round is listed, and its recordings are listed under it, each to watch
    * alone or to open.
    */
-  function card(recording) {
+  function card(recording, related = []) {
     const round = roundCardOf(recording);
     const node = el('article', `rf-card${round ? ' rf-round-card' : ''}${cardHasServer(recording) ? ' rf-server' : ''}`);
     const info = el('div', 'rf-info');
@@ -1419,6 +1530,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       top = deck;
     }
     node.append(top, info);
+    if (related.length) node.append(shorts.related(related, round ? 'Shorts from this round' : 'Shorts from this recording'));
     return node;
   }
 
@@ -1647,6 +1759,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     const recording = state.detail;
     if (!recording) return;
     bar.hidden = true;
+    jumpShorts.hidden = true;
     body.replaceChildren();
     const page = el('article', 'rf-detail');
     const narrowed = state.filter.server || state.filter.uploader || state.filter.source;
@@ -2338,8 +2451,10 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     status.setAttribute('aria-live', 'polite');
     inner.append(input, drop, chosen, status);
     if (state.storage) {
-      inner.append(el('div', 'rf-storage',
-        `${size(state.storage.usedBytes)} of ${size(state.storage.quotaBytes)} shared so far.`));
+      const { usedBytes, targetBytes, quotaBytes } = state.storage;
+      inner.append(el('div', 'rf-storage', targetBytes
+        ? `${size(usedBytes)} shared. Nightly cleanup aims for ${size(targetBytes)}. Uploads stop at ${size(quotaBytes)}.`
+        : `${size(usedBytes)} of ${size(quotaBytes)} shared so far.`));
     }
 
     let picked = null;   // { recording, log, described }

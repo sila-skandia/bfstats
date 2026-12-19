@@ -1,13 +1,13 @@
 ---
 name: replay-shorts
-description: Make, publish and fix Replay Shorts, the 9:16 kill clips in the REPLAY feed's "Shorts this week" strip on play.bfstats.io. Use whenever the owner asks to generate, film, render, upload, publish, re-do or delete Shorts ("make a couple of Shorts", "generate a short of that kill", "the Shorts strip is empty", "re-render the Shorts after the camera fix"), when a Short looks wrong (bad framing, a wrong title, a washed-out poster, "null" in a title), or when changing the kill picker, the render runner, the Shorts API or the strip and player.
+description: Make, publish and fix Replay Shorts, the 9:16 kill clips on recording cards and in the REPLAY feed's "Recent Shorts" strip on play.bfstats.io. Use whenever the owner asks to generate, film, render, upload, publish, re-do or delete Shorts ("make a couple of Shorts", "generate a short of that kill", "the Shorts strip is empty", "re-render the Shorts after the camera fix"), when a Short looks wrong (bad framing, a wrong title, a washed-out poster, "null" in a title), or when changing the kill picker, the render runner, the Shorts API or the strip and player.
 ---
 
 # Replay Shorts
 
 A Short is one kill from a shared recording, filmed in the creator's Shorts
 look (1080x1920, bullet chase, grade, lower third), uploaded to the API and
-shown in the REPLAY tab's strip and full-screen player. The design and every
+shown with its source recording and in the recent strip and full-screen player. The design and every
 decision are in `features/replay-shorts/README.md` (read "As built" first);
 the frame-stepping measurements in `features/replay-shorts/CLOUD_RENDER_TEST.md`.
 
@@ -350,13 +350,13 @@ about.
   meshes. Measure frame times per round-cam state in the page before
   blaming sample rates.
 
-- **Retention: unwatched Shorts go after a week** (2026-11-12: "for any
-  short >= week old with 0-1 views we get rid of"; rolls too). The nightly
-  job runs `scripts/shorts-prune.mjs` after its uploads (`POST
-  /stats/shorts/prune`, as the Shorts job's admin sign-in; `--dry-run` lists and changes
-  nothing; `SHORTS_PRUNE=0` skips it). A player's studio share is never
-  pruned. A pruned Short stays as a tombstone (`PrunedAt`, files gone, bytes
-  0) so `/keys` still returns its kill and the runner never films it again.
+- **Retention uses the shared BF1942 storage target.** The nightly job runs
+  `scripts/shorts-prune.mjs` before and after its uploads. Once the combined
+  recordings and Shorts exceed 20 GiB, it takes the oldest generated Shorts
+  until usage fits. It keeps all recordings, creator shares, and Shorts with
+  comments or reactions. The API keeps each removal as a zero-byte tombstone
+  so `/keys` still returns its key and the runner skips filming it again.
+  `--dry-run` previews the removals and `SHORTS_PRUNE=0` skips the step.
   Never prune by hand outside the nightly unless the owner asks.
 - **Action rolls share the strip** (kind `roll`, 16:9, 4K plus an HD copy,
   `features/action-roll`): made by `scripts/action-roll.mjs`, not this

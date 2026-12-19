@@ -13,6 +13,10 @@ Built (2026-11-03): the picker, the render job, the API and the strip and
 player. Section 5 (the recording cards) is not done. The render job runs
 nightly on a machine with a GPU (`deploy/shorts-nightly/README.md`).
 
+Since 2026-12-19 the feed groups recordings by week and links Shorts
+to their source perspectives. The nightly job keeps BF1942 history up
+to a shared 20 GiB target. See **Retention** and **The strip and the player**.
+
 ## As built (2026-11-03)
 
 The design below is the plan; where the build differs, this section wins.
@@ -1151,28 +1155,25 @@ so they ride the Shorts API as kind `roll`:
   24 h (`PartsMaxAgeHours`) after their first one are swept by the prune
   below.
 
-**Retention.** The owner, 2026-11-11: "for any short >= week old with 0-1
-views we get rid of ... for these new rolls ... we can also delete them if
-they have 0-1 views >= week old". Retention runs from the nightly Shorts job,
-never by itself (the owner, 2026-11-12: "do the pruning via a re-usable job,
-it can sit in the short scheduled job"): nothing prunes on start-up or on a
-timer. The job calls `POST /stats/shorts/prune?dryRun=<bool>` with
-the Shorts job's admin sign-in (anonymous is 401, a signed-in non-admin 403;
-a BfvAdmin prunes Battlefield Vietnam's alone),
-which answers `{ dryRun, pruned: [{ slug, kind, ageDays, views }], partsSwept }`.
-Every Short whose `CreatedAt` is `RetentionDays` (7) or more ago with
-`RetentionMaxViews` (1) views or fewer loses its files (video, HD copy,
-poster), each one logged with its slug, kind, age and views, then a summary;
-the same run sweeps chunked uploads left unjoined `PartsMaxAgeHours` (24).
-`dryRun=true` lists what it would take and changes nothing, sweep included.
-A taken Short's row stays as a tombstone: `PrunedAt` set, its sizes 0 (so
-`VolumeUsage` stops counting it), left out of the list, detail, players,
-views and the share link, but its key still in `/stats/shorts/keys`, because
-the nightly runner skips the kills those keys name and reads recordings older
-than a week: a deleted row would free the key and the kill would be filmed
-again the next night. The delete endpoint still removes a row outright. A
-creator's share (`CreatorUserId` set) is never taken: it is a player's own
-clip.
+**Retention.** The nightly job checks BF1942 storage before filming with
+`POST /stats/shorts/prune?game=bf1942`. After uploads it calls the same
+endpoint without a game filter, which also runs BFV's existing cleanup.
+BF1942 keeps the full history while the combined total fits in 20 GiB
+(`Recordings__RetentionTargetBytes`). Above that, it removes the oldest
+eligible Shorts until usage fits. Recording files, server logs and covers
+count toward the target, and retention keeps them all. Creator shares and
+Shorts with comments or reactions also stay. The 25 GiB write ceiling gives
+uploads space between checks. If protected files alone exceed the target,
+the job reports the remaining overage. BFV keeps its separate 7-day,
+0–1-view policy, applied once after uploads.
+
+The job's admin sign-in authorizes the run. `dryRun=true` shows the proposed
+removals and the projected `bf1942.afterBytes` without writing anything.
+A live run also sweeps BF1942 chunked uploads left unjoined for
+`PartsMaxAgeHours` (24). Each pruned Short loses its main, HD and link videos
+and its poster. Its database row keeps `PrunedAt` and the key under
+`/stats/shorts/keys`, so the job skips filming it again. The delete endpoint
+still removes a row outright.
 
 ### Rolls in the strip (2026-11-12)
 
@@ -1425,8 +1426,8 @@ sign-in tokens, scoped to `shorts:write`.
 `Short`: slug, recording id, kill time, kind, killer, victim, weapon,
 vehicles, distance, length, created at, views. Files go on the recordings
 volume beside the recordings (`shorts/<slug>.mp4`). At ~15 s of 1080x1920
-H.264 at 6 Mbit/s a Short is ~11 MB; 20 a week is ~220 MB a week, so keep
-8 weeks and prune older ones unless pinned.
+H.264 at 6 Mbit/s a Short is ~11 MB; 20 a week is ~220 MB a week.
+The shared storage target determines how many weeks fit.
 
 A Short's title is written from its facts: `Mustang downs BF109 · 2 km up`,
 `Tiger kills Sherman at 180 m`, `412 m K98 shot on Bocage`. Names are
@@ -1488,9 +1489,16 @@ made it, and refusing lost their edit). Instead:
 
 ## 4. The strip and the player
 
-**The strip** sits at the top of REPLAY, above the recordings: "Shorts this
-week", a row of 9:16 cards that scrolls sideways (scroll-snap, arrows on
-desktop). A card is the poster, its kind as a small badge, the title over
+**Clips from a round** (2026-12-19) appear under its recordings card,
+even for a filtered feed or clips older than seven days. The first clip
+is visible and the rest expand in place. The player steps through just
+these clips. The API matches the exact recording slug for each perspective.
+
+**Recent Shorts** sits below the latest weeks on REPLAY. It covers the
+last seven days and skips clips already linked to a visible recording.
+The header's Shorts button jumps there. Browse all recent Shorts shows
+the full row and filters, hiding inline clips until Done browsing. The
+row scrolls sideways (scroll-snap, arrows on desktop). A card is the poster, its kind as a small badge, the title over
 the bottom in two lines, and its views. A muted preview plays on hover.
 
 **The player** opens on a click: one Short per screen, full height,

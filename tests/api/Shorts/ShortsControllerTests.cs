@@ -1127,8 +1127,35 @@ public sealed class ShortsControllerTests : IDisposable
         Assert.Equal($"/stats/shorts/{dto.Slug}.link.mp4?v=30", link.LinkVideoUrl);
     }
 
+    [Theory]
+    [InlineData(0, 25, 20)]
+    [InlineData(-1, 25, 20)]
+    [InlineData(20, 18, 18)]
+    [InlineData(15, 25, 15)]
+    public void RetentionTarget_RespectsTheWriteCeilingAndRejectsNonpositiveSettings(
+        int targetGiB, int quotaGiB, int expectedGiB)
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var options = new RecordingsOptions { QuotaBytes = quotaGiB * GiB, RetentionTargetBytes = targetGiB * GiB };
+        Assert.Equal(expectedGiB * GiB, options.RetentionTargetBytes);
+    }
+
     [Fact]
-    public async Task Retention_TakesDownTheUnwatchedWeekOld_KeepsTheWatchedTheYoungAndCreatorsShares()
+    public async Task Retention_UnderBudget_KeepsOldUnwatchedShorts()
+    {
+        var clip = await UploadAsync();
+        clock.Now += Duration.FromDays(180);
+
+        var dry = Value<ShortPruneDto>(await Controller(RenderJob).Prune(true));
+
+        Assert.Empty(dry.Pruned);
+        Assert.True(File.Exists(storage.VideoPath(clip.Slug)));
+        Assert.Equal(20L * 1024 * 1024 * 1024, dry.Bf1942!.TargetBytes);
+        Assert.Equal(dry.Bf1942.BeforeBytes, dry.Bf1942.AfterBytes);
+    }
+
+    [Fact]
+    public async Task Retention_OnlyPrunesTheOldestGeneratedShortsNeededToMeetBudget()
     {
         db.Users.Add(new User { Id = 7, Email = "creator@example.com" });
         db.Recordings.Add(new Recording { Slug = RecordingSlug, UploaderUserId = 7 });
@@ -1136,11 +1163,13 @@ public sealed class ShortsControllerTests : IDisposable
         await db.SaveChangesAsync();
         var unseen = await UploadAsync(Meta(killTime: 1, kind: ShortKinds.Roll), Mp4Of(30));
         var once = await UploadAsync(Meta(killTime: 2));
+        Assert.IsType<OkObjectResult>((await PosterBody(Controller(RenderJob), Mp4Of(30))
+            .ReplaceVideo(unseen.Slug, "link", null, default)).Result);
         var twice = await UploadAsync(Meta(killTime: 3));
         var share = Assert.IsType<ShortDto>(Assert.IsType<CreatedAtActionResult>((await ShareAsync(ShareMeta(), User(false))).Result).Value);
         clock.Now += Duration.FromDays(1);
         var young = await UploadAsync(Meta(killTime: 4));
-        await db.ReplayShorts.Where(s => s.Slug == once.Slug).ExecuteUpdateAsync(set => set.SetProperty(s => s.Views, 1));
+        await db.ReplayShorts.Where(s => s.Slug == once.Slug).ExecuteUpdateAsync(set => set.SetProperty(s => s.Views, 100));
         await db.ReplayShorts.Where(s => s.Slug == twice.Slug).ExecuteUpdateAsync(set => set.SetProperty(s => s.Views, 2));
         db.ChangeTracker.Clear();
 
@@ -1148,22 +1177,30 @@ public sealed class ShortsControllerTests : IDisposable
         clock.Now += Duration.FromDays(6);
         Assert.Equal(StatusCodes.Status200OK, await SendPart("staleupload000002", 0, Mp4Of(20)));
         File.SetLastWriteTimeUtc(storage.PartPath("staleupload000002", 0), DateTime.UtcNow.AddHours(-25));
+        var target = new RecordingsOptions().RetentionTargetBytes;
+        var removableBytes = (Mp4.Length + 30 + 30 + Jpeg.Length) + (Mp4.Length + Jpeg.Length);
+        var fileBytes = target + removableBytes - await VolumeUsage.StoredBytesAsync(db, default) - 160;
+        await db.Recordings.ExecuteUpdateAsync(set => set.SetProperty(r => r.RecordingBytes, fileBytes)
+            .SetProperty(r => r.ServerLogBytes, 100).SetProperty(r => r.ThumbnailBytes, 60));
         var before = await VolumeUsage.StoredBytesAsync(db, default);
+        Assert.Equal(target + removableBytes, before);
 
         // A dry run lists what it would take, and changes nothing.
-        var dry = Value<ShortPruneDto>(await Controller(RenderJob).Prune(dryRun: true, default));
+        var dry = Value<ShortPruneDto>(await Controller(RenderJob).Prune(dryRun: true));
         Assert.True(dry.DryRun);
-        Assert.Equal([(unseen.Slug, ShortKinds.Roll, 7.0, 0), (once.Slug, ShortKinds.AirToAir, 7.0, 1)],
+        Assert.Equal([(unseen.Slug, ShortKinds.Roll, 7.0, 0), (once.Slug, ShortKinds.AirToAir, 7.0, 100)],
             dry.Pruned.Select(p => (p.Slug, p.Kind, p.AgeDays, p.Views)).ToList());
+        Assert.Equal(new Bf1942RetentionDto(target, before, target), dry.Bf1942);
         Assert.Equal(0, dry.PartsSwept);
         Assert.Equal(0, await db.ReplayShorts.CountAsync(s => s.PrunedAt != null));
         Assert.True(File.Exists(storage.HdVideoPath(unseen.Slug)));
         Assert.Single(storage.Parts("staleupload000002"));
         Assert.Equal(before, await VolumeUsage.StoredBytesAsync(db, default));
 
-        var run = Value<ShortPruneDto>(await Controller(RenderJob).Prune(dryRun: false, default));
+        var run = Value<ShortPruneDto>(await Controller(RenderJob).Prune(dryRun: false));
         Assert.False(run.DryRun);
         Assert.Equal(dry.Pruned, run.Pruned);
+        Assert.Equal(dry.Bf1942, run.Bf1942);
         Assert.Equal(1, run.PartsSwept);
         Assert.Empty(storage.Parts("staleupload000002"));
         db.ChangeTracker.Clear();
@@ -1171,8 +1208,11 @@ public sealed class ShortsControllerTests : IDisposable
         // Tombstones: the rows stay, pruned and weighing nothing, their keys still in /keys.
         var pruned = await db.ReplayShorts.AsNoTracking().Where(s => s.PrunedAt != null).ToListAsync();
         Assert.Equal(new[] { unseen.Slug, once.Slug }.Order(), pruned.Select(s => s.Slug).Order());
-        Assert.All(pruned, s => Assert.Equal((clock.Now, 0L, 0L, 0L), (s.PrunedAt!.Value, s.VideoBytes, s.HdVideoBytes, s.PosterBytes)));
-        Assert.Equal(before - (Mp4.Length + 30 + Jpeg.Length) - (Mp4.Length + Jpeg.Length), await VolumeUsage.StoredBytesAsync(db, default));
+        Assert.All(pruned, s => Assert.Equal((clock.Now, 0L, 0L, 0L, 0L),
+            (s.PrunedAt!.Value, s.VideoBytes, s.HdVideoBytes, s.LinkVideoBytes, s.PosterBytes)));
+        Assert.Equal(target, await VolumeUsage.StoredBytesAsync(db, default));
+        var recording = await db.Recordings.AsNoTracking().SingleAsync();
+        Assert.Equal((fileBytes, 100L, 60L), (recording.RecordingBytes, recording.ServerLogBytes, recording.ThumbnailBytes));
         var keys = Value<ShortKeysDto>(await Controller().Keys(RecordingSlug, default)).Keys;
         Assert.Contains(unseen.Key, keys);
         Assert.Contains(once.Key, keys);
@@ -1202,10 +1242,11 @@ public sealed class ShortsControllerTests : IDisposable
 
         Assert.False(File.Exists(storage.VideoPath(unseen.Slug)));
         Assert.False(File.Exists(storage.HdVideoPath(unseen.Slug)));
+        Assert.False(File.Exists(storage.LinkVideoPath(unseen.Slug)));
         Assert.False(File.Exists(storage.PosterPath(unseen.Slug)));
         Assert.False(File.Exists(storage.VideoPath(once.Slug)));
         Assert.True(File.Exists(storage.VideoPath(share.Slug)));
-        Assert.Empty((await service.PruneUnwatchedAsync(dryRun: false, default)).Pruned);
+        Assert.Empty((await service.PruneAsync(dryRun: false, default)).Pruned);
     }
 
     [Fact]
@@ -1214,16 +1255,15 @@ public sealed class ShortsControllerTests : IDisposable
         await UploadAsync();
         clock.Now += Duration.FromDays(8);
 
-        Assert.Equal(StatusCodes.Status401Unauthorized, Assert.IsType<ObjectResult>((await Controller().Prune(false, default)).Result).StatusCode);
+        Assert.Equal(StatusCodes.Status401Unauthorized, Assert.IsType<ObjectResult>((await Controller().Prune(false)).Result).StatusCode);
         Assert.Equal(StatusCodes.Status401Unauthorized,
-            Assert.IsType<ObjectResult>((await KeyOnly().Prune(false, default)).Result).StatusCode);
+            Assert.IsType<ObjectResult>((await KeyOnly().Prune(false)).Result).StatusCode);
         Assert.Equal(StatusCodes.Status403Forbidden,
-            Assert.IsType<ObjectResult>((await Controller(user: User(false)).Prune(false, default)).Result).StatusCode);
+            Assert.IsType<ObjectResult>((await Controller(user: User(false)).Prune(false)).Result).StatusCode);
         Assert.Equal(0, await db.ReplayShorts.CountAsync(s => s.PrunedAt != null));
 
-        Assert.Single(Value<ShortPruneDto>(await Controller(user: User(true)).Prune(true, default)).Pruned);
-        // The render job's app sign-in prunes every game's, as any admin does.
-        Assert.Single(Value<ShortPruneDto>(await Controller(RenderJob).Prune(true, default)).Pruned);
+        Assert.NotNull(Value<ShortPruneDto>(await Controller(user: User(true)).Prune(true)).Bf1942);
+        Assert.NotNull(Value<ShortPruneDto>(await Controller(RenderJob).Prune(true)).Bf1942);
 
         ShortsController KeyOnly()
         {
@@ -1231,6 +1271,33 @@ public sealed class ShortsControllerTests : IDisposable
             c.Request.Headers["X-Shorts-Key"] = "render-job-key";
             return c;
         }
+    }
+
+    [Fact]
+    public async Task Prune_BfvKeepsItsOwnAgeAndViewsPolicy_AndIsExcludedFromBf1942()
+    {
+        var admin = await UserWithRoleAsync(AppRoles.BfvAdmin, "bfv-admin@example.com");
+        await SeedRecordingAsync(RecordingGames.Bfv, admin.Id);
+        var uploader = Controller(user: SignedIn(admin));
+        await Body(uploader, Meta());
+        var clip = Assert.IsType<ShortDto>(Assert.IsType<CreatedAtActionResult>(
+            (await uploader.Upload(default)).Result).Value);
+        clock.Now += Duration.FromDays(7);
+
+        var bf1942 = Value<ShortPruneDto>(await Controller(RenderJob).Prune(true, game: RecordingGames.Bf1942));
+        Assert.Empty(bf1942.Pruned);
+        Assert.Equal(RecordingGames.Bf1942, bf1942.Scope);
+        Assert.Equal(0L, bf1942.Bf1942!.BeforeBytes);
+        var denied = (await Controller(user: SignedIn(admin)).Prune(true, game: RecordingGames.Bf1942)).Result;
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(denied).StatusCode);
+        var bfv = Value<ShortPruneDto>(await Controller(user: SignedIn(admin)).Prune(true));
+        Assert.Null(bfv.Bf1942);
+        Assert.Equal(RecordingGames.Bfv, bfv.Scope);
+        Assert.Equal(clip.Slug, Assert.Single(bfv.Pruned).Slug);
+        var both = Value<ShortPruneDto>(await Controller(RenderJob).Prune(true));
+        Assert.Equal("all", both.Scope);
+        Assert.NotNull(both.Bf1942);
+        Assert.Equal(clip.Slug, Assert.Single(both.Pruned).Slug);
     }
 
     private async Task<int?> SendPart(string upload, int index, byte[] bytes)

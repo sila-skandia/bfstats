@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using api.PlayerTracking;
 using api.Recordings.Models;
+using api.Shorts.Models;
 using api.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
@@ -21,7 +22,7 @@ public interface IRecordingService
     /// rename or delete it (<see cref="RecordingSummaryDto.CanManage"/>), and each recording of a
     /// round likewise.</summary>
     Task<PagedRecordingsDto> ListAsync(
-        string? sort, int page, int pageSize, RecordingFilter filter, RecordingActor? actor, CancellationToken ct);
+        string? sort, int page, int pageSize, RecordingFilter filter, RecordingActor? actor, CancellationToken ct, bool includeShorts = false);
 
     /// <summary>The servers and uploaders the feed can be narrowed to. Each list is counted
     /// within the other's filter and not its own, so the one picked keeps its neighbours.</summary>
@@ -114,7 +115,7 @@ public sealed class RecordingService(
     /// when one of its recordings would show on its own, and then shows it whole.
     /// </summary>
     public async Task<PagedRecordingsDto> ListAsync(
-        string? sort, int page, int pageSize, RecordingFilter filter, RecordingActor? actor, CancellationToken ct)
+        string? sort, int page, int pageSize, RecordingFilter filter, RecordingActor? actor, CancellationToken ct, bool includeShorts = false)
     {
         page = Math.Max(1, page);
         pageSize = pageSize is < 1 or > MaxPageSize ? DefaultPageSize : pageSize;
@@ -144,8 +145,25 @@ public sealed class RecordingService(
             page,
             pageSize,
             Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)),
-            new RecordingStorageDto(used, filter.Game == RecordingGames.Bf1942 ? options.Value.QuotaBytes : options.Value.BfvQuotaBytes),
-            recordings);
+            filter.Game == RecordingGames.Bf1942
+                ? new RecordingStorageDto(used, options.Value.QuotaBytes, options.Value.RetentionTargetBytes)
+                : new RecordingStorageDto(used, options.Value.BfvQuotaBytes),
+            recordings,
+            includeShorts ? await ShortsForPageAsync(rows, filter.Game, ct) : null);
+    }
+
+    // Query the public perspectives on this page together. Clips can be filmed
+    // weeks after the round and any perspective can be the source.
+    private async Task<IReadOnlyList<ShortDto>> ShortsForPageAsync(
+        List<Recording> recordings, string game, CancellationToken ct)
+    {
+        if (recordings.Count == 0) return [];
+        var sources = recordings.Select(r => r.Slug).ToArray();
+        var clips = await db.ReplayShorts.AsNoTracking()
+            .Where(s => s.Game == game && s.PrunedAt == null && sources.Contains(s.RecordingSlug))
+            .OrderByDescending(s => s.CreatedAtMs).ThenByDescending(s => s.Id)
+            .ToListAsync(ct);
+        return [.. clips.Select(ShortDto.From)];
     }
 
     /// <summary>A page of the whole feed's cards, from the cards the triggers keep

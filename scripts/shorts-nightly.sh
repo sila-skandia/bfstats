@@ -38,6 +38,18 @@ if pgrep -f 'headless_shell|chrome.*--headless' > /dev/null; then
 fi
 
 cd "$REPO"
+
+# Start by recovering any space left over target by a missed or interrupted night.
+retention() {
+  if [[ ${SHORTS_PRUNE:-1} == 1 ]]; then
+    local stage=$1
+    shift
+    echo "--- retention $stage ---"
+    node scripts/shorts-prune.mjs "$@" || echo "the prune failed (exit $?)"
+  fi
+}
+retention "before filming" --game=bf1942
+
 # A Mac has no Playwright Chromium: drive the installed Google Chrome.
 EXTRA=()
 [[ $(uname) == Darwin ]] && EXTRA=(--channel=chrome)
@@ -157,16 +169,6 @@ if [[ ${ROLL_WEEKLY:-0} == 1 && ! -e $ROLL_STAMP ]]; then
   find "$HOME/.cache/bfstats-roll" -maxdepth 2 -path '*/weekly-*' -name '*.mp4' -mtime +14 -delete 2>/dev/null || true
 fi
 
-# Retention (the owner, 2026-11-12: "for any short >= week old with 0-1 views
-# we get rid of", rolls too; "do the pruning via a re-usable job, it can sit
-# in the short scheduled job"): after tonight's uploads, every Short and roll
-# 7 days old or more with 0 or 1 views goes, a player's own share excepted.
-# SHORTS_PRUNE=0 skips it.
-if [[ ${SHORTS_PRUNE:-1} == 1 ]]; then
-  echo "--- retention ---"
-  node scripts/shorts-prune.mjs || echo "the prune failed (exit $?)"
-fi
-
 # Colour range (2026-11-18): every video goes out at TV range, which Reddit's
 # upload needs. The runners encode it so; a player's studio share is whatever
 # their browser wrote, so re-encode anything still full range.
@@ -175,6 +177,9 @@ if [[ ${SHORTS_COLOUR:-1} == 1 ]]; then
   echo "--- colour range ---"
   node scripts/shorts-colour.mjs || echo "the colour pass failed (exit $?)"
 fi
+
+# Bring BF1942 back to the shared target and run the usual BFV cleanup once.
+retention "after uploads"
 
 # Keep two weeks of filmed videos on disk; the API has the uploaded copies.
 # The meta files stay: a meta.rejected.json keeps a turned-down kill unfilmed.

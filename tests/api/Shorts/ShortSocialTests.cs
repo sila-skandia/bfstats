@@ -80,6 +80,7 @@ public sealed class ShortSocialTests : IDisposable
             Weapon = "M2",
             Level = "midway",
             Mod = "bf1942",
+            VideoBytes = 10,
             CreatedAt = clock.GetCurrentInstant(),
             CreatedAtMs = clock.GetCurrentInstant().ToUnixTimeMilliseconds(),
             CreatorUserId = creatorUserId,
@@ -222,10 +223,12 @@ public sealed class ShortSocialTests : IDisposable
         clock.Now += Duration.FromDays(8);
         db.ChangeTracker.Clear();
 
-        var shorts = new ShortService(db, null!, clock, MsOptions.Create(new ShortsOptions()), NullLogger<ShortService>.Instance);
-        var pruned = await shorts.PruneUnwatchedAsync(dryRun: true, default);
+        var shorts = new ShortService(db, null!, clock, MsOptions.Create(new ShortsOptions()), NullLogger<ShortService>.Instance,
+            recordingOptions: MsOptions.Create(new RecordingsOptions { RetentionTargetBytes = 1 }));
+        var pruned = await shorts.PruneAsync(dryRun: true, default);
         // The share is a creator's and never pruned; the reacted-to and commented-on ones stay.
         Assert.Equal([quiet.Slug], pruned.Pruned.Select(p => p.Slug).ToList());
+        Assert.Equal(new Bf1942RetentionDto(1, 40, 30), pruned.Bf1942);
     }
 
     [Fact]

@@ -11,12 +11,24 @@ public record RecordingsOptions
     private const long MiB = 1024L * 1024;
     private const long GiB = 1024 * MiB;
 
-    /// <summary>The directory the files go in. Production: the host root volume's PV, mounted
+    /// <summary>The directory the files go in. Production: the data disk's recordings directory, mounted
     /// at <c>/mnt/recordings</c>. Empty means a <c>bfstats-recordings</c> folder in the temp dir.</summary>
     public string Path { get; init; } = "";
 
-    /// <summary>Every shared file together, gzipped, may take no more than this.</summary>
+    /// <summary>Hard write ceiling for BF1942 recordings and Shorts, allowing a nightly batch
+    /// to upload before retention brings usage back down.</summary>
     public long QuotaBytes { get; init; } = 25 * GiB;
+
+    private const long DefaultRetentionTargetBytes = 20 * GiB;
+    private long retentionTargetBytes = DefaultRetentionTargetBytes;
+
+    /// <summary>Combined BF1942 recordings and Shorts usage that nightly retention aims to keep.
+    /// A nonpositive value uses the default; the target cannot exceed the write ceiling.</summary>
+    public long RetentionTargetBytes
+    {
+        get => Math.Min(retentionTargetBytes > 0 ? retentionTargetBytes : DefaultRetentionTargetBytes, QuotaBytes);
+        init => retentionTargetBytes = value;
+    }
 
     /// <summary>One recording as stored (gzipped). Cloudflare refuses a request body over
     /// 100 MB, which caps what a browser can send in any case.</summary>
@@ -34,8 +46,7 @@ public record RecordingsOptions
     public long MaxServerLogRawBytes { get; init; } = 256 * MiB;
 
     /// <summary>The volume keeps at least this much free, and at least
-    /// <see cref="MinFreeFraction"/> of itself: it is the node's root disk, where the kubelet
-    /// garbage-collects images at 85% and evicts pods at 90%.</summary>
+    /// <see cref="MinFreeFraction"/> of itself, for the databases and other files on the shared data disk.</summary>
     public long MinFreeBytes { get; init; } = 8 * GiB;
 
     public double MinFreeFraction { get; init; } = 0.15;

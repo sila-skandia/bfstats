@@ -164,6 +164,10 @@ public sealed class RecordingServiceTests : IDisposable
 
         Assert.Equal(before + 7_050_000, after);
         Assert.Equal(after, page.Storage.UsedBytes);
+        Assert.Equal(20L << 30, page.Storage.TargetBytes);
+        Assert.Equal(25L << 30, page.Storage.QuotaBytes);
+        var bfv = await fixture.Service.ListAsync(null, 1, 24, RecordingFilter.None with { Game = RecordingGames.Bfv }, null, default);
+        Assert.Null(bfv.Storage.TargetBytes);
     }
 
     /// <summary>Gives a recording these players, in its list and in the rows a player's page finds it by.</summary>

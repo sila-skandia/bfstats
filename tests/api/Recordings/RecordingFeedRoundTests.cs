@@ -1,5 +1,6 @@
 using api.Recordings;
 using api.Recordings.Models;
+using api.Shorts.Models;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using SixLabors.ImageSharp;
@@ -49,6 +50,42 @@ public sealed class RecordingFeedRoundTests : IDisposable
 
     private Task SetAsync(string slug, int views) =>
         fixture.Db.Recordings.Where(r => r.Slug == slug).ExecuteUpdateAsync(set => set.SetProperty(r => r.ViewCount, views));
+
+    [Fact]
+    public async Task ShortsFollowTheVisiblePerspectivesOnThisPageOnly()
+    {
+        var otherPage = await SingleAsync("older");
+        var (first, second) = await RoundAsync(31, "Wake");
+        var created = fixture.Clock.Now - Duration.FromDays(42);
+        ReplayShort Clip(string slug, string source) => new()
+        {
+            Slug = slug, Key = slug, RecordingSlug = source, Kind = "sniper",
+            CreatedAt = created, CreatedAtMs = created.ToUnixTimeMilliseconds(),
+            VideoBytes = 100, PosterBytes = 10,
+        };
+        var removed = Clip("aaaaaaaaaa", first.Slug);
+        removed.PrunedAt = fixture.Clock.Now;
+        var otherGame = Clip("bbbbbbbbbb", second.Slug);
+        otherGame.Game = RecordingGames.Bfv;
+        fixture.Db.ReplayShorts.AddRange(removed, otherGame, Clip("cccccccccc", otherPage.Slug),
+            Clip("dddddddddd", first.Slug), Clip("eeeeeeeeee", second.Slug));
+        await fixture.Db.SaveChangesAsync();
+
+        Assert.Null((await ListAsync()).Shorts);
+        Task<PagedRecordingsDto> Page(int page) =>
+            fixture.Service.ListAsync(null, page, 1, RecordingFilter.None, null, default, includeShorts: true);
+        var wake = await Page(1);
+        Assert.Equal(["eeeeeeeeee", "dddddddddd"], wake.Shorts!.Select(s => s.Slug));
+        Assert.Equal("cccccccccc", Assert.Single((await Page(2)).Shorts!).Slug);
+        Assert.Empty((await Page(3)).Shorts!);
+
+        await fixture.Db.Recordings.Where(r => r.Slug == first.Slug)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.Visibility, RecordingVisibility.Unlisted));
+        Assert.Equal("eeeeeeeeee", Assert.Single((await Page(1)).Shorts!).Slug);
+        await fixture.Db.Recordings.Where(r => r.Slug == second.Slug)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.FileMissing, true));
+        Assert.Equal("cccccccccc", Assert.Single((await Page(1)).Shorts!).Slug);
+    }
 
     [Fact]
     public async Task ARoundIsOneCard_PagedCountedAndOrderedAsOne()

@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using api.Shorts.Models;
+
 namespace api.Recordings.Models;
 
 /// <summary>A page of the feed. Each item is a card (features/replay-feed, "Rounds"): a
@@ -11,4 +14,6 @@ public record PagedRecordingsDto(
     int PageSize,
     int TotalPages,
     RecordingStorageDto Storage,
-    int RecordingCount = 0);
+    int RecordingCount = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<ShortDto>? Shorts = null);

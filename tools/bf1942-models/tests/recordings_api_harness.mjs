@@ -136,7 +136,7 @@ await client.filters();
 await client.list({ source: 'server' });
 await client.filters({ source: 'client' });
 results.filtered = {
-  asked,
+  asked: [...asked],
   href: feed.feedHref({ server: 'MoonGamers.com | Est. 2004', uploader: 'Rut' }),
   hrefAll: feed.feedHref({ server: '', uploader: '' }),
   of: feed.feedFilterOf(new URLSearchParams('tab=replay&server=+Moon%20Gamers+&uploader=')),
@@ -379,6 +379,33 @@ const reactions = await imp('comment-reactions.js');
       { kind: 'haha', count: 1, mine: false }, { kind: 'haha', count: 4, mine: false }, { kind: 'rip', count: 0 },
     ].map(reactions.reactionWho),
     glyphs: reactions.REACTIONS.every(r => reactions.reactionGlyph(r.kind).includes('<path') || reactions.reactionGlyph(r.kind).includes('<circle')),
+  };
+}
+
+// Group by the card's date, and pin clips to exact source perspectives.
+{
+  const cards = [
+    { slug: 'round-lead', createdAt: '2026-12-13T23:30:00Z',
+      roundCard: { createdAt: '2026-12-14T00:20:00Z' },
+      round: [{ slug: 'round-lead' }, { slug: 'round-member' }] },
+    { slug: 'new', createdAt: '2026-12-13T23:30:00-01:00' },
+    { slug: 'old', createdAt: '2026-12-13T23:59:59Z' },
+    { slug: 'missing-date' },
+  ];
+  const clips = [
+    { slug: 'member-clip', recordingSlug: 'round-member' },
+    { slug: 'lead-clip', recordingSlug: 'round-lead' },
+    { slug: 'member-clip', recordingSlug: 'round-member' },
+    { slug: 'old-clip', recordingSlug: 'old' },
+    { slug: 'standalone', recordingSlug: 'other-round' },
+  ];
+  await client.list({ page: 2, includeShorts: true });
+  results.weeklyFeed = {
+    requested: new URL(asked.at(-1)).searchParams.get('includeShorts'),
+    weeks: [...feed.recordingWeeks(cards)].map(([start, items]) =>
+      [start === null ? null : new Date(start).toISOString().slice(0, 10), items.map(item => item.slug)]),
+    related: [...feed.shortsByRecording(cards, clips)].map(([owner, items]) =>
+      [owner, items.map(item => item.slug)]),
   };
 }
 

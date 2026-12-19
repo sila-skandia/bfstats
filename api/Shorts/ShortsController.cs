@@ -280,17 +280,19 @@ public class ShortsController(
         return await shorts.FlattenVideoAsync(clean, ct) is { } dto ? Ok(dto) : NotFound();
     }
 
-    /// <summary>Retention, for the nightly Shorts job (never by itself): takes down the Shorts a
-    /// week old or more with 0-1 views, leaving their rows as tombstones whose keys
-    /// <c>/keys</c> still names, and sweeps chunked uploads left unjoined a day. With
-    /// <c>dryRun=true</c> it lists what it would take and changes nothing. For the key or an
-    /// admin, as the upload is.</summary>
+    /// <summary>Retention for the nightly Shorts job. A dry run reports what would go and
+    /// changes nothing. A game scope restricts the run further than the account's permissions.</summary>
     [HttpPost("prune")]
-    public async Task<ActionResult<ShortPruneDto>> Prune([FromQuery] bool dryRun = false, CancellationToken ct = default)
+    public async Task<ActionResult<ShortPruneDto>> Prune([FromQuery] bool dryRun = false, [FromQuery] string? game = null,
+        CancellationToken ct = default)
     {
         var (refusal, onlyGame) = await WriterAsync(ct);
         if (refusal is not null) return refusal;
-        return Ok(await shorts.PruneUnwatchedAsync(dryRun, ct, onlyGame));
+        if (game is not null && !RecordingGames.All.Contains(game))
+            return BadRequest(new { message = "game must be bf1942 or bfv." });
+        if (onlyGame is not null && game is not null && onlyGame != game)
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You cannot prune that game's Shorts." });
+        return Ok(await shorts.PruneAsync(dryRun, ct, onlyGame ?? game));
     }
 
     /// <summary>Null when the request may change or take down the Short: an admin, the creator
@@ -325,8 +327,8 @@ public class ShortsController(
     /// <summary>The player says so when a Short starts. Counted a few seconds later, in a
     /// batch, once per viewer per window; the answer is the count so far.</summary>
     [HttpPost("{slug:length(10)}/views")]
-    // bfv.bfstats.io's strip counts its plays too (features/bfv-through-bfstats): views keep a
-    // Short from the nightly prune. Never credentialed (api/Auth/SiteCors.cs).
+    // bfv.bfstats.io's strip counts its plays too (features/bfv-through-bfstats).
+    // Never credentialed (api/Auth/SiteCors.cs).
     [EnableCors(api.Auth.SiteCors.Policy)]
     [EnableRateLimiting(RecordingsController.ViewLimit)]
     public async Task<ActionResult<ShortViewsDto>> View(string slug, CancellationToken ct)

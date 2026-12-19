@@ -352,10 +352,10 @@ export function createRecordingsApi(api) {
 
     /** A page of the feed, narrowed to a `server`, an `uploader` and a
      *  `source` (`server` or `client`, features/recording-source) when given. */
-    list: ({ sort = 'recent', page = 1, pageSize = 24, server = '', uploader = '', source = '', signal } = {}) =>
+    list: ({ sort = 'recent', page = 1, pageSize = 24, server = '', uploader = '', source = '', includeShorts = false, signal } = {}) =>
       request(`/stats/recordings?${readableQuery([
         ['sort', sort], ['page', page], ['pageSize', pageSize], ['server', server], ['uploader', uploader],
-        ['source', source]])}`, { signal }),
+        ['source', source], ['includeShorts', includeShorts ? 'true' : null]])}`, { signal }),
     /** `{ servers, uploaders }`, each `[{ name, count }]`: what the feed can be
      *  narrowed to, each counted within the other filter (and the source). */
     filters: ({ server = '', uploader = '', source = '', signal } = {}) => {

@@ -51,17 +51,18 @@ public class RecordingsController(
     /// recording by that kind of recorder (features/recording-source).
     /// Each card says whether the signed-in viewer may rename or delete it. <paramref name="game"/>
     /// is the site's game (<c>bf1942</c>, the default, or <c>bfv</c>): no feed mixes the two
-    /// (features/bfv-through-bfstats).</summary>
+    /// (features/bfv-through-bfstats). <paramref name="includeShorts"/> adds the clips
+    /// from the public perspectives in this page of rounds.</summary>
     [HttpGet]
     [EnableCors(PublicReadCors)]
     public async Task<ActionResult<PagedRecordingsDto>> List(
         [FromQuery] string? sort, [FromQuery] string? server, [FromQuery] string? uploader,
         [FromQuery] string? player, [FromQuery] string? source,
         [FromQuery] int page = 1, [FromQuery] int pageSize = RecordingService.DefaultPageSize,
-        [FromQuery] string? game = null, CancellationToken ct = default)
+        [FromQuery] string? game = null, [FromQuery] bool includeShorts = false, CancellationToken ct = default)
     {
         var filter = RecordingFilter.From(server, uploader, player, source, game);
-        var feed = await recordings.ListAsync(sort, page, pageSize, filter, Actor(), ct);
+        var feed = await recordings.ListAsync(sort, page, pageSize, filter, Actor(), ct, includeShorts);
         // Someone opening or re-sorting the feed, not every page of it they scroll.
         if (page <= 1) ReplayUsage.Record(HttpContext, ReplayUsage.Feed, detail: FeedDetail(sort, server, uploader, player, source));
         return Ok(feed);

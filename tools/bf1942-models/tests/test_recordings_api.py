@@ -120,6 +120,19 @@ class RecordingsApiTests(unittest.TestCase):
             "https://play.bfstats.io/map.html?mod=bf1942&map=midway&replay=/stats/recordings/abcdefghjk.ndjson&t=21")
         self.assertIn("replay=http://localhost:9222/stats/recordings/abcdefghjk.ndjson", watch["localApi"])
 
+    def test_weekly_feed_matches_exact_recording_perspectives(self) -> None:
+        weekly = self.results["weeklyFeed"]
+        self.assertEqual(weekly["requested"], "true")
+        self.assertEqual(weekly["weeks"], [
+            ["2026-12-14", ["round-lead", "new"]],
+            ["2026-12-07", ["old"]],
+            [None, ["missing-date"]],
+        ])
+        self.assertEqual(weekly["related"], [
+            ["round-lead", ["member-clip", "lead-clip"]],
+            ["old", ["old-clip"]],
+        ])
+
     def test_a_short_says_its_kind_views_and_age(self) -> None:
         shorts = self.results["shorts"]
         self.assertEqual(shorts["kinds"], ["Air to air", "Tank downs plane", "Ground to air", "Tank to tank", "Long shot", "Own goal", "Spawn and die", "Kill", "Kill"])

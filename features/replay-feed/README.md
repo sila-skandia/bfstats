@@ -11,8 +11,8 @@ putting it in FileBrowser (features/gameplay-recordings).
 
 ## Status
 
-Built (2026-09-28), verified locally end to end. The recordings volume
-cutover has its own [migration runbook](../../deploy/volume-migration/recordings.md).
+Built 2026-09-28. [Moved to the data disk](../../deploy/volume-migration/recordings.md)
+on 2026-12-19.
 
 ## What a visitor sees
 
@@ -24,6 +24,14 @@ khaki heading strip, olive-edged buttons), as the Open recording panel already
 was. On a phone held upright the menu draws at the top and the feed takes the
 rest of the screen.
 
+- **Newest** groups recordings by week of upload, starting Monday UTC. A
+  round uses the newest perspective's date. **Most viewed** keeps its ranking.
+- **Shorts** appear below the recording they came from, including clips
+  filmed weeks later. One clip shows first. Expand the rest to browse that
+  round, including its other perspectives. The player stays in that round
+  and Watch the round opens the exact recording five seconds before the
+  highlight. The Shorts button jumps to the recent strip below the latest
+  weeks. [More on Shorts](../replay-shorts/README.md).
 - **Cards**, newest or most viewed first, 24 a page with Show more (paged on
   the server). A card's cover is a frame of the replay when the uploader set
   one, else the level's loading screen with the level's name, as the game
@@ -344,7 +352,7 @@ bfstats.io, read-only (the feed's reads are CORS-open for that). `?api=local`,
 
 | | |
 |---|---|
-| `GET /` | the feed, a page of cards (a round of several recordings is one, below, "Rounds"), each with `canManage` for the one asking (and each of a round's recordings likewise): `sort=recent` (by id; the ExtendedIso `CreatedAt` strings do not sort) or `views`, `page`, `pageSize` (max 48), `server` and `uploader` (exact names, trimmed), and the space used (everyone's, filtered or not). `totalCount` counts cards, `recordingCount` the recordings on them. |
+| `GET /` | the feed, a page of cards (a round of several recordings is one, below, "Rounds"), each with `canManage` for the one asking (and each of a round's recordings likewise): `sort=recent` (by id; the ExtendedIso `CreatedAt` strings do not sort) or `views`, `page`, `pageSize` (max 48), `server` and `uploader` (exact names, trimmed), and the space used across the game. With `includeShorts=true`, `shorts` lists clips from every public recording on the page in one query. Match each `recordingSlug` to the source perspective. The default omits this list. `totalCount` counts cards, `recordingCount` the recordings on them. |
 | `GET /filters` | the servers and uploaders to narrow the feed to, each with how many cards it would show, `server` and `uploader` as for the feed: each list is counted within the other filter and not its own. The busiest 100 of each, by name. |
 | `GET /{slug}` | one recording, with `canManage` for its uploader or an admin. It and the feed's cards carry `uploaderPlayer`: the uploader as bfstats.io has a player page for them (a recorded name's bytes read as cp1252, as BFList reads them), or null; the page links to `bfstats.io/v4/players/<it>` beside the name |
 | `GET /{slug}.ndjson`, `.xml`, `.jpg` | the recording, its server log and its cover. The first two are stored gzipped and sent as they are (`Content-Encoding: gzip`): the browser unpacks them and the API spends no CPU compressing. The cover's link is versioned, so it keeps a year. |
@@ -444,8 +452,8 @@ origin, whatever got past the checks above.
 
 | Limit | |
 |---|---|
-| All recordings | 25 GiB, gzipped, covers and server logs included (`Recordings__QuotaBytes`; 20 GiB until 2026-12-14) |
-| The recording filesystem | The API rejects uploads that would leave less than max(8 GiB, 15%) free (`MinFreeBytes`, `MinFreeFraction`). After the cutover this floor applies to the mounted data disk shared with SQLite and Neo4j. |
+| BF1942 recordings and Shorts | 20 GiB nightly target (`Recordings__RetentionTargetBytes`), 25 GiB write ceiling (`Recordings__QuotaBytes`), including covers, server logs and video variants |
+| The recording filesystem | The API rejects uploads that would leave less than max(8 GiB, 15%) free (`MinFreeBytes`, `MinFreeFraction`). This floor applies to the mounted data disk shared with SQLite and Neo4j. |
 | One recording | 95 MB gzipped (Cloudflare refuses a request body over 100 MB), 512 MB unpacked and past 64 MB no more than 32 times its gzipped size, 1 MB a line |
 | One server log | 20 MB gzipped, 256 MB unpacked and past 64 MB no more than 64 times its gzipped size, 64 KB without markup |
 | A cover | 1 MB in, 16 to 2048 px a side, JPEG, PNG or WebP, one frame |
@@ -927,7 +935,7 @@ fill.
 
 ## Storage
 
-The [planned cutover](../../deploy/volume-migration/recordings.md) moves shared
+The [2026-12-19 cutover](../../deploy/volume-migration/recordings.md) moved shared
 recordings from `/var/lib/bfstats/recordings` on the OS disk to
 `/mnt/bfstats-data/recordings` on the mounted Hetzner data volume. The new
 `bfstats-recordings-v2` hostPath PV and PVC bind statically in
@@ -936,7 +944,10 @@ policy `Retain`. The `Directory` hostPath requires an existing directory.
 Confirm the data disk is mounted before creating it with owner `1000:1000`
 and mode `0750`.
 
-The API serves the files from `/mnt/recordings` and enforces the 25 GiB quota
+The feed shows `storage.usedBytes` against the nightly `storage.targetBytes`
+of 20 GiB. [Retention](../replay-shorts/README.md) removes the oldest
+eligible generated clips above that target. The API serves the files
+from `/mnt/recordings` and enforces the 25 GiB write limit
 (`RecordingsOptions.QuotaBytes`). The hostPath capacity is a Kubernetes
 binding value. The API checks the filesystem's max(8 GiB, 15%) free-space
 floor separately. The dogfights job reads the same files at `/recordings`.
@@ -944,7 +955,7 @@ The Battlefield Vietnam recordings use separate storage.
 
 ### Support
 
-Beside the bar's storage line ("17 GB of 25 GB used") is a heart. It beats on
+Beside the bar's storage line ("17.8 GB of 20 GB used") is a heart. It beats on
 hover and opens a note, in skandia's words, on what the site costs to host
 (about $360 a year) and that a one-time donation is welcome, with a "Support on
 Ko-fi" button to `https://ko-fi.com/skandiabfstats` in a new tab. The note
@@ -959,9 +970,7 @@ The original rollout bound `bfstats-recordings` on the root disk and applied
 the API mount and HAProxy's `/stats` route on play.bfstats.io. Jenkins built
 the API, the UI sign-in route and the mesh image with the feed. The smoke
 check was to list recordings, share and watch a recording, post a comment and
-check that the view counted. Follow the
-[migration runbook](../../deploy/volume-migration/recordings.md) for the
-data-disk cutover.
+check that the view counted.
 
 **Rounds** (2026-09-29) need nothing beyond the push. The migration
 (`AddRecordingRounds`) runs at start-up: a nullable `RoundId` column and two

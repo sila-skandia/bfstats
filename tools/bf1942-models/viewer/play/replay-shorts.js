@@ -1,7 +1,7 @@
 // The REPLAY tab's Shorts (features/replay-shorts, "The strip and the
 // player"): the week's 9:16 clips of notable kills, cut from the shared
-// recordings by the render job, as a strip above the recordings and a
-// full-screen player, one Short a screen.
+// recordings by the render job. They appear with their recordings and in the
+// recent strip, and open in a full-screen player, one Short a screen.
 //
 // The strip is a row of cards that scrolls sideways; a card previews its clip
 // muted under a mouse and opens the player on a click. The player is a
@@ -19,7 +19,7 @@ import { createShortLoader, endBootShortLoader } from './short-loader.js';
 import { createShortSocial } from './short-social.js';
 
 const PAGE_SIZE = 24;
-const DAYS = 7;
+export const SHORTS_DAYS = 7;
 /** Seconds of play that count as a view. */
 const VIEW_AFTER = 2;
 /** Fired on `document` as the Short player opens and closes, with
@@ -214,11 +214,32 @@ const ICONS = {
 const icon = name => `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[name] ?? ''}</svg>`;
 
 const STYLE = `
-.rs-strip { margin: 0 0 18px; border: 1px solid var(--rf-edge); border-radius: 8px; background: var(--rf-plate-deep); overflow: hidden; }
+.rs-strip { margin: 20px 0; border: 1px solid var(--rf-edge); border-radius: 8px; background: var(--rf-plate-deep); overflow: hidden; }
 .rs-strip[hidden] { display: none; }
 .rs-head { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 8px 0 12px; background: var(--rf-khaki);
   color: var(--rf-khaki-ink); font: 800 11.5px/1 'Trebuchet MS', 'Segoe UI', sans-serif; letter-spacing: .16em; text-transform: uppercase; }
 .rs-head h2 { margin: 0; font: inherit; }
+.rs-browse { margin: 4px 0 4px auto; }
+.rs-browsing .rs-related { display: none; }
+.rs-related { border-top: 1px solid var(--rf-edge); padding: 6px 0 0; margin-top: 7px; min-width: 0; }
+.rs-related h3 { margin: 0 0 5px; color: var(--rf-muted); font-size: 11px; }
+.rs-related-clip { color: var(--rf-ink); display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px;
+  border: 1px solid transparent; border-radius: 5px; text-decoration: none; }
+.rs-related-clip:hover, .rs-related-clip:focus-visible { border-color: var(--rf-edge-strong); background: var(--rf-card); }
+.rs-related-image { display: grid; place-items: center; width: 48px; height: 32px; flex: none; border-radius: 4px;
+  position: relative; overflow: hidden; background: #11110d; }
+.rs-related-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rs-related-image svg { position: relative; z-index: 1; color: white; filter: drop-shadow(0 1px 2px #000); }
+.rs-related-text { overflow: hidden; min-width: 0; }
+.rs-related-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-related-kind { display: block; color: var(--rf-muted); font-size: 10.5px; }
+.rs-related-more summary { cursor: pointer; padding: 4px; color: var(--rf-muted); }
+.rs-related-more summary:hover, .rs-related-more summary:focus-visible { color: var(--rf-ink); }
+.rs-related-list { max-height: min(210px, 45svh); overflow-y: auto; scrollbar-gutter: stable;
+  scrollbar-width: thin; scrollbar-color: var(--rf-edge-strong) var(--rf-plate-deep); }
+.rf-root .rs-related-list::-webkit-scrollbar-track { background: var(--rf-plate-deep); }
+.rf-root .rs-related-list::-webkit-scrollbar-thumb { background: var(--rf-edge-strong); }
+.rs-related-more:not(:has(.rs-related-clip)) { display: none; }
 .rs-head .rs-total { font-weight: 700; letter-spacing: .08em; opacity: .7; }
 .rs-filters { display: flex; gap: 6px; padding: 9px 12px 0; overflow-x: auto; scrollbar-width: none; }
 .rs-filters::-webkit-scrollbar { display: none; }
@@ -505,7 +526,7 @@ function rememberPlayer(name) {
  * @param {(mod: string, level: string) => Promise<string>} [options.levelTitle]
  *        a level's title as the feed says it, for a roll's card
  */
-export function createShorts({ api: apiOf, root = '../', levelTitle = null, playerName = () => '' }) {
+export function createShorts({ api: apiOf, root = '../', levelTitle = null, playerName = () => '', onRemove = () => {}, onBrowsePlayer = () => {}, onVisibility = () => {} }) {
   if (!document.getElementById('rs-shorts-style')) {
     const style = el('style');
     style.id = 'rs-shorts-style';
@@ -524,18 +545,31 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
     player: playerWanted(),  // the raw name the strip shows the Shorts of, or null
     players: null,           // the week's players, fetched when the box is first used
     generation: 0,   // a filter change discards a page fetched for the last one
-    any: false,      // any Short at all this week: the strip shows
+    any: false,      // any Short at all in the last seven days
+    related: new Set(),
+    browsing: Boolean(asked().filter || asked().player),
   };
+  // A shared filter links to the strip, which can be several screens down.
+  // Only jump on entry. Paging or closing a video must keep the reader's place.
+  let scrollToStrip = state.browsing && !new URL(location.href).searchParams.has('short');
+  const removed = new Set();
   const media = path => state.api?.fileUrl(path) ?? path;
 
   // --- the strip ------------------------------------------------------------------
 
   const strip = el('section', 'rs-strip');
   strip.hidden = true;
-  strip.setAttribute('aria-label', 'Shorts this week');
+  strip.setAttribute('aria-label', 'Recent Shorts');
   const head = el('div', 'rs-head');
   const totalEl = el('span', 'rs-total');
-  head.append(el('h2', '', 'Shorts this week'), totalEl);
+  const browse = el('button', 'rf-btn rs-browse');
+  browse.type = 'button';
+  browse.addEventListener('click', () => {
+    state.browsing = !state.browsing;
+    syncStrip();
+    strip.scrollIntoView({ block: 'nearest' });
+  });
+  head.append(el('h2', '', 'Recent Shorts'), totalEl, browse);
   const frame = el('div', 'rs-frame');
   const row = el('div', 'rs-row');
   row.setAttribute('role', 'list');
@@ -595,7 +629,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
   async function loadPlayers() {
     if (state.players || !state.api?.shortPlayers) return;
     try {
-      state.players = (await state.api.shortPlayers({ days: DAYS }))?.items ?? [];
+      state.players = (await state.api.shortPlayers({ days: SHORTS_DAYS }))?.items ?? [];
     } catch (error) {
       console.warn('replay-shorts: the players', error);
       state.players = [];
@@ -649,9 +683,11 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
     state.total = 0;
     state.page = 0;
     state.loading = null;
+    state.failed = false;
     row.replaceChildren();
     row.scrollLeft = 0;
     rowScroll = 0;
+    syncStrip();
     if (state.api) fetchPage();
   }
 
@@ -682,11 +718,92 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
     if (direction > 0) more();
   }
 
-  /** Puts the strip at the top of the feed's `body`, as the user left it. */
-  function place(body) {
-    body.prepend(strip);
+  /** Recent clips stay below the recordings. Browsing reuses the same
+   *  player and filters, with the inline links hidden while the strip is open. */
+  function place(body, relatedSlugs) {
+    state.related = new Set(relatedSlugs);
+    body.append(strip);
+    syncStrip();
     if (row.scrollLeft !== rowScroll) row.scrollLeft = rowScroll;
     arrows();
+  }
+
+  function syncStrip() {
+    const browsing = state.browsing && state.related.size > 0;
+    const full = browsing || !state.related.size;
+    const items = full ? state.items : state.items.filter(short => !state.related.has(short.slug));
+    const narrowed = Boolean(state.filter.kinds || state.player);
+    strip.hidden = !state.items.length && !state.any && !narrowed;
+    onVisibility(strip.isConnected && !strip.hidden);
+    strip.parentElement?.classList.toggle('rs-browsing', browsing && !strip.hidden);
+    browse.hidden = !state.related.size;
+    browse.textContent = browsing ? 'Done browsing' : 'Browse all recent Shorts';
+    browse.setAttribute('aria-expanded', String(browsing));
+    filters.hidden = !full;
+    frame.hidden = !full && !items.length;
+
+    const old = [...row.children];
+    const existing = new Map(old.map(node => [node.dataset.slug, node]));
+    if (items.length) {
+      const nodes = items.map(short => existing.get(short.slug) ?? card(short));
+      if (nodes.length !== old.length || nodes.some((node, index) => node !== old[index])) row.replaceChildren(...nodes);
+    } else if (full && narrowed && !state.loading) {
+      const what = state.filter.kinds ? `${state.filter.label.toLowerCase()} ` : '';
+      const of = state.player ? ` of ${decodePlayerName(state.player)}` : '';
+      row.replaceChildren(el('p', 'rs-none', state.failed ? 'Recent Shorts could not be loaded.' : `No ${what}Shorts${of} in the last 7 days.`));
+    } else {
+      row.replaceChildren();
+    }
+    totalEl.textContent = full && state.items.length ? String(state.total) : '';
+    arrows();
+    if (scrollToStrip && strip.isConnected && !strip.hidden && (state.page || state.failed)) {
+      scrollToStrip = false;
+      requestAnimationFrame(() => strip.scrollIntoView({ block: 'start' }));
+    }
+  }
+
+  function related(items, title) {
+    const area = el('section', 'rs-related');
+    area.setAttribute('aria-label', title);
+    area.append(el('h3', '', count(items.length, 'Short')));
+    const link = short => {
+      const a = el('a', 'rs-related-clip');
+      a.dataset.slug = short.slug;
+      a.href = shortAddress(location.href, short.slug);
+      a.title = short.title;
+      const poster = el('span', 'rs-related-image');
+      poster.innerHTML = icon('play');
+      if (short.posterUrl) {
+        const img = el('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.src = media(short.posterUrl);
+        img.addEventListener('error', () => img.remove(), { once: true });
+        poster.prepend(img);
+      }
+      const text = el('span', 'rs-related-text');
+      text.append(el('strong', 'rs-related-title', short.title), el('span', 'rs-related-kind', shortKindLabel(short.kind)));
+      a.append(poster, text);
+      a.addEventListener('click', event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        player.open(short.slug, { from: a, queue: items });
+      });
+      return a;
+    };
+    area.append(link(items[0]));
+    if (items.length > 1) {
+      const more = el('details', 'rs-related-more');
+      const list = el('div', 'rs-related-list');
+      list.setAttribute('role', 'group');
+      list.setAttribute('aria-label', 'More clips');
+      if (items.length > 6) list.tabIndex = 0;
+      list.append(...items.slice(1).map(link));
+      more.append(el('summary', '', count(items.length - 1, 'more clip')), list);
+      area.append(more);
+    }
+    return area;
   }
 
   /** A word at the foot of the page that goes again by itself: a Short that is
@@ -717,6 +834,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
       // Sent here by the link to a Short taken down (the API's /replay/s/ page).
       const url = new URL(location.href);
       if (url.searchParams.get('gone')) {
+        state.browsing = scrollToStrip = true;
         url.searchParams.delete('gone');
         history.replaceState(history.state, '', url);
         toast(GONE);
@@ -737,16 +855,16 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
     const who = state.player;
     const loading = (async () => {
       try {
-        const page = await state.api.shorts({ days: DAYS, sort: 'new', page: state.page + 1, pageSize: PAGE_SIZE, kind, player: who });
+        const page = await state.api.shorts({ days: SHORTS_DAYS, sort: 'new', page: state.page + 1, pageSize: PAGE_SIZE, kind, player: who });
         if (generation !== state.generation) return;
+        state.failed = false;
         if (!kind && !who && page?.items?.length) state.any = true;
-        const fresh = (page?.items ?? []).filter(s => s?.slug && !state.items.some(o => o.slug === s.slug));
+        const fresh = (page?.items ?? []).filter(s => s?.slug && !removed.has(s.slug) && !state.items.some(o => o.slug === s.slug));
         state.items.push(...fresh);
         state.total = Math.max(Number(page?.total) || 0, state.items.length);
         state.page = Number(page?.page) || state.page + 1;
         // A page that brought nothing new is the end, whatever the total says.
         if (!fresh.length) state.total = state.items.length;
-        row.append(...fresh.map(card));
         player.more(fresh);
       } catch (error) {
         if (generation !== state.generation) return;
@@ -759,17 +877,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
         if (state.loading === loading) state.loading = null;
       }
       if (generation !== state.generation) return;
-      // A filter with nothing this week says so; the strip goes only when
-      // there is nothing at all (and none was ever shown).
-      const narrowed = Boolean(state.filter.kinds || state.player);
-      strip.hidden = !state.items.length && !state.any && !narrowed;
-      if (!state.items.length && narrowed) {
-        const what = state.filter.kinds ? `${state.filter.label.toLowerCase()} ` : '';
-        const of = state.player ? ` of ${decodePlayerName(state.player)}` : '';
-        row.replaceChildren(el('p', 'rs-none', `No ${what}Shorts${of} this week.`));
-      }
-      totalEl.textContent = state.items.length ? String(state.total) : '';
-      arrows();
+      syncStrip();
     })();
     state.loading = loading;
     return loading;
@@ -907,6 +1015,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
     let list = [];          // the Shorts the player moves through
     let slides = [];
     let active = -1;
+    let scoped = false;
     let from = null;        // the card to give focus back to
     let pushed = false;     // the open player is a history entry of its own
     let sound = soundWanted();
@@ -1076,11 +1185,14 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
         return;
       }
       const slug = s.short.slug;
-      state.items = state.items.filter(x => x.slug !== slug);
-      state.total = Math.max(state.items.length, state.total - 1);
-      row.querySelector(`.rs-card[data-slug="${CSS.escape(slug)}"]`)?.remove();
-      totalEl.textContent = state.items.length ? String(state.total) : '';
-      arrows();
+      removed.add(slug);
+      state.related.delete(slug);
+      if (state.items.some(short => short.slug === slug)) {
+        state.items = state.items.filter(x => x.slug !== slug);
+        state.total = Math.max(state.items.length, state.total - 1);
+      }
+      onRemove(slug);
+      syncStrip();
       const index = slides.indexOf(s);
       disarm(s);
       s.node.remove();
@@ -1127,10 +1239,14 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
         const b = el('button', 'rs-who', text);
         b.type = 'button';
         b.title = `Shorts of ${text}`;
-        b.addEventListener('click', e => {
+        b.addEventListener('click', async e => {
           e.stopPropagation();
-          shut();
+          shut({ fromHistory: true });
+          history.replaceState(history.state, '', shortAddress(location.href, null));
+          await onBrowsePlayer();
           pickPlayer(raw);
+          state.browsing = true;
+          syncStrip();
           strip.scrollIntoView({ block: 'nearest' });
         });
         const strong = el('b');
@@ -1290,10 +1406,10 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
       arm(slides[index - 1], 'metadata');
       slides.forEach((other, i) => { if (Math.abs(i - index) > 2) disarm(other); });
       up.disabled = index <= 0;
-      down.disabled = index >= slides.length - 1 && state.items.length >= state.total;
-      counter.textContent = `${index + 1} / ${Math.max(list.length, state.total)}`;
+      down.disabled = index >= slides.length - 1 && (scoped || state.items.length >= state.total);
+      counter.textContent = `${index + 1} / ${scoped ? list.length : Math.max(list.length, state.total)}`;
       history.replaceState(history.state, '', shortAddress(location.href, s.short.slug));
-      if (index >= slides.length - 3) more();
+      if (!scoped && index >= slides.length - 3) more();
     }
 
     // The wheel moves a Short a notch: a trackpad's flick, however long its
@@ -1326,7 +1442,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
     function go(index, behavior = 'smooth') {
       if (index < 0) return;
       if (index >= slides.length) {
-        more();
+        if (!scoped) more();
         return;
       }
       track.scrollTo({ top: index * track.clientHeight, behavior });
@@ -1367,35 +1483,41 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
 
     /** Opens the player on `slug`, from the strip's Shorts (fetching it when
      *  it is not among them). */
-    async function open(slug, { from: card = null, push = true } = {}) {
+    async function open(slug, { from: card = null, push = true, queue = null } = {}) {
       try {
-        await openOn(slug, card, push);
+        await openOn(slug, card, push, queue);
       } finally {
         endBootShortLoader();
       }
     }
 
-    async function openOn(slug, card, push) {
+    async function openOn(slug, card, push, queue) {
       from = card ?? strip.querySelector(`.rs-card[data-slug="${CSS.escape(slug)}"] > a`) ?? document.activeElement;
-      // The Short is asked for alongside the strip's page, not after it: a
-      // link to a Short waits for the slower of the two, not both.
-      const listed = load();
-      const own = Promise.resolve(apiOf()).then(api => api?.short(slug)).then(short => ({ short }), error => ({ error }));
-      await listed;
-      if (!state.api) return;
-      let short = state.items.find(s => s.slug === slug);
-      list = [...state.items];
-      if (!short) {
-        const answer = await own;
-        if (!answer.short) {
-          console.warn('replay-shorts: the Short', slug, answer.error);
-          history.replaceState(history.state, '', shortAddress(location.href, null));
-          toast(GONE);
-          return;
+      if (queue) {
+        // The recordings page supplied the clips and their order, so don't
+        // wait for the standalone strip or switch collections while swiping.
+        state.api ??= await apiOf();
+        list = queue.filter(short => !removed.has(short.slug));
+        if (!state.api || !list.some(short => short.slug === slug)) return;
+      } else {
+        // Read the linked Short alongside the weekly strip when deep-linking.
+        const listed = load();
+        const own = Promise.resolve(apiOf()).then(api => api?.short(slug)).then(short => ({ short }), error => ({ error }));
+        await listed;
+        if (!state.api) return;
+        list = [...state.items];
+        if (!list.some(short => short.slug === slug)) {
+          const answer = await own;
+          if (!answer.short) {
+            console.warn('replay-shorts: the Short', slug, answer.error);
+            history.replaceState(history.state, '', shortAddress(location.href, null));
+            toast(GONE);
+            return;
+          }
+          list.unshift(answer.short);
         }
-        short = answer.short;
-        list = [short, ...list.filter(s => s.slug !== slug)];
       }
+      scoped = Boolean(queue);
       counted = new Set();
       slides.forEach(disarm);
       social.reset();
@@ -1416,7 +1538,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
 
     /** Appends the strip's newly loaded Shorts. */
     function moreSlides(fresh) {
-      if (overlay.hidden || !fresh.length) return;
+      if (overlay.hidden || scoped || !fresh.length) return;
       const add = fresh.filter(s => !list.some(o => o.slug === s.slug));
       list.push(...add);
       const made = add.map(slide);
@@ -1469,6 +1591,16 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
   return {
     strip,
     place,
+    related,
+    jump() {
+      if (strip.hidden || !strip.isConnected) return;
+      if (frame.hidden) {
+        state.browsing = true;
+        syncStrip();
+      }
+      strip.scrollIntoView({ block: 'start' });
+      (browse.hidden ? filters.querySelector('button') : browse)?.focus({ preventScroll: true });
+    },
     load,
     route,
     open: (slug, options) => player.open(slug, options),
