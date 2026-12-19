@@ -4,6 +4,7 @@ using System.Text.Json;
 using api.AI.Models;
 using api.DiscordNotifications;
 using api.DiscordNotifications.Models;
+using api.Maintenance;
 using api.PlayerTracking;
 using api.Telemetry;
 using Microsoft.AspNetCore.Http;
@@ -33,6 +34,7 @@ public class AIController(
     /// <param name="request">The chat request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     [HttpPost("chat")]
+    [AllowDuringMaintenance]
     [EnableRateLimiting("ai-chat")]
     [Produces("text/event-stream")]
     public async Task StreamChat([FromBody] ChatRequest request, CancellationToken cancellationToken)

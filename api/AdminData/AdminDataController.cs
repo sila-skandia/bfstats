@@ -1,6 +1,7 @@
 using api.AdminData.Models;
 using api.Authorization;
 using api.Data.Entities;
+using api.Maintenance;
 using api.PlayerRelationships;
 using api.PlayerTracking;
 using NodaTime;
@@ -26,6 +27,7 @@ public class AdminDataController(
     Neo4jMigrationService? neo4jMigrationService = null) : ControllerBase
 {
     [HttpPost("sessions/query")]
+    [AllowDuringMaintenance]
     public async Task<ActionResult<PagedResult<SuspiciousSessionResponse>>> QuerySuspiciousSessions(
         [FromBody] QuerySuspiciousSessionsRequest request)
     {

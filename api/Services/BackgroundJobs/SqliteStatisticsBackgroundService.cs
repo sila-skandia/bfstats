@@ -62,6 +62,14 @@ public class SqliteStatisticsBackgroundService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            var maintenanceService = scopeFactory.CreateScope().ServiceProvider.GetService<api.Maintenance.IMaintenanceModeService>();
+            if (maintenanceService?.IsMaintenanceActive == true)
+            {
+                logger.LogInformation("Maintenance mode active — skipping PRAGMA optimize");
+                await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+                continue;
+            }
+
             await RunOptimizeAsync(stoppingToken);
 
             try

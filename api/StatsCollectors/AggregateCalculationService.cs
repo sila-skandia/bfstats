@@ -45,6 +45,14 @@ public class AggregateCalculationService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            var maintenanceService = services.GetService<api.Maintenance.IMaintenanceModeService>();
+            if (maintenanceService?.IsMaintenanceActive == true)
+            {
+                logger.LogInformation("Maintenance mode active — skipping aggregate calculation cycle");
+                await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+                continue;
+            }
+
             // Use explicit default parentContext to create a root activity with a fresh traceId.
             // Without this, StartActivity() inherits Activity.Current from the hosting context,
             // causing all background cycles to share a traceId with unrelated HTTP requests.

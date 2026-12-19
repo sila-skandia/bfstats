@@ -17,6 +17,7 @@ namespace api.StatsCollectors;
 public sealed class StatsCollectionBackgroundService(
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,
+    api.Maintenance.IMaintenanceModeService maintenanceService,
     ILogger<StatsCollectionBackgroundService> logger)
     : IHostedService, IDisposable
 {
@@ -48,6 +49,12 @@ public sealed class StatsCollectionBackgroundService(
         {
             if (_stoppingCts.IsCancellationRequested)
             {
+                return;
+            }
+
+            if (maintenanceService.IsMaintenanceActive)
+            {
+                logger.LogInformation("Maintenance mode is active — skipping stats collection cycle");
                 return;
             }
 

@@ -579,7 +579,13 @@ try
     // BF1942 Remastered's own tokens (features/game-sign-in): not the default scheme, so only
     // the game's endpoints, which name it, accept one.
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, api.GameSignIn.GameTokenAuthenticationHandler>(
-        api.GameSignIn.GameTokenAuthenticationHandler.SchemeName, null);
+        api.GameSignIn.GameTokenAuthenticationHandler.SchemeName, null)
+    // User-owned API Keys (features/user-api-keys): inherits the creating user's role and identity
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, api.Auth.UserApiKeyAuthHandler>(
+        api.Auth.UserApiKeyAuthHandler.SchemeName, null)
+    // Orchestration & backup admin key authentication (features/backup-maintenance)
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, api.Maintenance.MaintenanceAdminAuthHandler>(
+        api.Maintenance.MaintenanceAdminAuthHandler.SchemeName, null);
     builder.Services.AddAuthorization(options =>
     {
         // Admin: role "Admin" in JWT, or escape hatch: the configured Auth:AdminEmail is always admin
@@ -603,6 +609,7 @@ try
     // DI for auth services
     builder.Services.AddScoped<ITokenService, TokenService>();
     builder.Services.AddScoped<IRefreshTokenService, RefreshTokenService>();
+    builder.Services.AddScoped<IApiKeyService, ApiKeyService>();
     builder.Services.AddScoped<IAccountService, AccountService>();
     builder.Services.AddScoped<api.GameProfiles.IGameProfileService, api.GameProfiles.GameProfileService>();
     builder.Services.AddScoped<api.AppSignIn.IAppSignInService, api.AppSignIn.AppSignInService>();
@@ -825,6 +832,9 @@ try
 
     // In-memory locks for aggregate recalculation (single-process; avoids conflicts between background jobs and delete/undelete recalc)
     builder.Services.AddSingleton<api.Services.IAggregateConcurrencyService, api.Services.AggregateConcurrencyService>();
+
+    // Centralized maintenance mode management for zero-downtime backups
+    builder.Services.AddSingleton<api.Maintenance.IMaintenanceModeService, api.Maintenance.MaintenanceModeService>();
 
     // Register job runners (can be triggered on-demand via AdminJobsController)
     builder.Services.AddScoped<IDailyAggregateRefreshBackgroundService, DailyAggregateRefreshJob>();
@@ -1185,6 +1195,9 @@ try
 
     // Add request telemetry middleware to enrich traces with request metadata
     host.UseMiddleware<RequestTelemetryMiddleware>();
+
+    // Centralized maintenance mode middleware (blocks mutating HTTP requests when active, except maintenance controls and marked queries)
+    host.UseMiddleware<api.Maintenance.MaintenanceModeMiddleware>();
 
     host.UseCors("default");
     host.UseAuthentication();

@@ -16,18 +16,20 @@ import MmBaseModal from '@/components/v4/MmBaseModal.vue'
 import MmGameProfilesPanel from '@/components/v4/MmGameProfilesPanel.vue'
 import MmSignedInAppsPanel from '@/components/v4/MmSignedInAppsPanel.vue'
 import MmConnectedGamesPanel from '@/components/v4/MmConnectedGamesPanel.vue'
+import MmApiKeysPanel from '@/components/v4/MmApiKeysPanel.vue'
 
 const router = useRouter()
 const route = useRoute()
 const { user, isAuthenticated, logout } = useAuth()
 
-type Tab = 'squad' | 'aliases' | 'servers' | 'profiles' | 'apps' | 'tournaments'
+type Tab = 'squad' | 'aliases' | 'servers' | 'profiles' | 'apps' | 'keys' | 'tournaments'
 const tabs: { id: Tab; label: string }[] = [
   { id: 'squad', label: 'Squad' },
   { id: 'aliases', label: 'Aliases' },
   { id: 'servers', label: 'Servers' },
   { id: 'profiles', label: 'Game profiles' },
   { id: 'apps', label: 'Signed-in apps' },
+  { id: 'keys', label: 'API keys' },
   { id: 'tournaments', label: 'Tournaments' },
 ]
 // `?tab=profiles` opens a tab directly (the viewer links to the game profiles).
@@ -36,6 +38,8 @@ const activeTab = ref<Tab>(tabs.find(t => t.id === route.query.tab)?.id ?? 'squa
 const gameProfileCount = ref<number | null>(null)
 /** Known once the signed-in apps tab has loaded its list. */
 const signedInAppCount = ref<number | null>(null)
+/** Known once the api keys tab has loaded its list. */
+const apiKeyCount = ref<number | null>(null)
 
 const data = ref<DashboardResponse | null>(null)
 const loading = ref(false)
@@ -613,6 +617,13 @@ const handleDeleteAccount = async () => {
       />
       <!-- Connected games: BF1942 Remastered signed in with a code (features/game-sign-in) -->
       <MmConnectedGamesPanel v-if="activeTab === 'apps'" style="margin-top: 32px" />
+
+      <!-- API Keys tab (features/user-api-keys) -->
+      <MmApiKeysPanel
+        v-if="activeTab === 'keys'"
+        style="margin-top: 24px"
+        @count="apiKeyCount = $event"
+      />
 
       <!-- Tournaments tab -->
       <section v-if="activeTab === 'tournaments'" style="margin-top: 24px">

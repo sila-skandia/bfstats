@@ -1,4 +1,5 @@
 using api.Arcade.Models;
+using api.Maintenance;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -66,6 +67,7 @@ public class ArcadeController(
     /// Reveals the hidden stat for a Higher or Lower guess.
     /// </summary>
     [HttpPost("higher-lower/reveal")]
+    [AllowDuringMaintenance]
     [ProducesResponseType(typeof(HigherLowerRevealResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<HigherLowerRevealResultDto>> RevealHigherLower(
@@ -147,6 +149,7 @@ public class ArcadeController(
     /// Submits a player name guess against a classified dossier token.
     /// </summary>
     [HttpPost("mystery/guess")]
+    [AllowDuringMaintenance]
     [ProducesResponseType(typeof(MysteryGuessResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<MysteryGuessResultDto>> GuessMysterySoldier(
@@ -177,6 +180,7 @@ public class ArcadeController(
     /// Forfeits the mystery soldier investigation and reveals the classified target identity.
     /// </summary>
     [HttpPost("mystery/reveal")]
+    [AllowDuringMaintenance]
     [ProducesResponseType(typeof(MysteryConcedeResultDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<MysteryConcedeResultDto>> RevealMysterySoldier(
         [FromBody] MysteryConcedeRequest request,
@@ -232,6 +236,7 @@ public class ArcadeController(
     /// Verifies an individual trivia question answer immediately upon selection.
     /// </summary>
     [HttpPost("trivia/verify-question")]
+    [AllowDuringMaintenance]
     [ProducesResponseType(typeof(TriviaQuestionVerificationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TriviaQuestionVerificationDto>> VerifyTriviaQuestion(
@@ -262,6 +267,7 @@ public class ArcadeController(
     /// Verifies trivia answers and returns explanations with true historical stats.
     /// </summary>
     [HttpPost("trivia/verify")]
+    [AllowDuringMaintenance]
     [ProducesResponseType(typeof(TriviaQuizResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TriviaQuizResultDto>> VerifyTriviaQuiz(

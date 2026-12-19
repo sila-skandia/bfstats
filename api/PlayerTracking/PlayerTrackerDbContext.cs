@@ -61,6 +61,7 @@ public class PlayerTrackerDbContext : DbContext
     public DbSet<AdminPin> AdminPins { get; set; }
     public DbSet<AdminAuditLog> AdminAuditLogs { get; set; }
     public DbSet<AppData> AppData { get; set; }
+    public DbSet<api.Data.Entities.UserApiKey> UserApiKeys { get; set; }
 
     // AI chat feedback
     public DbSet<AIChatFeedback> AIChatFeedback { get; set; }
@@ -1302,6 +1303,18 @@ public class PlayerTrackerDbContext : DbContext
             .ToTable("app_data");
         modelBuilder.Entity<AppData>()
             .HasKey(a => a.Id);
+
+        // Configure UserApiKey entity
+        modelBuilder.Entity<api.Data.Entities.UserApiKey>(entity =>
+        {
+            entity.HasKey(k => k.Id);
+            entity.HasIndex(k => k.KeyHash).IsUnique();
+            entity.HasIndex(k => k.UserId);
+            entity.HasOne(k => k.User)
+                .WithMany()
+                .HasForeignKey(k => k.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         // Configure AIChatFeedback entity
         modelBuilder.Entity<AIChatFeedback>()

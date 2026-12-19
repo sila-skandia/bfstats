@@ -41,6 +41,14 @@ public class GamificationBackgroundService(IServiceProvider services, ILogger<Ga
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            var maintenanceService = services.GetService<api.Maintenance.IMaintenanceModeService>();
+            if (maintenanceService?.IsMaintenanceActive == true)
+            {
+                logger.LogInformation("Maintenance mode active — skipping gamification processing cycle");
+                await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+                continue;
+            }
+
             // Use explicit default parentContext to create a root activity with a fresh traceId.
             // Without this, StartActivity() could inherit Activity.Current from the thread pool,
             // causing background cycles to share a traceId with unrelated HTTP requests.
