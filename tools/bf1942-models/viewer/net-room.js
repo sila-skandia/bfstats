@@ -51,7 +51,12 @@ import { indexRelayCopies, indexSceneCopies, relayCopiesByTemplate } from './rel
  * `currentRoot`, `collider`.
  */
 export function createNetRoom(page) {
-  const room = {};
+  const room = {
+    get roomName() {
+      return nameInUse || browserPlayerName?.current({ forRoom: !!roomCode }) || 'Player';
+    },
+    set roomName(name) { nameInUse = name; },
+  };
   // The server's GameRules switches the page does not route through
   // ServerSettings (the crosshair's centre point); null until a server sends
   // them, and the crosshair keeps its default.
@@ -80,6 +85,10 @@ export function createNetRoom(page) {
   const relayUrl = relayParam
     ? (/^wss?:\/\//i.test(relayParam) ? relayParam : `ws://${relayParam}`)
     : null;
+  const browserPlayerName = relayUrl ? null : page.browserPlayerName;
+  // Solo play follows the current profile until a console command renames
+  // the player. A room keeps the name it sent at join until the server updates it.
+  let nameInUse = browserPlayerName ? null : page.params.get('name');
   // Server-authoritative multiplayer: the server's stream is the world, and
   // the page simulates only its own player
   // (`features/server-authoritative-multiplayer/README.md`).
@@ -379,7 +388,6 @@ export function createNetRoom(page) {
     });
   };
   room.spawnDiedAt = null;
-  const roomName = page.params.get('name') || 'Player';
   room.roomClient = null;
   room.roomRenderer = null;
   room.roomJoined = false;
@@ -3451,7 +3459,7 @@ export function createNetRoom(page) {
       // like a server that never answered.
       const sendJoin = () => room.roomClient?.join({
         room: roomCode,
-        name: roomName,
+        name: room.roomName,
         // A relay join may name a side (`?team=`, 1 Axis 2 Allied); the
         // spawn itself is the deploy screen's (spawning.js sends the side, the
         // kit and the spawn group, and the relay turns them into the
@@ -3488,17 +3496,18 @@ export function createNetRoom(page) {
             client.identity(name ?? null);
           });
       };
-      if (ws.readyState === WebSocket.OPEN) {
+      const onOpen = async () => {
         sendIdentity();
+        if (browserPlayerName) {
+          const name = await browserPlayerName.resolve({ forRoom: true });
+          if (room.roomClient !== client || ws.readyState !== WebSocket.OPEN) return;
+          nameInUse ??= name ?? 'Player';
+        }
         startPing();
         sendJoin();
-      } else {
-        ws.addEventListener('open', () => {
-          sendIdentity();
-          startPing();
-          sendJoin();
-        });
-      }
+      };
+      if (ws.readyState === WebSocket.OPEN) onOpen();
+      else ws.addEventListener('open', onOpen);
       // Leave the server only when the page really goes: `pagehide`, not
       // `beforeunload`. Crouch is left Ctrl and reload is R, so a crouched
       // reload is the browser's Ctrl+R; mid-play page-input.js answers its
@@ -3985,7 +3994,6 @@ export function createNetRoom(page) {
     netTeardownRoom,
     netTickPoses,
     netVehicleIdFor,
-    roomName,
   });
   return room;
 }

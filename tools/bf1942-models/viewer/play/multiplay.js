@@ -56,6 +56,7 @@ import { loadHudPaths, hudPaths as plainHudPaths } from '../hud-pack.js';
  * @param {HTMLCanvasElement} options.canvas
  * @param {string} [options.root]   the viewer root from the mounting page
  * @param {URLSearchParams} [options.params]
+ * @param {() => (string|null)} [options.playerName] the current browser identity
  * @param {(url: string) => void} [options.onStart]  JOIN / START INTERNET
  * @param {(text: string) => void} [options.onStatus]
  * @param {Array} [options.tabs]    the nav strip's rows (see nav-strip.js)
@@ -65,6 +66,7 @@ export function createMultiplayScreen({
   canvas,
   root = '../',
   params = new URLSearchParams(location.search),
+  playerName = () => null,
   onStart = url => { location.href = url; },
   onStatus = () => {},
   tabs = null,
@@ -92,7 +94,7 @@ export function createMultiplayScreen({
     create: null,      // the CREATE GAME dialog's own state, or null
     filters: {},       // what is typed in each filter box, by its variable
     editing: null,     // the filter box that has the keyboard, or null
-    name: 'Player',
+    get name() { return playerName(); },
     rosterScrollAxis: 0,
     rosterScrollAllies: 0,
   };
@@ -416,7 +418,8 @@ export function createMultiplayScreen({
       if (row.joinLink) onStart(row.joinLink);
       return;
     }
-    const args = new URLSearchParams({ room: row.code, name: state.name });
+    const args = new URLSearchParams({ room: row.code });
+    if (state.name) args.set('name', state.name);
     if (row.level) args.set('map', row.level);
     onStart(`${root}map.html?${args}`);
   }
@@ -882,7 +885,6 @@ export function createMultiplayScreen({
     get online() { return online(); },
     get codeOk() { return dialog.codeOk(); },
     join: () => join(sorted()[state.index]),
-    setName(name) { state.name = name || 'Player'; },
     get state() { return state; },
     get rows() { return sorted(); },
     setFilter(name, text) { state.filters[name] = text; refiltered(); },

@@ -185,6 +185,9 @@ export const PREVIEW_RECT = [450, 347, 328, 150];
  * @param {() => void} [options.onBindingsChanged] an import or a reset
  * @param {object} [options.profileSync] a `createProfileSync` instance: the
  *                                    account's profiles, for the picker
+ * @param {() => string} [options.playerName] the name shown in Customize
+ * @param {(name: string) => void} [options.setPlayerName] saves a browser
+ *                                    name, or clears it when blank
  * @param {() => (boolean|null)} [options.antialiasInEffect] whether the
  *                                    renderer behind the screen was built
  *                                    with anti-aliasing: a level's has, the
@@ -210,6 +213,8 @@ export function createControlsScreen({
   lightmapsInEffect = () => null,
   remasterInEffect = () => null,
   profileSync = null,
+  playerName = () => controls.playerName?.() ?? 'Player',
+  setPlayerName = null,
   // FULL SCREEN on the preview's corner: the preview itself fills the screen
   // (features/proving-ground, "The controls preview"). False draws no button
   // (the in-game Escape menu's copy of this screen).
@@ -1272,6 +1277,105 @@ export function createControlsScreen({
 
   // --- CUSTOMIZE: the general options ------------------------------------------
 
+  const nameEditor = setPlayerName ? createNameEditor() : null;
+
+  function createNameEditor() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.hidden = true;
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-label', 'Edit player name');
+    Object.assign(button.style, {
+      position: 'fixed', zIndex: Number(getComputedStyle(canvas).zIndex) || 1,
+      boxSizing: 'border-box', cursor: 'pointer',
+      padding: '0 4px', background: '#171714', border: '1px solid #929285',
+      color: '#fff', textAlign: 'left', overflow: 'hidden', whiteSpace: 'nowrap',
+      textOverflow: 'ellipsis',
+    });
+
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-label', 'Edit player name');
+    Object.assign(dialog.style, {
+      boxSizing: 'border-box', width: 'min(360px, calc(100% - 24px))',
+      color: '#fff', background: '#20201c', border: '1px solid #929285',
+      padding: '16px', font: '16px system-ui, sans-serif', colorScheme: 'dark',
+    });
+    const form = document.createElement('form');
+    const label = document.createElement('label');
+    label.textContent = 'Player name';
+    const input = document.createElement('input');
+    input.maxLength = 24;
+    input.autofocus = true;
+    Object.assign(input.style, {
+      display: 'block', marginTop: '6px', width: '100%', boxSizing: 'border-box',
+      font: 'inherit',
+    });
+    label.append(input);
+    const hint = document.createElement('p');
+    hint.id = `${canvas.id}-player-name-hint`;
+    hint.textContent = 'Saved in this browser. Leave blank to use your profile name.';
+    input.setAttribute('aria-describedby', hint.id);
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.textContent = 'Save';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    cancel.style.marginLeft = '8px';
+    form.append(label, hint, save, cancel);
+    dialog.append(form);
+    canvas.after(button, dialog);
+
+    button.addEventListener('click', () => {
+      input.value = playerName();
+      input.setCustomValidity('');
+      dialog.showModal();
+      input.select();
+    });
+    // The dialog uses native text editing and Escape while the game menu is up.
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    dialog.addEventListener('keyup', event => event.stopPropagation());
+    input.addEventListener('input', () => input.setCustomValidity(''));
+    cancel.addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const name = input.value.trim();
+      if (name.length > input.maxLength || /[\x00-\x1f\x7f]/.test(name)) {
+        input.setCustomValidity('Use up to 24 characters without control characters.');
+        input.reportValidity();
+        return;
+      }
+      setPlayerName(name);
+      dialog.close();
+      paint();
+    });
+    return { button, dialog };
+  }
+
+  function placeNameEditor() {
+    if (!nameEditor) return;
+    const { button } = nameEditor;
+    const field = state.section === 'general' && general?.name;
+    button.hidden = !field || canvas.hidden;
+    if (button.hidden) return;
+    const rect = canvas.getBoundingClientRect();
+    const s = stageScale(rect.width, rect.height, layout.virtual);
+    const [x, y, w, h] = field.rect;
+    Object.assign(button.style, {
+      left: `${rect.left + s.ox + (x - 4) * s.sx}px`,
+      top: `${rect.top + s.oy + (y - 5) * s.sy}px`,
+      width: `${(w + 4) * s.sx}px`,
+      height: `${h * s.sy}px`,
+      font: `${Math.max(10, 12 * s.sy)}px system-ui, sans-serif`,
+    });
+    const name = playerName();
+    const text = `${name} · Edit`;
+    if (button.textContent !== text) {
+      button.textContent = text;
+      button.setAttribute('aria-description', `Current player name: ${name}`);
+    }
+  }
+
   function generalState() {
     return generalValues(controls.generalOptions?.() ?? {}, controls.crossHairColor?.() ?? null);
   }
@@ -1279,8 +1383,8 @@ export function createControlsScreen({
   function paintGeneral(table) {
     const v = generalState();
     for (const el of general.elements) paintElement(ctx, el, layout, table, env);
-    if (general.name) {
-      paintElement(ctx, { ...general.name, text: controls.playerName?.() ?? 'Player' }, layout, null, env);
+    if (general.name && !nameEditor) {
+      paintElement(ctx, { ...general.name, text: playerName() }, layout, null, env);
     }
     for (const row of general.rows) {
       if (row.kind === 'tick') {
@@ -1364,6 +1468,7 @@ export function createControlsScreen({
 
   function paint() {
     if (!layout) return;
+    placeNameEditor();
     if (!beginStage(canvas, ctx, layout.virtual)) return;
     const table = vars();
     paintPage('background', table);
@@ -1513,6 +1618,10 @@ export function createControlsScreen({
     keys.clear();
     mouse.clear();
     previewBox.hidden = true;
+    if (nameEditor) {
+      nameEditor.dialog.close();
+      nameEditor.button.hidden = true;
+    }
     if (document.fullscreenElement === previewBox) document.exitFullscreen?.().catch(() => {});
     // Leaving the screen drops what SAVE did not write, as the game's
     // LoadAllControls does on the way back in.

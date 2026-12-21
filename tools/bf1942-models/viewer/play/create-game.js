@@ -251,8 +251,9 @@ export function createGameDialog(view) {
     if (!create?.level || !view.online() || !codeOk() || view.serverFull?.()) return;
     blur();
     const first = create.maps[0] ?? null;
-    const args = new URLSearchParams({ room: create.code, name: state.name,
+    const args = new URLSearchParams({ room: create.code,
                                        map: first ? first.level : levelKey(create.level) });
+    if (state.name) args.set('name', state.name);
     // The game type picked, when it is not the level's default: the room is
     // made on that layer (`server/room-registry.mjs` `createRoom`).
     const type = create.types?.[create.typeIndex];

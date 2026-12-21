@@ -594,6 +594,7 @@ import { ALIASED_COMMANDS, runConText } from './console-aliases.js';
 import { createPageInput } from './page-input.js';
 import { createControls } from './controls.js';
 import { createProfileSync } from './profile-sync.js';
+import { createBrowserPlayerName } from './browser-player-name.js';
 import { createFreeCamera } from './free-camera.js';
 import { createTouchControls } from './touch-controls.js';
 import { bag, from } from './page-bag.js';
@@ -1047,6 +1048,7 @@ const controls = createControls(bag(
 // its player name is who a `--name-from-page` relay joins as. Signed out
 // or offline the page plays from localStorage, as before.
 const profileSync = createProfileSync({ controls });
+const browserPlayerName = createBrowserPlayerName(params, profileSync);
 controls.onChange(({ reason }) => {
   if (reason !== 'account') return;
   // The account's profile landed after the page started: its mouse words
@@ -1213,6 +1215,11 @@ const pageConsole = createPageConsole(bag(
     get hudPaths() { return hudPaths; }, get MENU_URL() { return MENU_URL; },
     get params() { return params; }, get controls() { return controls; },
     get profileSync() { return profileSync; },
+    playerName: () => room.roomName,
+    setPlayerName: (WATCHING || params.has('room') || params.has('relay')) ? null : name => {
+      browserPlayerName.set(name);
+      room.roomName = null;  // Read the saved name in place of any console rename.
+    },
     // What this level's renderer was built with (OPTIONS > VIDEO).
     antialias: msaa.antialias,
     remaster: REMASTER,
@@ -3722,6 +3729,7 @@ const room = createNetRoom(bag(
     restartRow: row => restartRound(row),
     // Who the player is, for a relay that waits to be told.
     profileIdentity: () => profileSync.identity(),
+    browserPlayerName,
   },
 ));
 

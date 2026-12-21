@@ -329,6 +329,8 @@ export function createPageConsole(page) {
       controls: page.controls,
       // The account's profiles, for the picker (profile-sync.js).
       profileSync: page.profileSync ?? null,
+      playerName: page.playerName,
+      setPlayerName: page.setPlayerName,
       root: '',
       params: page.params,
       tabs: OPTIONS_TABS,

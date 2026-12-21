@@ -68,6 +68,13 @@ export function createProfileSync({
 
   const activeProfile = () => profiles.find(p => p.isActive) ?? null;
   const canSync = () => state === 'synced' || state === 'saving';
+  const trimmed = value => (typeof value === 'string' && value.trim()) || null;
+
+  function currentIdentity({ includeJoinName = true } = {}) {
+    const active = activeProfile();
+    return (includeJoinName ? trimmed(active?.joinName) : null)
+      ?? trimmed(active?.playerName) ?? trimmed(controls.playerName?.());
+  }
 
   function view() {
     return {
@@ -203,6 +210,7 @@ export function createProfileSync({
     get api() { return client; },
     view,
     flush,
+    currentIdentity,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
     /** Make `name` the account's active profile and play with it. */
@@ -226,15 +234,18 @@ export function createProfileSync({
       return true;
     },
 
-    /** The player name to join a server as: the active account profile's
-     *  join name, else its player name, else this browser's profile's,
-     *  else null. Waits for the account at most `timeoutMs`. */
-    async identity({ timeoutMs = IDENTITY_WAIT_MS } = {}) {
-      await Promise.race([ready, new Promise(resolve => setTimeout(resolve, timeoutMs))]);
-      const active = activeProfile();
-      const trimmed = (v) => (typeof v === 'string' && v.trim()) || null;
-      const name = trimmed(active?.joinName) || trimmed(active?.playerName) || controls.playerName?.() || null;
-      return name || null;
+    /** The profile's join name (when requested), player name, or browser
+     *  copy. Waits for the account at most `timeoutMs`. */
+    async identity({ timeoutMs = IDENTITY_WAIT_MS, includeJoinName = true } = {}) {
+      let timeout;
+      try {
+        if (state === 'loading') {
+          await Promise.race([ready, new Promise(resolve => { timeout = setTimeout(resolve, timeoutMs); })]);
+        }
+        return currentIdentity({ includeJoinName });
+      } finally {
+        clearTimeout(timeout);
+      }
     },
   };
 }

@@ -13,6 +13,7 @@ import { createModPicker } from './mod-picker-screen.js';
 import { createControlsScreen } from './controls-screen.js';
 import { createControls } from '../controls.js';
 import { createProfileSync } from '../profile-sync.js';
+import { createBrowserPlayerName } from '../browser-player-name.js';
 import { installRecordingOpener } from '../replay-open.js';
 import { createReplayScreen } from './replay-screen.js';
 import { createProvingGroundScreen } from './proving-ground-screen.js';
@@ -80,18 +81,15 @@ const MULTIPLAY_TABS = [
               enabled: () => multiplay.online }] },
 ];
 
-const NAME_KEY = 'bf42-mesh-player-name';
 // The page's query, shared by every screen: a pick on CUSTOM GAME rewrites
 // its `mod` (`addressMod`), so a tab that loads after the pick reads the mod
 // picked, not the one a link opened the page on.
 const params = new URLSearchParams(location.search);
-const playerName = (() => {
-  const asked = params.get('name');
-  try {
-    if (asked) localStorage.setItem(NAME_KEY, asked);
-    return asked || localStorage.getItem(NAME_KEY) || 'Player';
-  } catch (_) { return asked || 'Player'; }
-})();
+const controls = createControls({ keys: new Set() });
+const profileSync = createProfileSync({ controls });
+window.__profileSync = profileSync;
+const browserPlayerName = createBrowserPlayerName(params, profileSync, { rememberQuery: true });
+const playerName = () => browserPlayerName.current() ?? 'Player';
 
 // SINGLEPLAYER: Instant Battle with bot settings visible, no mod picker.
 // Bots are always on — `botCount: 16`, `botSkill: 0.75` by default.
@@ -136,11 +134,11 @@ const multiplay = createMultiplayScreen({
   canvas: canvasMp,
   root: '../',
   params,
+  playerName: () => browserPlayerName.current({ forRoom: true, waitForProfile: true }),
   tabs: MULTIPLAY_TABS,
   onTab: id => (id === 'create' ? multiplay.openCreate() : show(id)),
   onStatus: text => { status.textContent = text; },
 });
-multiplay.setName(playerName);
 
 // CUSTOM GAME: the mod list — which game Instant Battle is a battle in.
 // Picking one switches the mod the way it always did; the level list on the
@@ -159,15 +157,12 @@ const customGame = createModPicker({
 // OPTIONS > CONTROLS: the profile's bindings, over the shipped maps, and a
 // preview to try them on. Its own control map, fed by the same stored
 // profile the viewer loads.
-const controls = createControls({ keys: new Set() });
-// The account's profiles (features/game-profiles): the front end shows and
-// switches them as the level page does.
-const profileSync = createProfileSync({ controls });
-window.__profileSync = profileSync;
 const options = createControlsScreen({
   canvas: canvasOpt,
   controls,
   profileSync,
+  playerName,
+  setPlayerName: browserPlayerName.set,
   root: '../',
   params,
   tabs: OPTIONS_TABS,
@@ -206,7 +201,7 @@ const replay = createReplayScreen({
   onTab: id => show(id),
   onStatus: text => { status.textContent = text; },
   onWatchFile: recordings ? () => recordings.pick() : null,
-  playerName: () => playerName,
+  playerName,
 });
 
 // THE RANGE (the proving ground): a battle's kits and vehicles on an empty white floor, to try
