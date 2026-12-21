@@ -1280,100 +1280,100 @@ export function createControlsScreen({
   const nameEditor = setPlayerName ? createNameEditor() : null;
 
   function createNameEditor() {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.hidden = true;
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.setAttribute('aria-label', 'Edit player name');
-    Object.assign(button.style, {
-      position: 'fixed', zIndex: Number(getComputedStyle(canvas).zIndex) || 1,
-      boxSizing: 'border-box', cursor: 'pointer',
-      padding: '0 4px', background: '#171714', border: '1px solid #929285',
-      color: '#fff', textAlign: 'left', overflow: 'hidden', whiteSpace: 'nowrap',
-      textOverflow: 'ellipsis',
-    });
-
-    const dialog = document.createElement('dialog');
-    dialog.setAttribute('aria-label', 'Edit player name');
-    Object.assign(dialog.style, {
-      boxSizing: 'border-box', width: 'min(360px, calc(100% - 24px))',
-      color: '#fff', background: '#20201c', border: '1px solid #929285',
-      padding: '16px', font: '16px system-ui, sans-serif', colorScheme: 'dark',
-    });
-    const form = document.createElement('form');
-    const label = document.createElement('label');
-    label.textContent = 'Player name';
+    // Native text editing over the extracted field. The canvas still paints
+    // its frame, text and selection using the same menu pack.
     const input = document.createElement('input');
+    input.type = 'text';
+    input.hidden = true;
     input.maxLength = 24;
-    input.autofocus = true;
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', 'Player name');
+    input.setAttribute('aria-description', 'Leave blank to use your profile name.');
     Object.assign(input.style, {
-      display: 'block', marginTop: '6px', width: '100%', boxSizing: 'border-box',
-      font: 'inherit',
+      position: 'fixed', zIndex: Number(getComputedStyle(canvas).zIndex) || 1,
+      opacity: '0', boxSizing: 'border-box', cursor: 'text',
     });
-    label.append(input);
-    const hint = document.createElement('p');
-    hint.id = `${canvas.id}-player-name-hint`;
-    hint.textContent = 'Saved in this browser. Leave blank to use your profile name.';
-    input.setAttribute('aria-describedby', hint.id);
-    const save = document.createElement('button');
-    save.type = 'submit';
-    save.textContent = 'Save';
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.textContent = 'Cancel';
-    cancel.style.marginLeft = '8px';
-    form.append(label, hint, save, cancel);
-    dialog.append(form);
-    canvas.after(button, dialog);
+    canvas.after(input);
 
-    button.addEventListener('click', () => {
+    let original = '';
+    input.addEventListener('focus', () => {
       input.value = playerName();
-      input.setCustomValidity('');
-      dialog.showModal();
+      original = input.value;
       input.select();
+      paintSoon();
     });
-    // The dialog uses native text editing and Escape while the game menu is up.
-    dialog.addEventListener('keydown', event => event.stopPropagation());
-    dialog.addEventListener('keyup', event => event.stopPropagation());
-    input.addEventListener('input', () => input.setCustomValidity(''));
-    cancel.addEventListener('click', () => dialog.close());
-    form.addEventListener('submit', event => {
+    input.addEventListener('blur', () => {
+      const value = input.value.trim();
+      if (value !== original && !/[\x00-\x1f\x7f]/.test(value)) setPlayerName(value);
+      paintSoon();
+    });
+    input.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
       event.preventDefault();
-      const name = input.value.trim();
-      if (name.length > input.maxLength || /[\x00-\x1f\x7f]/.test(name)) {
-        input.setCustomValidity('Use up to 24 characters without control characters.');
-        input.reportValidity();
-        return;
-      }
-      setPlayerName(name);
-      dialog.close();
-      paint();
+      if (event.key === 'Escape') input.value = original;
+      input.blur();
+      canvas.focus();
     });
-    return { button, dialog };
+    input.addEventListener('keyup', event => {
+      event.stopPropagation();
+      paintSoon();
+    });
+    input.addEventListener('input', paintSoon);
+    input.addEventListener('select', paintSoon);
+    input.addEventListener('pointerup', paintSoon);
+    return input;
   }
 
   function placeNameEditor() {
     if (!nameEditor) return;
-    const { button } = nameEditor;
     const field = state.section === 'general' && general?.name;
-    button.hidden = !field || canvas.hidden;
-    if (button.hidden) return;
+    if (!field || canvas.hidden) {
+      nameEditor.blur();
+      nameEditor.hidden = true;
+      return;
+    }
+    nameEditor.hidden = false;
     const rect = canvas.getBoundingClientRect();
     const s = stageScale(rect.width, rect.height, layout.virtual);
     const [x, y, w, h] = field.rect;
-    Object.assign(button.style, {
+    Object.assign(nameEditor.style, {
       left: `${rect.left + s.ox + (x - 4) * s.sx}px`,
       top: `${rect.top + s.oy + (y - 5) * s.sy}px`,
       width: `${(w + 4) * s.sx}px`,
       height: `${h * s.sy}px`,
-      font: `${Math.max(10, 12 * s.sy)}px system-ui, sans-serif`,
     });
-    const name = playerName();
-    const text = `${name} · Edit`;
-    if (button.textContent !== text) {
-      button.textContent = text;
-      button.setAttribute('aria-description', `Current player name: ${name}`);
+    if (document.activeElement !== nameEditor) nameEditor.value = playerName();
+  }
+
+  function paintName(field) {
+    const focused = nameEditor && document.activeElement === nameEditor;
+    const text = focused ? nameEditor.value : playerName();
+    const font = env.font(field.font);
+    if (!font) return;
+    const [x, y, w, h] = field.rect;
+    const start = focused ? measureText(font, text.slice(0, nameEditor.selectionStart)) : 0;
+    const end = focused ? measureText(font, text.slice(0, nameEditor.selectionEnd)) : 0;
+    const caret = focused && nameEditor.selectionDirection === 'backward' ? start : end;
+    const offset = Math.max(0, caret - w + 2);
+    const lineHeight = font.meta.lineHeight;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    if (focused && start !== end) {
+      ctx.fillStyle = rgb(HELP_TEXT);
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(x + start - offset, y, end - start, lineHeight);
+      ctx.globalAlpha = 1;
     }
+    paintElement(ctx, { ...field, rect: [x - offset, y, w, h], text }, layout, null, env);
+    if (focused && start === end) {
+      ctx.fillStyle = rgb(field.color);
+      ctx.fillRect(x + caret - offset, y, 1, lineHeight);
+    }
+    ctx.restore();
   }
 
   function generalState() {
@@ -1383,9 +1383,7 @@ export function createControlsScreen({
   function paintGeneral(table) {
     const v = generalState();
     for (const el of general.elements) paintElement(ctx, el, layout, table, env);
-    if (general.name && !nameEditor) {
-      paintElement(ctx, { ...general.name, text: playerName() }, layout, null, env);
-    }
+    if (general.name) paintName(general.name);
     for (const row of general.rows) {
       if (row.kind === 'tick') {
         if (v[row.id]) paintElement(ctx, row.mark, layout, null, env);
@@ -1619,8 +1617,8 @@ export function createControlsScreen({
     mouse.clear();
     previewBox.hidden = true;
     if (nameEditor) {
-      nameEditor.dialog.close();
-      nameEditor.button.hidden = true;
+      nameEditor.blur();
+      nameEditor.hidden = true;
     }
     if (document.fullscreenElement === previewBox) document.exitFullscreen?.().catch(() => {});
     // Leaving the screen drops what SAVE did not write, as the game's

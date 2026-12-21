@@ -38,14 +38,15 @@ try {
       && !document.getElementById('screen-opt').hidden);
     await page.evaluate(() => window.__menu.optionsScreen.setSection('general'));
   };
-  const edit = page.getByRole('button', { name: 'Edit player name' });
+  const input = page.getByRole('textbox', { name: 'Player name' });
   const assertName = async (name, joinName = name) => {
-    await edit.filter({ hasText: name + ' · Edit' }).waitFor();
+    await page.waitForFunction(expected =>
+      Array.from(document.querySelectorAll('input[aria-label="Player name"]'))
+        .some(field => !field.hidden && field.value === expected), name);
     assert.equal(await page.evaluate(() => window.__menu.multiplay.state.name), joinName);
   };
   const saveName = async value => {
-    await edit.click();
-    const input = page.getByRole('textbox', { name: 'Player name' });
+    await input.click();
     await input.fill(value);
     await input.press('Enter');
   };
@@ -88,15 +89,14 @@ try {
   });
   await page.waitForFunction(() => window.__escMenu.optionsScreen?.strip);
   await page.evaluate(() => window.__escMenu.optionsScreen.setSection('general'));
-  await edit.click();
-  const inGameInput = page.getByRole('textbox', { name: 'Player name' });
-  await inGameInput.pressSequentially('Island Pilot');
-  await inGameInput.press('Enter');
+  await input.click();
+  await input.pressSequentially('Island Pilot');
+  await input.press('Enter');
   await assertLocalRoster('Island Pilot');
-  await edit.click();
-  await inGameInput.fill('Cancelled name');
-  await inGameInput.press('Escape');
-  await edit.waitFor();
+  await input.click();
+  await input.fill('Cancelled name');
+  await input.press('Escape');
+  await input.waitFor();
   await assertLocalRoster('Island Pilot');
   assert.equal(server.profiles[0].files['GeneralOptions.con'], 'game.setPlayerName "Pilot"\n');
   await openMenu();
