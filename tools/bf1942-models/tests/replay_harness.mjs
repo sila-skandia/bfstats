@@ -2224,7 +2224,7 @@ const read = scene => {
 // followed player's card now says so. A pilot's plane leaves range at 10 s
 // and is back at 20; a soldier on foot leaves at 8 s and never returns.
 {
-  const [chapters] = await Promise.all([imp('replay-chapters.js')]);
+  const [chapters, { ReplayUi }] = await Promise.all([imp('replay-chapters.js'), imp('replay-ui.js')]);
   const line = o => JSON.stringify(o);
   const rec = recording.parseRecording([
     line({ k: 'h', v: 5, start: '', hz: 10 }),
@@ -2244,6 +2244,22 @@ const read = scene => {
   results.outOfRange = [[5, 5], [5, 12], [5, 21], [6, 9]].map(([pid, t]) => {
     const s = chapters.playerStatusAt(rec, pid, t, []);
     return [s.state, s.outOfRange ? s.outOfRange.since : null];
+  });
+  // The Iwo Jima recorder's own Sherman dropped out of the position stream.
+  // Show a capture gap on his card and keep the range wording for the walker.
+  results.rangeCard = [[5, 12], [5, 21], [6, 9]].map(([pid, t]) => {
+    const card = {
+      player: { rec, followPid: pid, recordingPids: [5], camera: { mode: 'pov' }, hulls: new Map() },
+      ctx: {},
+      cardName: { dataset: { key: `${pid}|2|${recording.nameAt(rec, pid, t)}` } },
+      cardFlag: { classList: { toggle() {} } },
+      cardState: {},
+      lexicon: () => null,
+      kitClass: () => null,
+    };
+    card.player.heldWeapon = () => null;
+    ReplayUi.prototype.renderCard.call(card, t);
+    return [card.cardState.innerHTML.match(/class="range"[^>]*>([^<]+)/)?.[1] ?? null, card.rangeWait];
   });
 }
 

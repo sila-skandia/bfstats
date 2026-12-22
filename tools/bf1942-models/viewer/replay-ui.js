@@ -2197,13 +2197,16 @@ export class ReplayUi {
       html += `<span class="spawn" title="Spawns at ${fmtClock(spawn)}">`
         + `${status.state === 'dead' ? 'respawns' : 'spawns'} in <b>${fmtClock(Math.ceil(spawn - t))}</b></span>`;
     }
-    // Beyond the recording players' view distance the server sends nothing,
-    // and the replay holds his last pose as a ghost until he is back.
+    // A missing position for the recorder is a gap in the capture. Remote
+    // players can go beyond its view distance and leave a last-known pose.
     if (status.outOfRange) {
       const since = status.outOfRange.since;
+      const missingOwnPosition = !rec.serverFile && isRecordingPlayer(player, pid);
       const whose = (player.recordingPids?.length ?? 0) > 1 ? "every recording player's" : "the recording player's";
-      html += `<span class="range" title="Beyond ${whose} view distance: the server sent no updates, so this is where they were last seen">`
-        + `out of range${since !== null ? ` since ${fmtTime(since)}` : ''}</span>`;
+      const title = missingOwnPosition ? 'The recording has no position updates for this player here'
+        : `Beyond ${whose} view distance: the server sent no updates, so this is where they were last seen`;
+      const label = missingOwnPosition ? 'position not recorded' : 'out of range';
+      html += `<span class="range" title="${title}">${label}${since !== null ? ` since ${fmtTime(since)}` : ''}</span>`;
     }
     // A bot the server ran in less detail (a server recording's AI LOD,
     // AI-136): his sliding hull or stiff body is the server's, not a fault.

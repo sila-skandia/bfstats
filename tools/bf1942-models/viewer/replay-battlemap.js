@@ -1097,7 +1097,9 @@ export class ReplayBattleMap {
       const driver = v.crew[0].pid;
       const kind = model.kindOf(v.life) ?? 'tank';
       const hp = v.max && v.hp !== null ? `${Math.max(0, Math.round((v.hp / v.max) * 100))}%` : '';
-      const crew = `${hl.name(driver)}${v.crew.length > 1 ? ` +${v.crew.length - 1}` : ''}${hp ? ` · ${hp}` : ''}${v.fresh ? '' : ' · out of range'}`;
+      const recordingCrew = !this.player.rec.serverFile && v.crew.some(c => this.player.recordingPids.includes(c.pid));
+      const location = v.fresh ? '' : recordingCrew ? ' · position not recorded' : ' · out of range';
+      const crew = `${hl.name(driver)}${v.crew.length > 1 ? ` +${v.crew.length - 1}` : ''}${hp ? ` · ${hp}` : ''}${location}`;
       return {
         sig: [v.life.nid, crew, v.kills, driver === follow],
         node: () => this.row('player', driver, icon(ICON[kind] ? kind : 'tank'), model.display(v.life.tmpl), crew,

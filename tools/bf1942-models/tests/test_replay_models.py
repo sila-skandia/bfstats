@@ -1172,6 +1172,7 @@ class ReplayKurskRoundTests(unittest.TestCase):
         cls.results = {"soldiers": harness["respawnKit"], "rack": harness["bombRack"]}
         cls.clock = harness["replayClock"]
         cls.out_of_range = harness["outOfRange"]
+        cls.range_card = harness["rangeCard"]
 
     def test_a_respawn_draws_his_new_kit_without_a_seek(self) -> None:
         kit = self.results["soldiers"]["kit"]
@@ -1226,6 +1227,13 @@ class ReplayKurskRoundTests(unittest.TestCase):
         # range, the time he went; back again, no note.
         self.assertEqual(self.out_of_range,
                          [["vehicle", None], ["vehicle", 10], ["vehicle", None], ["foot", 8]])
+
+    def test_the_recorders_missing_position_is_a_capture_gap(self) -> None:
+        self.assertEqual(self.range_card, [
+            ["position not recorded since 0:10.0", True],
+            [None, False],
+            ["out of range since 0:08.0", True],
+        ])
 
     def test_the_rounds_keep_the_replays_clock(self) -> None:
         # Paused, a bomb in the air holds its height; the replay hands the

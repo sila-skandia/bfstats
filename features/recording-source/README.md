@@ -77,6 +77,34 @@ In mixed rounds the feed marks individual recordings. Compact badges on the
 playback bar (under More on narrow screens) and server and player cards link
 directly to the same site. The viewer reads the file header during playback.
 
+### Iwo Jima kill attribution
+
+The browser parser finds 13 deaths for `skandia` (player 0) during play in
+`7arrwz3xjp`. Ten carry a credited killer. At recording times 282.738,
+339.614 and 594.135 seconds, the server sent score kind 4, which the replay
+renders as `skandia is no more`. The first death was on foot and the other two
+were in Corsairs. All three have a nearby `hitFrom` event, which gives the
+direction and strength of the hit.
+
+The retail `ScoreMsg` carries killer, victim, weapon and body part together
+only for kinds 3 and 6 (see KILLSTAMP-2 in the engine ledger). For kind 4,
+Unreal's `NoteRetailScore` repeats the previous credited kill's victim, weapon
+and body part for bf42plus format compatibility. In this recording those
+fields match unrelated preceding kills. The browser uses the kind 4 player ID
+as the deceased player and leaves the killer unknown. The public replay feed
+has no server recording or attached server log for this round.
+
+### Iwo Jima vehicle position gap
+
+The file records `skandia` taking control of Sherman 6972 at 1683.499 s
+(28:03.5). At 1683.606 s the recorder marks the Sherman out of scope and stops
+writing its pose. The file still records local shots and who controls the
+vehicle, and resumes hull samples after the player dies at 1823.304 s.
+There is no continuous vehicle path to recover during that interval. At
+28:08 the browser renders `position not recorded` on the player card and in
+the battle map's vehicle list. A remote player's genuine range loss still
+renders `out of range`.
+
 ## Where the indicator appears
 
 - **play.bfstats.io REPLAY tab** (`viewer/play/recordings-feed.js`): a badge in
