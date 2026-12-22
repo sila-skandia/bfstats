@@ -3,9 +3,10 @@
 // option. Email on sign-up is optional and stored only as a keyed hash —
 // the copy below has to keep saying that, it is the whole trust pitch.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { parseQuery, useRoute, useRouter } from 'vue-router'
 import { authService } from '@/services/authService'
 import { safeReturnUrl, signUpViaFor } from '@/services/authReturn'
+import { parseAppSignIn } from '@/utils/appSignIn'
 import MmBfvBand from '@/components/v4/MmBfvBand.vue'
 import '@/styles/modern-minimal.css'
 import 'primeicons/primeicons.css'
@@ -24,6 +25,15 @@ const isRegister = computed(() => route.path === '/auth/register')
 // On the way to bfv.bfstats.io's Allow page (features/bfv-through-bfstats): its banner and
 // colours, so a BattleView Vietnam player knows where they are.
 const fromBfv = computed(() => signUpViaFor(returnUrl.value) === 'bfv')
+
+// Only promise a return to Remastered for a request our own Allow page accepts.
+const fromBf42 = computed(() => {
+  if (!returnUrl.value) return false
+  const url = new URL(returnUrl.value)
+  if (url.origin !== window.location.origin || url.pathname !== '/auth/app') return false
+  const parsed = parseAppSignIn(parseQuery(url.search))
+  return parsed.ok && parsed.request.client === 'bf42-site'
+})
 
 const username = ref('')
 const password = ref('')
@@ -306,16 +316,26 @@ const signInWithDiscord = async () => {
       </form>
 
       <template v-else>
+        <p
+          v-if="fromBf42"
+          class="mm-signin__note"
+        >
+          You’ll return to <strong>BF1942 Remastered</strong> after you approve access on the next page.
+        </p>
+        <!-- Keep BF42 sign-in in one history entry. After a reload between tab
+             switches, WebKit can crash when replacing the page with consent. -->
         <div class="mm-signin__tabs">
           <RouterLink
             class="mm-signin__tab"
             :class="{ 'mm-signin__tab--active': !isRegister }"
             :to="{ path: '/auth/login', query: returnQuery }"
+            :replace="fromBf42"
           >Sign in</RouterLink>
           <RouterLink
             class="mm-signin__tab"
             :class="{ 'mm-signin__tab--active': isRegister }"
             :to="{ path: '/auth/register', query: returnQuery }"
+            :replace="fromBf42"
           >Create account</RouterLink>
         </div>
 

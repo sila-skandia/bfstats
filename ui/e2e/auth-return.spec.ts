@@ -1,8 +1,10 @@
+import { Buffer } from 'node:buffer';
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 const callback = 'https://bf42remastered.com/auth/callback';
 const consentHeading = 'Allow BF1942 Remastered to use your account?';
+const returnNote = /return to BF1942 Remastered after you approve access/i;
 const issuedCode = 'a'.repeat(43);
 
 function bf42Request() {
@@ -20,11 +22,13 @@ function bf42Request() {
   return { path: '/auth/app?' + query, state, challenge };
 }
 
-async function stubLogin(page: Page) {
+async function stubLogin(page: Page, action: 'login' | 'register' = 'login') {
   const expiresAt = new Date(Date.now() + 3600e3).toISOString();
-  const claims = Buffer.from(JSON.stringify({ exp: Math.floor(Date.parse(expiresAt) / 1000), role: 'Admin' })).toString('base64url');
-  await page.route('**/stats/auth/login', route => route.fulfill({
-    json: { user: { id: 1, name: 'skandia' }, accessToken: `header.${claims}.signature`, expiresAt },
+  const role = action === 'register' ? 'User' : 'Admin';
+  const name = action === 'register' ? 'newplayer' : 'skandia';
+  const claims = Buffer.from(JSON.stringify({ exp: Math.floor(Date.parse(expiresAt) / 1000), role })).toString('base64url');
+  await page.route(`**/stats/auth/${action}`, route => route.fulfill({
+    json: { user: { id: 1, name }, accessToken: `header.${claims}.signature`, expiresAt },
   }));
 }
 
@@ -34,11 +38,13 @@ async function startBf42SignIn(page: Page, path: string) {
   const returnTo = new URL(page.url()).searchParams.get('returnTo');
   expect(returnTo).toBe(path);
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByText(returnNote)).toBeVisible();
 }
 
 async function finishBf42SignIn(page: Page, request: ReturnType<typeof bf42Request>) {
   await expect(page).toHaveURL(new URL(request.path, page.url()).href);
   await expect(page.getByRole('heading', { name: consentHeading })).toBeVisible();
+  await expect(page.getByText(/Sign in or Create account on bf42remastered\.com/)).toBeVisible();
   await page.route('**/stats/auth/app/authorize', route => {
     expect(route.request().postDataJSON()).toMatchObject({
       client: 'bf42-site',
@@ -63,20 +69,45 @@ async function submitPassword(page: Page) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
+test('Create account from BF42 returns to consent with the original request', async ({ page }) => {
+  const request = bf42Request();
+  await stubLogin(page, 'register');
+  await page.route('**/stats/auth/username-available?*', route => route.fulfill({ json: { available: true } }));
+  await page.goto('/auth/register?' + new URLSearchParams({ returnTo: request.path }));
+  await expect(page.getByText(returnNote)).toBeVisible();
+  await page.getByLabel('Username').fill('newplayer');
+  await page.getByLabel('Password', { exact: true }).fill('a-test-password');
+  await page.getByLabel('Confirm password').fill('a-test-password');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await finishBf42SignIn(page, request);
+});
+
+test('ordinary sign-up and invalid BF42 requests do not promise a return', async ({ page }) => {
+  for (const path of ['/auth/register', '/auth/register?returnTo=' + encodeURIComponent('/auth/app?client=bf42-site')]) {
+    await page.goto(path);
+    await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
+    await expect(page.getByText(returnNote)).toHaveCount(0);
+  }
+});
+
 test('password sign-in keeps BF42 consent through tab changes and reload', async ({ page, context }, testInfo) => {
   const request = bf42Request();
   await stubLogin(page);
   await startBf42SignIn(page, request.path);
+  const historyLength = await page.evaluate(() => window.history.length);
 
   await page.getByRole('link', { name: 'Create account', exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/register\?returnTo=/);
   await page.reload();
+  await expect(page.getByText(returnNote)).toBeVisible();
   await page.getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/login\?returnTo=/);
+  expect(await page.evaluate(() => window.history.length)).toBe(historyLength);
 
   const other = await context.newPage();
   await other.goto('/auth/login?returnTo=/v4/dashboard');
   await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(other.getByText(returnNote)).toHaveCount(0);
 
   await submitPassword(page);
   await expect(page.getByRole('heading', { name: consentHeading })).toBeVisible();
