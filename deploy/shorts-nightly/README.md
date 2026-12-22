@@ -2,8 +2,10 @@
 
 Runs `scripts/shorts-nightly.sh` at 03:30 every night on a machine with a GPU
 and Google Chrome (or Playwright's Chromium on Linux). Each night it films and
-uploads the Shorts of the newest recordings, covers for recordings without
-one, the week's match recap, and fixes colour range. Before filming and after
+uploads Shorts for public recordings across all mods, including separate
+perspectives on the same round. It checks the full feed for uploads still
+waiting for a Short. Recordings need a filmable moment to get a clip. The
+job also makes missing covers and the week's match recap, and fixes colour range. Before filming and after
 uploads it applies the BF1942 shared storage target. The second pass also
 runs the existing BFV cleanup. What each step does is in the script's comments and in
 `.claude/skills/replay-shorts/SKILL.md`.

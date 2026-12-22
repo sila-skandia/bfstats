@@ -3,7 +3,7 @@
 // Short in the newest shared recordings, films each one on the live replay page
 // in the creator's Shorts look, and uploads it to the Shorts API.
 //
-//   node scripts/shorts-runner.mjs [--recordings=6] [--recording=<slug>]... [--max=3]
+//   node scripts/shorts-runner.mjs [--pending|--recordings=6] [--recording=<slug>]... [--max=3]
 //        [--api=https://bfstats.io] [--play=https://play.bfstats.io]
 //        [--out=~/.cache/bfstats-shorts] [--upload] [--to=<api>] [--gpu|--swiftshader]
 //        [--reels] [--kinds=own-goal,player,...] [--refilm-live] [--real-time] [--override=<viewer file>] [--real-view=pov|chase|front|flyby] [--sound] [--kill=<t>:<victim>]...
@@ -34,6 +34,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { requireShortsAuth, shortsAuth } from './shorts-auth.mjs';
 import { tvFilter } from './video-range.mjs';
+import { pendingRecordings } from './shorts-pending.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VIEWER = path.join(REPO, 'tools/bf1942-models/viewer');
@@ -428,31 +429,29 @@ async function roundTwinMoments(r) {
 /** --fresh: film every pick of the recordings, as if none were live. */
 const FRESH = args.includes('--fresh');
 
-/** Recordings that never get a Short or a Shorts cover, whatever engine
- *  films them, with why. */
-const NOT_FOR_SHORTS = new Map([
-  // The owner, 2026-12-10: "it was a test round from a player".
-  ['v4fphsqabv', "a player's test round on Leyte"],
-]);
-
-/** The recordings to look at: those named, else the newest (or, re-filming,
- *  those the live Shorts came from), never one NOT_FOR_SHORTS names. */
+/** Recordings to look at: named uploads, the newest cards, every pending
+ *  public upload, or the sources of live Shorts for a re-film. */
 async function recordingsToDo() {
-  // --recording narrows a re-film to those recordings (one resumed after a
-  // failure); --skip-recording leaves some out.
   const only = new Set(many('recording'));
-  const skip = new Set([...many('skip-recording'), ...NOT_FOR_SHORTS.keys()]);
+  const skip = new Set(many('skip-recording'));
   const kept = slugs => slugs.filter(s => {
     if (!skip.has(s)) return true;
-    log(`${s}: no Shorts (${NOT_FOR_SHORTS.get(s) ?? '--skip-recording'})`);
+    log(`${s}: no Shorts (--skip-recording)`);
     return false;
   });
+  const readRecording = slug => json(`${API}/stats/recordings/${slug}`);
   if (LIVE) {
     const slugs = kept([...LIVE.keys()].filter(s => !only.size || only.has(s)));
-    return Promise.all(slugs.map(s => json(`${API}/stats/recordings/${s}`)));
+    return Promise.all(slugs.map(readRecording));
   }
-  const named = many('recording');
-  if (named.length) return Promise.all(kept(named).map(s => json(`${API}/stats/recordings/${s}`)));
+  if (args.includes('--pending')) {
+    return pendingRecordings(
+      page => json(`${API}/stats/recordings?page=${page}&pageSize=48&includeShorts=true`),
+      slug => readRecording(slug).catch(e => { log(`${slug}: ${e.message}`); return null; }),
+      [...only], skip,
+    );
+  }
+  if (only.size) return Promise.all(kept([...only]).map(readRecording));
   const page = await json(`${API}/stats/recordings?page=1&pageSize=${NEWEST}`);
   const slugs = new Set(kept(page.items.map(r => r.slug)));
   return page.items.filter(r => slugs.has(r.slug));
@@ -482,23 +481,26 @@ function ejectsOf(mod) {
   }
 }
 
-/** The tree's models, `Map<lower name, row>`: the mod's own, else vanilla's.
- *  On a machine without the extracted trees (a Mac), the live site's copy. */
+/** Prefer the actual mod's model classifications, from disk or the live
+ *  viewer. Some recorder machines have only the base game's assets on disk. */
 const modelTables = new Map();
 async function modelsOf(mod) {
-  const rel = `models/mods/${String(mod).toLowerCase()}/models.json`;
-  const own = path.join(VIEWER, rel);
-  const local = fs.existsSync(own) ? own : path.join(VIEWER, 'models/models.json');
+  const tree = String(mod || 'bf1942').toLowerCase();
+  if (modelTables.has(tree)) return modelTables.get(tree);
+  const rel = tree === 'bf1942' ? 'models/models.json' : `models/mods/${tree}/models.json`;
+  const local = path.join(VIEWER, rel);
   let rows;
-  if (fs.existsSync(local)) rows = JSON.parse(fs.readFileSync(local, 'utf8'));
-  else {
-    if (!modelTables.has(rel)) {
-      const res = await fetchRetry(`${PLAY}/${rel}`);
-      modelTables.set(rel, res.ok ? await res.json() : await json(`${PLAY}/models/models.json`));
-    }
-    rows = modelTables.get(rel);
+  if (fs.existsSync(local)) {
+    rows = JSON.parse(fs.readFileSync(local, 'utf8'));
+  } else {
+    const res = await fetchRetry(`${PLAY}/${rel}`);
+    if (tree !== 'bf1942' && res.status === 404) return modelsOf('bf1942');
+    if (!res.ok) throw new Error(`${res.status} ${PLAY}/${rel}`);
+    rows = await res.json();
   }
-  return new Map(rows.map(m => [m.name.toLowerCase(), m]));
+  const models = new Map(rows.map(m => [m.name.toLowerCase(), m]));
+  modelTables.set(tree, models);
+  return models;
 }
 
 function playUrl(r) {

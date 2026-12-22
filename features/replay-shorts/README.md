@@ -1382,7 +1382,11 @@ The job opens that address with `&shots` added (the page's test hooks,
 
 `scripts/shorts-runner.mjs`, on a schedule (nightly):
 
-1. `GET /api/recordings?since=<last run>` for recordings not yet clipped.
+1. The nightly runs with `--pending`. It pages through
+   `GET /stats/recordings?includeShorts=true` and considers every public
+   upload without a Short, including other perspectives on each card and
+   every mod. After Unreal has uploaded its clips, the browser checks
+   pending uploads again and retries recordings with unfinished Unreal takes.
 2. For each, fetch the `.ndjson`, run the picker in node (the viewer's own
    parser, as `mk-kills.mjs` did for the Sherman clip), and ask the API
    which keys it already has.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replay Shorts, nightly (features/replay-shorts, .claude/skills/replay-shorts):
-# film the best kills of the newest shared recordings and upload them, and on
+# film the best kills of public uploads waiting for Shorts and upload them, and on
 # the first night of a week the week's Battlefield ASMR and match recap. Run by the systemd
 # user timer bfstats-shorts.timer on Linux or the launchd agent
 # io.bfstats.shorts on macOS, through deploy/shorts-nightly/run.sh, from its
@@ -76,7 +76,7 @@ fi
 UNREAL_COVERS=()
 if [[ $ENGINE == unreal ]]; then
   echo "--- Shorts in Unreal ---"
-  node scripts/shorts-runner.mjs --recordings=10 --max=3 --gpu --plan --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
+  node scripts/shorts-runner.mjs --pending --max=3 --gpu --plan --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
     | { grep --line-buffered -v '^replay: ' || true; } || echo "the planning pass failed (exit $?)"
   rm -f "$OUT/unreal-night.json"
   BFSTATS_REPO=$REPO python3 "$UNREAL_REPO/tools/bf1942-unreal/ue/editor_slot.py" --wait-max "${SHORTS_UNREAL_WAIT:-7200}" \
@@ -95,16 +95,14 @@ if [[ $ENGINE == unreal ]]; then
     while IFS= read -r slug; do [[ -n $slug ]] && UNFILMED+=(--recording="$slug"); done \
       < <("$UNREAL_PY" -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["unfilmed"]))' "$OUT/unreal-night.json")
     UNREAL_COVERS=(--filmed="$OUT")
-  else
-    UNFILMED=(--recordings=10)
   fi
-  if (( ${#UNFILMED[@]} )); then
-    echo "--- in the browser: what Unreal did not film ---"
-    node scripts/shorts-runner.mjs "${UNFILMED[@]}" --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
-      | { grep --line-buffered -v '^replay: ' || true; } || echo "the browser pass failed (exit $?)"
-  fi
+  # Recheck pending uploads after the Unreal uploads. This catches failures
+  # before a plan was written as well as recordings listed in the film report.
+  echo "--- in the browser: what Unreal did not film ---"
+  node scripts/shorts-runner.mjs --pending ${UNFILMED[@]+"${UNFILMED[@]}"} --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
+    | { grep --line-buffered -v '^replay: ' || true; } || echo "the browser pass failed (exit $?)"
 else
-  node scripts/shorts-runner.mjs --recordings=10 --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
+  node scripts/shorts-runner.mjs --pending --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
     | { grep --line-buffered -v '^replay: ' || true; } || echo "the nightly pass failed (exit $?)"
 fi
 
