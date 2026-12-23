@@ -1,6 +1,6 @@
 # Replay Shorts filmed in Unreal
 
-The nightly can film its Shorts in the Unreal port (the `bfstats-unreal` checkout beside this one) instead of the page.
+The nightly films its Shorts in the Unreal port (the `bfstats-unreal` checkout beside this one).
 The page still decides everything a Short shows and says; Unreal only renders the 3D view and plays the sound.
 
 1. **Plan.** `node scripts/shorts-runner.mjs --plan ...` runs the nightly's picker and director as ever but keeps no video.
@@ -20,24 +20,11 @@ The page still decides everything a Short shows and says; Unreal only renders th
    live, so it never needs it), and
    `scripts/recording-covers.mjs --filmed=<out>` sends the Unreal cover of a coverless recording.
 
-## The switch
+## Nightly retries
 
-`scripts/shorts-nightly.sh` reads the engine from `~/.config/bfstats/shorts-engine` (`unreal` or `browser`; no file is
-`browser`). `SHORTS_ENGINE=browser` overrides it for one run. With `unreal`, a recording Unreal could not film (its level not
-imported in the port, the editor slot still busy after `SHORTS_UNREAL_WAIT` seconds, default two hours, or a failure) is filmed
-in the browser that night as before, so the night never goes without Shorts.
+`scripts/shorts-nightly.sh` requires the Unreal filmer for automatic Shorts. A level that Unreal cannot load or a take that fails to film or compose stays pending for the next Unreal run. The job keeps a retry list for partially filmed recordings whose successful Shorts already appear on the feed. If the editor is busy, the job waits up to `SHORTS_UNREAL_WAIT` seconds (two hours by default).
 
-Switch to Unreal:
-
-```bash
-echo unreal > ~/.config/bfstats/shorts-engine
-```
-
-Back to the browser:
-
-```bash
-echo browser > ~/.config/bfstats/shorts-engine
-```
+The browser still prepares the camera and overlays. The standalone runner can still film in the browser when used manually without `--plan`.
 
 The gap list against the browser, feature by feature, and the filming details are in `bfstats-unreal`'s
 `features/unreal-shorts/README.md`.

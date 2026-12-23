@@ -373,8 +373,8 @@ about.
   split screen, tank-on-plane, long shots, bombs, revenge) that the recorder
   saw well, faded one into the next, then the round's salt (its angriest chat)
   as slides. `scripts/action-roll.mjs --recap`; the picker is
-  `viewer/replay-recap-pick.js`. The nightly films one on the first night of
-  each ISO week (`roll-weekly.mjs --recap`, `RECAP_WEEKLY=0` skips it).
+  `viewer/replay-recap-pick.js`. The browser-rendered weekly recap is paused.
+  `RECAP_WEEKLY=1` opts in to `roll-weekly.mjs --recap`.
 
 ## On macOS
 
@@ -450,8 +450,8 @@ hours. What it took:
 agent `io.bfstats.shorts` on macOS or the systemd user timer
 `bfstats-shorts.timer` on Linux; both are installed by
 `deploy/shorts-nightly/install.sh` (`deploy/shorts-nightly/README.md`). It
-films the 10 newest recordings, 3 Shorts each at most,
-`--gpu --sound --upload`, log `~/.cache/bfstats-shorts/nightly.log`. It waits
+plans pending public recordings with `--pending --max=3 --gpu --plan` and logs
+to `~/.cache/bfstats-shorts/nightly.log`. It waits
 for another headless browser to finish, and skips the night after 30 min.
 Uploads are not reviewed: look at what it put up
 (`curl -s https://bfstats.io/stats/shorts`) and delete a bad one.
@@ -461,12 +461,11 @@ It runs from its own checkout, a detached worktree (`bfstats-nightly` beside
 the main checkout by default), which `deploy/shorts-nightly/run.sh` brings up
 to `origin/main` first (a working checkout is often on a branch), so a change
 to the runner or the picker reaches the nightly once it is on main.
-With `unreal` in `~/.config/bfstats/shorts-engine` the nightly films in the
-Unreal port instead: the page plans each Short (`--plan`), Unreal films it,
-and the browser films only what Unreal could not (`features/replay-shorts/unreal.md`).
-On the first night of each ISO week it also makes the week's ASMR
-(`--asmr-mix=week`, uploaded) and stamps `~/.cache/bfstats-shorts/asmr-<week>.done`;
-its log is `asmr-<week>.log` beside it. Delete the stamp to have it made again.
+The nightly films in the Unreal port. The page plans each Short (`--plan`),
+Unreal films it, and unfinished takes are retried in Unreal on the next run
+(`features/replay-shorts/unreal.md`).
+The weekly ASMR runs only with `ASMR_WEEKLY=1` (`--asmr-mix=week`).
+Its log and completion stamp are in `~/.cache/bfstats-shorts/`.
 `--max` counts the recording's single-kill Shorts already live or turned down
 (2026-11-07): before, it capped only the new picks, so every night topped each
 of the ten newest recordings up by three more.

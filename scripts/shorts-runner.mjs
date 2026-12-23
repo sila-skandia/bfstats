@@ -7,7 +7,7 @@
 //        [--api=https://bfstats.io] [--play=https://play.bfstats.io]
 //        [--out=~/.cache/bfstats-shorts] [--upload] [--to=<api>] [--gpu|--swiftshader]
 //        [--reels] [--kinds=own-goal,player,...] [--refilm-live] [--real-time] [--override=<viewer file>] [--real-view=pov|chase|front|flyby] [--sound] [--kill=<t>:<victim>]...
-//   node scripts/shorts-runner.mjs --upload-filmed [--out=...] [--to=<api>]
+//   node scripts/shorts-runner.mjs --upload-filmed [--require-unreal] [--out=...] [--to=<api>]
 //
 // --upload-filmed films nothing: it uploads every Short already filmed under
 // --out (a folder holding meta.json, short.mp4 and poster.jpg).
@@ -4897,7 +4897,9 @@ async function upload(meta, made) {
 }
 
 if (FILMED) {
+  const requireUnreal = args.includes('--require-unreal');
   const done = [];
+  let failed = false;
   // --replace: every live Short by its key, the nightly's only.
   const liveByKey = new Map();
   if (REPLACE) {
@@ -4910,6 +4912,7 @@ if (FILMED) {
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name === 'meta.json' ? [dir] : []));
   for (const dir of walk(OUT)) {
     const made = { mp4: path.join(dir, 'short.mp4'), poster: path.join(dir, 'poster.jpg') };
+    if (requireUnreal && !fs.existsSync(path.join(dir, 'unreal.json'))) continue;
     if (!fs.existsSync(made.mp4) || !fs.existsSync(made.poster)) continue;
     const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
     if (meta.checks?.failed?.length && !IGNORE_CHECKS) {
@@ -4924,10 +4927,11 @@ if (FILMED) {
       done.push({ title: meta.title, slug: short.slug });
     } catch (e) {
       log(`${dir}: ${e.message}`);
+      failed = true;
     }
   }
   console.log(JSON.stringify(done, null, 2));
-  process.exit(0);
+  process.exit(requireUnreal && (failed || !done.length) ? 1 : 0);
 }
 
 /** --asmr-mix=<clip|automatic|cannon|under-fire>: one Battlefield ASMR

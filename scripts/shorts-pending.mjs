@@ -15,8 +15,7 @@ export async function pendingRecordings(readPage, readRecording, also = [], skip
     if (page >= result.totalPages) break;
   }
 
-  // The browser can be asked to finish a recording even if Unreal already
-  // supplied some of its Shorts.
+  // Explicit retries also include recordings with some clips already live.
   const retry = new Set(also);
   for (const slug of retry) {
     if (!recordings.has(slug)) recordings.set(slug, null);

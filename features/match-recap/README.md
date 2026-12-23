@@ -135,11 +135,9 @@ roll, keyed `<recording>:<start>:-11`, up to 180 s and the roll's size
 limits (raised to 1000 MiB for the 4K and 320 MiB for the HD). The strip has
 a Recaps filter.
 
-**Weekly.** `scripts/shorts-nightly.sh` films one on the first night of each
-ISO week (`roll-weekly.mjs --recap`: the week's busiest round of 5 minutes or
-more with no recap yet), stamped `recap-<week>.done`; `RECAP_WEEKLY=0` skips
-it. The weekly roll is off (`ROLL_WEEKLY=1` films one); the rolls already
-live stay live.
+**Weekly.** The browser-rendered recap is paused by default. Setting
+`RECAP_WEEKLY=1` runs `roll-weekly.mjs --recap` for the week's busiest
+eligible round and writes `recap-<week>.done` after an upload.
 
 ## Trials
 

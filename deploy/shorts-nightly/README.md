@@ -1,11 +1,11 @@
 # Replay Shorts nightly
 
 Runs `scripts/shorts-nightly.sh` at 03:30 every night on a machine with a GPU
-and Google Chrome (or Playwright's Chromium on Linux). Each night it films and
-uploads Shorts for public recordings across all mods, including separate
+and Google Chrome (or Playwright's Chromium on Linux). Each night it films
+in Unreal and uploads Shorts for public recordings across all mods, including separate
 perspectives on the same round. It checks the full feed for uploads still
 waiting for a Short. Recordings need a filmable moment to get a clip. The
-job also makes missing covers and the week's match recap, and fixes colour range. Before filming and after
+job also makes missing covers and fixes colour range. Before filming and after
 uploads it applies the BF1942 shared storage target. The second pass also
 runs the existing BFV cleanup. What each step does is in the script's comments and in
 `.claude/skills/replay-shorts/SKILL.md`.
@@ -59,7 +59,7 @@ The log is `~/.cache/bfstats-shorts/nightly.log` (launchd's own output in
 `launchd.log` beside it). A Mac asleep at 03:30 runs the job once on waking;
 the Linux timer is `Persistent`, so a missed night runs at the next boot.
 
-Switches, as environment variables on the unit: `RECORDING_COVERS=0`,
-`RECAP_WEEKLY=0`, `SHORTS_PRUNE=0`, `SHORTS_COLOUR=0` turn a step off;
-`ASMR_WEEKLY=1` and `ROLL_WEEKLY=1` turn the paused weekly ASMR and action
-roll back on.
+Set `RECORDING_COVERS=0`, `SHORTS_PRUNE=0` or `SHORTS_COLOUR=0` on the unit
+to turn a step off. The browser-rendered recap, ASMR and action roll
+require explicit opt-in through `RECAP_WEEKLY=1`, `ASMR_WEEKLY=1` and
+`ROLL_WEEKLY=1`, respectively.

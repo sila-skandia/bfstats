@@ -1367,13 +1367,11 @@ qualifies, so one long round does not fill the week.
 
 ## 2. The render job
 
-A headless browser on the live site, the way the BattleView page's clips
-were made (2026-11-02, `features/battleview-install-page`): the Sherman
-kill on Meuse River Line was Playwright driving the creator studio, opening
-the kill as a kill shot, clicking Record and keeping the download. The job
-does the same against production instead of a local viewer, so it films
-what a visitor sees, with the live viewer and the live assets, and needs no
-checkout, no level trees and no copy of the recording.
+A headless browser opens the production viewer and prepares each Short's
+camera, timing and overlays. The nightly hands that plan to Unreal to film
+the scene. The standalone browser runner also supports direct capture, as
+used for the Sherman kill on Meuse River Line in
+`features/battleview-install-page`.
 
 A recording's link, `replay.bfstats.io/<slug>`, goes on to
 `play.bfstats.io/map.html?mod=<mod>&map=<level>&replay=/stats/recordings/<slug>.ndjson`.
@@ -1385,28 +1383,22 @@ The job opens that address with `&shots` added (the page's test hooks,
 1. The nightly runs with `--pending`. It pages through
    `GET /stats/recordings?includeShorts=true` and considers every public
    upload without a Short, including other perspectives on each card and
-   every mod. After Unreal has uploaded its clips, the browser checks
-   pending uploads again and retries recordings with unfinished Unreal takes.
+   every mod. The job retries unfinished takes in Unreal, including recordings
+   with some clips already live.
 2. For each, fetch the `.ndjson`, run the picker in node (the viewer's own
    parser, as `mk-kills.mjs` did for the Sherman clip), and ask the API
    which keys it already has.
 3. One headless Chromium (Vulkan, as `studio-probe.cjs` launches it) opens
    the live page once per recording. For each new candidate:
    `replay.seek(kill - 6)`, `creator.killShotAt(kill.t, kill.victim)`,
-   `studio.show()`, apply the `Shorts` recipe (9:16), click Record, wait
-   for the recorder to finish, keep the download.
-4. MediaRecorder gives WebM; `ffmpeg` transcodes to H.264 MP4 (Safari and
-   iOS cannot play WebM reliably) and cuts a poster JPG at the hit.
-5. `POST /api/shorts` with the MP4, the poster and the metadata.
+   `studio.show()`, and apply the `Shorts` recipe (9:16).
+4. The nightly runs the picker with `--plan` and hands the camera and overlays to
+   [the Unreal filmer](unreal.md). Unreal renders the replay and supplies its audio.
+5. The job uploads the composed MP4, poster and metadata.
 
-**Where it runs.** MediaRecorder captures in real time, so the browser has
-to render the level at full frame rate or the Short stutters. That needs a
-GPU, so the job runs on a machine with one (a launchd agent or systemd user
-timer, `deploy/shorts-nightly/`), not on the
-production node: the node has no GPU, software rendering would drop frames,
-and a Chromium holding a level is a gigabyte or two of the memory the node
-is shortest of (CLAUDE.md, "Deployment constraints"). Nothing in the job
-is tied to one machine beyond the GPU, so it can move to any machine with one.
+The nightly runs on a workstation with a GPU and an Unreal checkout as a
+launchd agent or systemd user timer (`deploy/shorts-nightly/`). The production
+node hosts the feed and serves the finished clips.
 
 A failed render (a level that will not load, a recorder that never
 finishes) skips that candidate and logs it; the next run tries it again.

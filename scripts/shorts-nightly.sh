@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Replay Shorts, nightly (features/replay-shorts, .claude/skills/replay-shorts):
-# film the best kills of public uploads waiting for Shorts and upload them, and on
-# the first night of a week the week's Battlefield ASMR and match recap. Run by the systemd
-# user timer bfstats-shorts.timer on Linux or the launchd agent
+# film and upload the best kills of public uploads waiting for Shorts.
+# Run by the systemd user timer bfstats-shorts.timer on Linux or the launchd agent
 # io.bfstats.shorts on macOS, through deploy/shorts-nightly/run.sh, from its
 # own checkout brought up to origin/main first (deploy/shorts-nightly/README.md).
 # The API's keys skip every kill already clipped, so a recording is only filmed
@@ -10,7 +9,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-OUT=$HOME/.cache/bfstats-shorts
+OUT=${SHORTS_OUT:-$HOME/.cache/bfstats-shorts}
 SIGN_IN=${SHORTS_SIGN_IN:-$HOME/.config/bfstats/shorts-sign-in.json}
 LOG=$OUT/nightly.log
 mkdir -p "$OUT"
@@ -54,57 +53,64 @@ retention "before filming" --game=bf1942
 EXTRA=()
 [[ $(uname) == Darwin ]] && EXTRA=(--channel=chrome)
 
-# Which engine films the Shorts (features/replay-shorts/unreal.md). browser films
-# them in the page, as since the start. unreal keeps the page's choices (the
-# picks, the camera, the pacing and the text: shorts-runner.mjs --plan) and
-# films and composes them in the Unreal port (../bfstats-unreal,
-# tools/bf1942-unreal/capture/film_shorts.py) under its shared editor slot, its
-# covers too; a recording it could not film (its level not imported, the
-# editor busy past SHORTS_UNREAL_WAIT seconds, a failure) is filmed in the
-# browser as before. The machine's choice is the word in
-# ~/.config/bfstats/shorts-engine (unreal or browser; none is browser);
-# SHORTS_ENGINE overrides it for a run.
-ENGINE=${SHORTS_ENGINE:-$(tr -d '[:space:]' < "${SHORTS_ENGINE_FILE:-$HOME/.config/bfstats/shorts-engine}" 2>/dev/null || true)}
-ENGINE=${ENGINE:-browser}
+# The page plans the cuts and overlays. The Unreal port films and composes
+# the Shorts under its shared editor slot (features/replay-shorts/unreal.md).
 UNREAL_REPO=${SHORTS_UNREAL_REPO:-$(cd "$REPO/.." && pwd)/bfstats-unreal}
 UNREAL_PY=${SHORTS_UNREAL_PYTHON:-$HOME/.cache/bf1942-unreal/venv/bin/python}
 FILMER=$UNREAL_REPO/tools/bf1942-unreal/capture/film_shorts.py
-if [[ $ENGINE == unreal && ! ( -f $FILMER && -x $UNREAL_PY ) ]]; then
-  echo "no Unreal filmer at $FILMER (or no $UNREAL_PY); filming in the browser tonight"
-  ENGINE=browser
-fi
 UNREAL_COVERS=()
-if [[ $ENGINE == unreal ]]; then
+SHORTS_STATUS=0
+if [[ -f $FILMER && -x $UNREAL_PY ]]; then
+  REPORT=$OUT/unreal-night.json
+  RETRY_FILE=$OUT/unreal-retry.txt
+  RETRY=()
+  if [[ -f $RETRY_FILE ]]; then
+    while IFS= read -r slug; do
+      [[ -n $slug ]] || continue
+      RETRY+=(--recording="$slug")
+    done < "$RETRY_FILE"
+  fi
   echo "--- Shorts in Unreal ---"
-  node scripts/shorts-runner.mjs --pending --max=3 --gpu --plan --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
-    | { grep --line-buffered -v '^replay: ' || true; } || echo "the planning pass failed (exit $?)"
-  rm -f "$OUT/unreal-night.json"
+  node scripts/shorts-runner.mjs --pending ${RETRY[@]+"${RETRY[@]}"} --max=3 --gpu --plan --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
+    | { grep --line-buffered -v '^replay: ' || true; } || { SHORTS_STATUS=$?; echo "the planning pass failed (exit $SHORTS_STATUS)"; }
+  rm -f "$REPORT"
   BFSTATS_REPO=$REPO python3 "$UNREAL_REPO/tools/bf1942-unreal/ue/editor_slot.py" --wait-max "${SHORTS_UNREAL_WAIT:-7200}" \
     "Replay Shorts nightly" "$UNREAL_PY" "$FILMER" --plans "$OUT" --steps film,compose,cover,clean \
-    || echo "the Unreal pass ended with exit $?"
-  if [[ ! -f $OUT/unreal-night.json ]]; then
-    # The slot never came free (or the filmer died): every plan goes back to the browser.
-    "$UNREAL_PY" "$FILMER" --plans "$OUT" --steps clean || true
+    || { SHORTS_STATUS=$?; echo "the Unreal pass ended with exit $SHORTS_STATUS"; }
+  if [[ ! -f $REPORT ]]; then
+    # An interrupted pass or unavailable slot leaves plans for cleanup. The
+    # cleanup report returns unfinished takes to the next Unreal run.
+    "$UNREAL_PY" "$FILMER" --plans "$OUT" --steps clean || echo "the Unreal cleanup failed (exit $?)"
   fi
-  UNFILMED=()
-  if [[ -f $OUT/unreal-night.json ]]; then
+  if [[ -f $REPORT ]]; then
     while IFS= read -r dir; do
-      [[ -n $dir ]] || continue
-      node scripts/shorts-runner.mjs --upload-filmed --out="$dir" || echo "the upload of $dir failed (exit $?)"
-    done < <("$UNREAL_PY" -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["composed"]))' "$OUT/unreal-night.json")
-    while IFS= read -r slug; do [[ -n $slug ]] && UNFILMED+=(--recording="$slug"); done \
-      < <("$UNREAL_PY" -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["unfilmed"]))' "$OUT/unreal-night.json")
+      [[ -f $dir/unreal.json ]] || continue
+      touch "$dir/.unreal-upload-pending"
+    done < <("$UNREAL_PY" -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["composed"]))' "$REPORT")
+    # An upload that received some of its clips has left the pending feed.
+    # Include it explicitly next night so Unreal can finish the other takes.
+    if unfilmed=$("$UNREAL_PY" -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["unfilmed"]))' "$REPORT"); then
+      printf '%s\n' "$unfilmed" > "$RETRY_FILE"
+      [[ -z $unfilmed ]] || printf 'Pending for Unreal next run:\n%s\n' "$unfilmed"
+    fi
     UNREAL_COVERS=(--filmed="$OUT")
   fi
-  # Recheck pending uploads after the Unreal uploads. This catches failures
-  # before a plan was written as well as recordings listed in the film report.
-  echo "--- in the browser: what Unreal did not film ---"
-  node scripts/shorts-runner.mjs --pending ${UNFILMED[@]+"${UNFILMED[@]}"} --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
-    | { grep --line-buffered -v '^replay: ' || true; } || echo "the browser pass failed (exit $?)"
 else
-  node scripts/shorts-runner.mjs --pending --max=3 --gpu --sound --upload --out="$OUT" ${EXTRA[@]+"${EXTRA[@]}"} \
-    | { grep --line-buffered -v '^replay: ' || true; } || echo "the nightly pass failed (exit $?)"
+  echo "Unreal Shorts skipped: need the filmer at $FILMER and Python at $UNREAL_PY"
+  SHORTS_STATUS=1
 fi
+
+# A composed Short keeps its upload marker until the API accepts it. This
+# also retries a finished take the filmer will skip in tomorrow's pass.
+while IFS= read -r -d '' marker; do
+  dir=${marker%/*}
+  if node scripts/shorts-runner.mjs --upload-filmed --require-unreal --out="$dir"; then
+    unlink "$marker"
+  else
+    SHORTS_STATUS=$?
+    echo "the Unreal upload of $dir failed (exit $SHORTS_STATUS); queued for retry"
+  fi
+done < <(find "$OUT" -mindepth 3 -maxdepth 3 -name .unreal-upload-pending -print0)
 
 # Covers (features/replay-feed, "Covers nobody picked"): most recordings come
 # straight from a player's game with nobody at a browser to pick a frame, and
@@ -139,10 +145,10 @@ fi
 # ISO week: the week's busiest round with no recap yet, its key moments the
 # recorder saw well faded one into the next, then its salt, 4K and HD with its
 # link copy (scripts/roll-weekly.mjs --recap). A round with too few moments
-# moves on to the next. A stamp marks the week done once one is uploaded; a
-# night that uploads nothing tries again. RECAP_WEEKLY=0 skips it.
+# moves on to the next. A stamp marks the week done once one is uploaded.
+# The recap still films in the browser, so it runs only with RECAP_WEEKLY=1.
 RECAP_STAMP=$OUT/recap-$WEEK.done
-if [[ ${RECAP_WEEKLY:-1} == 1 && ! -e $RECAP_STAMP ]]; then
+if [[ ${RECAP_WEEKLY:-0} == 1 && ! -e $RECAP_STAMP ]]; then
   echo "--- the week's recap ($WEEK) ---"
   RECAP_LOG=$OUT/recap-$WEEK.log
   RECAP_EXTRA=()
@@ -181,5 +187,8 @@ retention "after uploads"
 
 # Keep two weeks of filmed videos on disk; the API has the uploaded copies.
 # The meta files stay: a meta.rejected.json keeps a turned-down kill unfilmed.
-find "$OUT" -mindepth 3 -maxdepth 3 \( -name short.mp4 -o -name poster.jpg -o -name sheet.jpg \) -mtime +14 -delete 2>/dev/null || true
+while IFS= read -r -d '' artifact; do
+  [[ -f ${artifact%/*}/.unreal-upload-pending ]] || unlink "$artifact"
+done < <(find "$OUT" -mindepth 3 -maxdepth 3 \( -name short.mp4 -o -name poster.jpg -o -name sheet.jpg \) -mtime +14 -print0)
 echo "=== $(date -Iseconds) done ==="
+exit "$SHORTS_STATUS"
