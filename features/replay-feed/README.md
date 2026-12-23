@@ -944,18 +944,19 @@ policy `Retain`. The `Directory` hostPath requires an existing directory.
 Confirm the data disk is mounted before creating it with owner `1000:1000`
 and mode `0750`.
 
-The feed shows `storage.usedBytes` against the nightly `storage.targetBytes`
-of 20 GiB. [Retention](../replay-shorts/README.md) removes the oldest
-eligible generated clips above that target. The API serves the files
-from `/mnt/recordings` and enforces the 25 GiB write limit
-(`RecordingsOptions.QuotaBytes`). The hostPath capacity is a Kubernetes
+The feed shows `storage.usedBytes` against the 25 GiB write limit
+(`storage.quotaBytes`). Its tooltip and the share dialog explain the separate
+20 GiB nightly cleanup target (`storage.targetBytes`).
+[Retention](../replay-shorts/README.md) removes the oldest eligible generated
+clips above that target. The API serves the files from `/mnt/recordings` and
+enforces `RecordingsOptions.QuotaBytes`. The hostPath capacity is a Kubernetes
 binding value. The API checks the filesystem's max(8 GiB, 15%) free-space
 floor separately. The dogfights job reads the same files at `/recordings`.
 The Battlefield Vietnam recordings use separate storage.
 
 ### Support
 
-Beside the bar's storage line ("17.8 GB of 20 GB used") is a heart. It beats on
+Beside the bar's storage line ("17.8 GB of 25 GB used") is a heart. It beats on
 hover and opens a note, in skandia's words, on what the site costs to host
 (about $360 a year) and that a one-time donation is welcome, with a "Support on
 Ko-fi" button to `https://ko-fi.com/skandiabfstats` in a new tab. The note

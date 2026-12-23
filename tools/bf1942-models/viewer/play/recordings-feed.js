@@ -1287,7 +1287,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     countEl.textContent = feedCount(state.total, state.recordings);
     const { usedBytes, quotaBytes, targetBytes } = state.storage ?? {};
     const used = targetBytes && usedBytes >= 1024 ** 3 ? `${(usedBytes / 1024 ** 3).toFixed(1)} GB` : size(usedBytes);
-    storageEl.textContent = state.storage ? `${used} of ${size(targetBytes ?? quotaBytes)} used` : '';
+    storageEl.textContent = state.storage ? `${used} of ${size(quotaBytes)} used` : '';
     storageEl.title = targetBytes
       ? `Nightly cleanup aims for ${size(targetBytes)}. The hard storage limit is ${size(quotaBytes)}.`
       : '';
