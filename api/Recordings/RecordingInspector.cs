@@ -76,10 +76,10 @@ public static class RecordingInspector
     /// is not a bf42plus recording or unpacks past <paramref name="maxRawBytes"/>.
     /// </summary>
     public static async Task<RecordingInspection> InspectAsync(
-        Stream upload, Stream? stored, long maxRawBytes, CancellationToken ct)
+        Stream upload, Stream? stored, long maxRawBytes, CancellationToken ct, bool combatOnly = false)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var scan = new Scan();
+        var scan = new Scan(combatOnly);
         var partial = new ArrayBufferWriter<byte>();
         var chunk = ArrayPool<byte>.Shared.Rent(ChunkBytes);
         long raw = 0;
@@ -159,7 +159,8 @@ public static class RecordingInspector
             scan.Fingerprint(),
             scan.Source,
             scan.Game,
-            scan.Engine);
+            scan.Engine,
+            scan.CombatStats());
     }
 
     /// <summary>The header's <c>plus</c> the server-side recorder writes
@@ -506,7 +507,7 @@ public static class RecordingInspector
     }
 
     /// <summary>The state of one pass over a recording's lines.</summary>
-    private sealed class Scan
+    private sealed class Scan(bool combatOnly)
     {
         /// <summary>A pid is a byte in BF1942; anything past this is not one.</summary>
         private const int MaxPid = 255;
@@ -520,7 +521,8 @@ public static class RecordingInspector
         private readonly Dictionary<int, string> names = [];
         private readonly HashSet<string> humans = new(StringComparer.Ordinal);
         private readonly Dictionary<int, Dictionary<string, int>> speakers = [];
-        private readonly RoundFingerprintBuilder round = new();
+        private readonly RoundFingerprintBuilder? round = combatOnly ? null : new();
+        private readonly RecordingCombatStats combat = new();
         private int lineNumber;
         private int? damaged;
         private string rosterLocal = "";
@@ -552,7 +554,9 @@ public static class RecordingInspector
         public IReadOnlyList<string> Players => players;
 
         /// <summary>What finds the other recordings of its round (features/replay-feed, "Rounds").</summary>
-        public RoundFingerprint Fingerprint() => round.Build(Duration);
+        public RoundFingerprint Fingerprint() => (round ?? new()).Build(Duration);
+
+        public RecordingCombatStatsDto? CombatStats() => Game == RecordingGames.Bf1942 ? combat.Build() : null;
 
         /// <summary>
         /// The player whose client made the recording, as the viewer finds him
@@ -689,7 +693,10 @@ public static class RecordingInspector
                         Shot(pid.Value);
                         break;
                     case "e" when eventName is "serverInfo" or "serverName" or "setLevel" or "createPlayer":
-                        Event(eventName, line);
+                        Event(eventName, time, line);
+                        break;
+                    case "e" when Game == RecordingGames.Bf1942 && eventName is "destroyPlayer" or "gameStatus" or "score":
+                        Event(eventName, time, line);
                         break;
                 }
             }
@@ -700,11 +707,11 @@ public static class RecordingInspector
             }
             Records++;
             if (double.IsFinite(time) && time > Duration && time <= MaxDurationSeconds) Duration = time;
-            round.Line(kind, eventName, time, line);
+            round?.Line(kind, eventName, time, line);
             return true;
         }
 
-        private void Event(string name, ReadOnlySpan<byte> line)
+        private void Event(string name, double time, ReadOnlySpan<byte> line)
         {
             using var doc = JsonDocument.Parse(line.ToArray());
             var root = doc.RootElement;
@@ -724,6 +731,9 @@ public static class RecordingInspector
                     var ai = root.TryGetProperty("ai", out var flag) && flag.ValueKind == JsonValueKind.Number
                         && flag.TryGetInt32(out var bot) ? bot != 0 : (bool?)null;
                     Player(Pid(root), String(root, "name"), ai);
+                    break;
+                default:
+                    combat.Event(name, time, root);
                     break;
             }
         }
@@ -771,6 +781,7 @@ public static class RecordingInspector
         private string Player(int? pid, string raw, bool? ai)
         {
             var name = RecordingText.Name(raw, MaxPlayerName);
+            if (Game == RecordingGames.Bf1942 && pid is >= 0 and <= MaxPid) combat.Name(pid.Value, name);
             if (name.Length == 0) return "";
             if (pid is >= 0 and <= MaxPid) names[pid.Value] = name;
             if (ai == false && humans.Count < MaxPlayers) humans.Add(name);

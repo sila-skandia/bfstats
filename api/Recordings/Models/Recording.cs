@@ -55,6 +55,10 @@ public class Recording
     /// <summary>JSON array of the round's player names, for the detail page.</summary>
     public string PlayersJson { get; set; } = "[]";
 
+    /// <summary>Recorded weapon kills as JSON. A null column is pending inspection.
+    /// A JSON null means the file was read and no supported tally is available.</summary>
+    public string? CombatStatsJson { get; set; }
+
     /// <summary>The recorder's format version, the header's <c>v</c>.</summary>
     public int FormatVersion { get; set; }
 

@@ -214,6 +214,7 @@ public sealed class RecordingUploadService(
                 existing.ThumbnailBytes = recording.ThumbnailBytes;
                 existing.Source = recording.Source;
                 existing.Engine = recording.Engine;
+                existing.CombatStatsJson = recording.CombatStatsJson;
                 existing.FileMissing = false;
                 existing.UpdatedAt = recording.UpdatedAt;
                 // What was left behind of it goes; this upload is the whole of it now.
@@ -333,6 +334,8 @@ public sealed class RecordingUploadService(
             Source = inspection.Source,
             Engine = inspection.Engine,
             Game = inspection.Game,
+            CombatStatsJson = inspection.Game == RecordingGames.Bf1942
+                ? RecordingCombatStats.ToStorage(inspection.CombatStats) : null,
             Description = RecordingService.Description(meta?.Description),
             Visibility = meta?.Visibility is { } visibility
                 ? RecordingVisibilities.Parse(visibility) ?? throw new RecordingRejectedException("A recording is public or unlisted.")

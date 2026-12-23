@@ -25,4 +25,5 @@ public sealed record RecordingInspection(
     RoundFingerprint Fingerprint,
     RecordingSource Source = RecordingSource.Client,
     string Game = RecordingGames.Bf1942,
-    string Engine = "");
+    string Engine = "",
+    RecordingCombatStatsDto? CombatStats = null);

@@ -128,6 +128,34 @@ public sealed class RecordingService(
         // The page's cards by their keys: the id and the round id are each indexed, their COALESCE is not.
         var rows = keys.Count == 0 ? [] : await shared
             .Where(r => keys.Contains(r.Id) || (r.RoundId != null && keys.Contains(r.RoundId.Value)))
+            .Select(r => new Recording
+            {
+                Id = r.Id,
+                RoundId = r.RoundId,
+                Slug = r.Slug,
+                Title = r.Title,
+                UploaderName = r.UploaderName,
+                UploaderUserId = r.UploaderUserId,
+                Level = r.Level,
+                Mod = r.Mod,
+                GameMode = r.GameMode,
+                ServerName = r.ServerName,
+                RecordedLocal = r.RecordedLocal,
+                DurationSeconds = r.DurationSeconds,
+                PlayerCount = r.PlayerCount,
+                ViewCount = r.ViewCount,
+                CommentCount = r.CommentCount,
+                CreatedAt = r.CreatedAt,
+                UpdatedAt = r.UpdatedAt,
+                ServerLogBytes = r.ServerLogBytes,
+                ThumbnailBytes = r.ThumbnailBytes,
+                StatsRoundId = r.StatsRoundId,
+                Source = r.Source,
+                Description = r.Description,
+                Visibility = r.Visibility,
+                Game = r.Game,
+                Engine = r.Engine,
+            })
             .ToListAsync(ct);
         var byCard = rows.GroupBy(r => r.RoundId ?? r.Id).ToDictionary(g => g.Key, g => g.ToList());
         var leads = keys.Where(byCard.ContainsKey).Select(k => Lead(byCard[k])).ToList();
@@ -932,7 +960,8 @@ public sealed class RecordingService(
         r.Description,
         RecordingVisibilities.Name(r.Visibility),
         r.Game,
-        EngineName(r.Engine));
+        EngineName(r.Engine),
+        RecordingCombatStats.FromStorage(r.CombatStatsJson));
 
     private static RecordingCommentDto CommentDto(
         RecordingComment c, bool canDelete, IReadOnlyList<RecordingCommentReactionDto> reactions) =>

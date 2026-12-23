@@ -822,6 +822,7 @@ try
         builder.Services.AddHostedService<StatsCollectionBackgroundService>();
         builder.Services.AddHostedService<RankingCalculationService>();
         builder.Services.AddHostedService<AggregateCalculationService>();
+        builder.Services.AddHostedService<api.Recordings.RecordingCombatStatsBackfill>();
 
         // Writes sqlite_stat1, so it is gated with the other writers — a maintenance
         // copy should see a completely idle database.
