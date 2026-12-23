@@ -951,7 +951,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
       video.play().catch(() => {});
     });
     a.addEventListener('pointerleave', () => stopPreview(a));
-    if (UNREAL_SHORTS.has(short.slug)) item.append(unrealBadge());
+    if (UNREAL_SHORTS.has(short.slug)) item.append(unrealBadge({ filmedShort: true }));
     return item;
   }
 
@@ -1289,7 +1289,7 @@ export function createShorts({ api: apiOf, root = '../', levelTitle = null, play
       }
       const labels = el('div', 'rs-labels');
       labels.append(badge(short.kind));
-      if (UNREAL_SHORTS.has(short.slug)) labels.append(unrealBadge());
+      if (UNREAL_SHORTS.has(short.slug)) labels.append(unrealBadge({ filmedShort: true }));
       info.append(labels, el('h2', '', short.title), ...(by ? [by] : []), ...(where ? [where] : []), kill, sub,
         social.bar(short), watch);
       screen.append(paused, info);

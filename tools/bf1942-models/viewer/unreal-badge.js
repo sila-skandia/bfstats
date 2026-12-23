@@ -3,6 +3,7 @@
 import { VIEWER_ROOT } from './viewer-root.js';
 
 const REMASTER = 'https://bf42remastered.com/';
+const AVAILABILITY = 'Available now';
 
 const STYLE = `
 .rs-origin { position: relative; display: inline-flex; }
@@ -52,19 +53,22 @@ export function unrealLink() {
   return link;
 }
 
-export function unrealBadge() {
+export function unrealBadge({ filmedShort = false } = {}) {
   ensureStyle();
   const origin = el('span', 'rs-origin');
   const button = el('button', 'rs-origin-button', 'Unreal');
   button.type = 'button';
   button.setAttribute('aria-label', 'About Battlefield 1942 in Unreal Engine');
   button.setAttribute('aria-haspopup', 'dialog');
-  const preview = el('span', 'rs-origin-preview', 'Coming soon · Battlefield 1942 in Unreal Engine');
+  const preview = el('span', 'rs-origin-preview', `${AVAILABILITY} · Battlefield 1942 in Unreal Engine`);
   preview.setAttribute('aria-hidden', 'true');
   origin.append(button, preview);
   button.addEventListener('click', () => {
     const dialog = el('dialog', 'rs-remaster-dialog');
     const title = 'Battlefield 1942 in Unreal Engine';
+    const description = filmedShort
+      ? "This Short was filmed with the Battlefield 1942 Unreal Engine 5 remaster."
+      : "This recording was made with the Battlefield 1942 Unreal Engine 5 remaster.";
     dialog.setAttribute('aria-label', title);
     const water = el('a', 'rs-remaster-image');
     water.href = new URL('play/coral-sea-landing-craft-full.webp', VIEWER_ROOT).href;
@@ -85,8 +89,8 @@ export function unrealBadge() {
     const close = el('button', '', 'Close');
     close.type = 'button';
     close.addEventListener('click', () => dialog.close());
-    dialog.append(el('small', '', 'Coming soon'), el('h2', '', title), water,
-      el('p', '', 'The original maps and ballistics return in Unreal Engine 5, with remastered vehicle skins, soldier uniforms and battlefield sounds.'), link, close);
+    dialog.append(el('small', '', AVAILABILITY), el('h2', '', title), water,
+      el('p', '', `${description} Download it now and we'll see you on the battlefield.`), link, close);
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('wheel', event => event.stopPropagation(), { passive: true });
     dialog.addEventListener('click', event => {
