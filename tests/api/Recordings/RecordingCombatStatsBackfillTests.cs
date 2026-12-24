@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using api.PlayerTracking;
 using api.Recordings;
 using api.Recordings.Models;
@@ -78,15 +79,15 @@ public sealed class RecordingCombatStatsBackfillTests : IDisposable
 
         var after = await RowAsync(unlisted.Slug);
         Assert.Equal(RecordingVisibility.Unlisted, after.Visibility);
-        Assert.NotNull(after.CombatStatsJson);
+        var json = Assert.IsType<string>(after.CombatStatsJson);
         Assert.Equal("null", (await RowAsync(legacy.Slug)).CombatStatsJson);
         Assert.Equal("null", (await RowAsync(already.Slug)).CombatStatsJson);
         Assert.Null((await RowAsync(bfv.Slug)).CombatStatsJson);
         Assert.Null((await RowAsync(missing.Slug)).CombatStatsJson);
         var feed = await fixture.Service.ListAsync(null, 1, 24, RecordingFilter.None, null, default);
         Assert.DoesNotContain(feed.Items, card => card.Slug == unlisted.Slug);
-        var opened = Assert.IsType<RecordingDetailDto>(await fixture.Service.GetAsync(unlisted.Slug, null, default));
-        var stats = Assert.IsType<RecordingCombatStatsDto>(opened.CombatStats);
+        Assert.NotNull(await fixture.Service.GetAsync(unlisted.Slug, null, default));
+        var stats = Assert.IsType<RecordingCombatStatsDto>(JsonSerializer.Deserialize<RecordingCombatStatsDto>(json));
         Assert.Equal(new RecordingWeaponKillsDto("M1 Garand", 1), Assert.Single(stats.Weapons));
         Assert.Equal("skandia", Assert.Single(stats.Players).Player);
     }

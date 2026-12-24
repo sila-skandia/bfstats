@@ -960,8 +960,7 @@ public sealed class RecordingService(
         r.Description,
         RecordingVisibilities.Name(r.Visibility),
         r.Game,
-        EngineName(r.Engine),
-        RecordingCombatStats.FromStorage(r.CombatStatsJson));
+        EngineName(r.Engine));
 
     private static RecordingCommentDto CommentDto(
         RecordingComment c, bool canDelete, IReadOnlyList<RecordingCommentReactionDto> reactions) =>

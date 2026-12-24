@@ -102,9 +102,6 @@ internal sealed class RecordingCombatStats
 
     internal static string ToStorage(RecordingCombatStatsDto? stats) => JsonSerializer.Serialize(stats);
 
-    internal static RecordingCombatStatsDto? FromStorage(string? json) =>
-        json is null ? null : JsonSerializer.Deserialize<RecordingCombatStatsDto>(json);
-
     private static int? Int(JsonElement root, string property) =>
         root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number
         && value.TryGetInt32(out var number) ? number : null;

@@ -44,5 +44,4 @@ public record RecordingDetailDto(
     string Description = "",
     string Visibility = "public",
     string Game = RecordingGames.Bf1942,
-    string? Engine = null,
-    RecordingCombatStatsDto? CombatStats = null);
+    string? Engine = null);

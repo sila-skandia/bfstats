@@ -1,5 +1,7 @@
+using System.Text.Json;
 using api.Recordings;
 using api.Recordings.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace api.tests.Recordings;
 
@@ -9,10 +11,10 @@ public sealed class RecordingCombatStatsTests
     [InlineData("2.0", null)]
     [InlineData("server-replay-recorder/3", null)]
     [InlineData("unreal/1", "unreal")]
-    public async Task UploadAndRead_CountsRecordedWeaponKillsAndResolvesEachKillerAtTheEvent(string plus, string? engine)
+    public async Task Upload_StoresWeaponKillsInternallyAndKeepsThemOutOfRecordingResponses(string plus, string? engine)
     {
         using var fixture = new RecordingFixture();
-        var header = System.Text.Json.JsonSerializer.Serialize(new { k = "h", v = 5, plus, engine });
+        var header = JsonSerializer.Serialize(new { k = "h", v = 5, plus, engine });
         var text = header + "\n" + """
             {"k":"e","t":0,"e":"setLevel","level":"bf1942/levels/bocage/","mode":"conquest.con"}
             {"k":"roster","t":0,"p":[[1,1,0,"skandia",1],[2,2,0,"Rut",0]]}
@@ -36,10 +38,18 @@ public sealed class RecordingCombatStatsTests
             {"k":"end","t":18}
             """;
         var upload = await fixture.UploadAsync(text);
-        var detail = await fixture.Service.GetAsync(upload.Slug, actor: null, default);
-        var stats = Assert.IsType<RecordingCombatStatsDto>(detail?.CombatStats);
+        var detail = Assert.IsType<RecordingDetailDto>(await fixture.Service.GetAsync(upload.Slug, actor: null, default));
+        Assert.Equal(engine, detail.Engine);
+        foreach (var response in (RecordingDetailDto[])[upload, detail])
+        {
+            using var publicDetail = JsonSerializer.SerializeToDocument(response, JsonSerializerOptions.Web);
+            Assert.False(publicDetail.RootElement.TryGetProperty("combatStats", out _));
+        }
 
-        Assert.Equal(engine, detail!.Engine);
+        var json = await fixture.Db.Recordings.AsNoTracking().Where(row => row.Slug == upload.Slug)
+            .Select(row => row.CombatStatsJson).SingleAsync();
+        var stats = Assert.IsType<RecordingCombatStatsDto>(
+            JsonSerializer.Deserialize<RecordingCombatStatsDto>(Assert.IsType<string>(json)));
         Assert.Equal([new("MP40", 2), new("Thompson", 2), new(null, 1)], stats.Weapons);
         Assert.Equal(["New player", "Rut", "skandia"], stats.Players.Select(player => player.Player));
         Assert.Equal(new(null, 1), Assert.Single(stats.Players[0].Weapons));

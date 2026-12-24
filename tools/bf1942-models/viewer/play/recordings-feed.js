@@ -39,7 +39,6 @@ import { createShorts, SHORTS_DAYS } from './replay-shorts.js';
 import { unrealBadge, unrealLink } from '../unreal-badge.js';
 import { reactionBar } from '../comment-reactions.js';
 import { BATTLEVIEW, DISCORD, remindToUpdate } from '../recorder-update.js';
-import { decodePlayerName } from '../vehicle-players.js';
 
 const PAGE_SIZE = 24;
 const DAY_MS = 86_400_000;
@@ -500,19 +499,6 @@ const STYLE = `
 .rf-several .rf-field { margin-top: 4px; }
 .rf-several .rf-status:empty { display: none; }
 .rf-len-inline { color: var(--rf-muted); font: 12px/1 ui-monospace, monospace; }
-.rf-combat { margin-top: 22px; padding: 12px 14px; border: 1px solid var(--rf-edge); border-radius: 8px;
-  background: var(--rf-plate-deep); }
-.rf-combat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.rf-combat h2 { margin: 0; font: 800 13px/1 'Trebuchet MS', 'Segoe UI', sans-serif; letter-spacing: .14em; text-transform: uppercase; }
-.rf-combat label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--rf-muted); }
-.rf-combat-note { margin: 8px 0 0; color: var(--rf-muted); }
-.rf-combat-scroll { max-height: 15rem; overflow: auto; margin-top: 10px; }
-.rf-combat-scroll:focus-visible { outline: 1px solid var(--rf-gold); }
-.rf-combat table { width: 100%; border-collapse: collapse; color: inherit; font: inherit; text-align: left; }
-.rf-combat th, .rf-combat td { padding: 5px 8px; overflow-wrap: anywhere; }
-.rf-combat th { background: var(--rf-card); }
-.rf-combat td { border-top: 1px solid var(--rf-edge); }
-.rf-combat th:last-child, .rf-combat td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .rf-comments { margin-top: 26px; border-top: 1px solid var(--rf-edge); padding-top: 14px; }
 .rf-comments-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
 .rf-comments-head h2 { margin: 0; font: 800 13px/1 'Trebuchet MS', 'Segoe UI', sans-serif; letter-spacing: .14em; text-transform: uppercase; }
@@ -599,56 +585,6 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-function combatStatsSection(stats) {
-  const section = el('section', 'rf-combat');
-  const heading = el('h2', '', 'Weapon kills');
-  heading.id = 'rf-combat-heading';
-  section.setAttribute('aria-labelledby', heading.id);
-  const head = el('div', 'rf-combat-head');
-  head.append(heading);
-  section.append(head);
-  if (!stats?.weapons.length) {
-    section.append(el('p', 'rf-combat-note', stats
-      ? 'No enemy kills were recorded.' : 'Weapon stats are unavailable for this recording.'));
-    return section;
-  }
-
-  const note = el('p', 'rf-combat-note', 'Counts cover this recording only and exclude teamkills.');
-  const scroll = el('div', 'rf-combat-scroll');
-  scroll.tabIndex = 0;
-  const table = el('table');
-  table.setAttribute('aria-labelledby', heading.id);
-  const headers = table.createTHead().insertRow();
-  for (const label of ['Weapon', 'Recorded kills']) {
-    const cell = el('th', '', label);
-    cell.scope = 'col';
-    headers.append(cell);
-  }
-  const body = table.createTBody();
-  const fill = weapons => {
-    const rows = weapons.map(({ weapon, kills }) => {
-      const row = el('tr');
-      row.append(el('td', '', weapon ?? 'Unknown weapon'), el('td', '', kills.toLocaleString()));
-      return row;
-    });
-    body.replaceChildren(...rows);
-    scroll.scrollTop = 0;
-  };
-  fill(stats.weapons);
-  if (stats.players.length) {
-    const select = el('select', 'rf-select');
-    select.append(new Option('All players'));
-    for (const { player } of stats.players) select.append(new Option(decodePlayerName(player), player));
-    select.addEventListener('change', () => fill(stats.players[select.selectedIndex - 1]?.weapons ?? stats.weapons));
-    const label = el('label', '', 'Player');
-    label.append(select);
-    head.append(label);
-  }
-  scroll.append(table);
-  section.append(note, scroll);
-  return section;
 }
 
 /** A shared recording whose mod or level the viewer has not extracted yet
@@ -1876,7 +1812,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       }
       if (recording.players?.length) {
         dl.append(el('dt', '', `Players (${recording.players.length})`));
-        const dd = el('dd', 'rf-players', recording.players.map(decodePlayerName).join(', '));
+        const dd = el('dd', 'rf-players', recording.players.join(', '));
         dl.append(dd);
       }
       facts.append(dl);
@@ -1902,9 +1838,6 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     hero.append(cover(recording, { big: true }), facts);
     page.append(hero);
     if (!recording.loading && (roundOf(recording) || recording.canEditRound)) page.append(roundSection(recording));
-    if (!recording.loading && (recording.game ?? 'bf1942') === 'bf1942' && recording.combatStats !== undefined) {
-      page.append(combatStatsSection(recording.combatStats));
-    }
     if (!recording.loading) page.append(commentsSection(recording));
     body.append(page);
   }
