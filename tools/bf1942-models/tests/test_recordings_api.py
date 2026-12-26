@@ -133,6 +133,23 @@ class RecordingsApiTests(unittest.TestCase):
             ["old", ["old-clip"]],
         ])
 
+    def test_uploader_stacks_follow_the_feed_order_and_grow_across_pages(self) -> None:
+        feed = self.results["uploaderFeed"]
+        self.assertEqual(feed["first"], {
+            "visible": ["m1", "other", "mixed", "anonymous1"],
+            "folded": [["m1", ["m1", "m2", "m3"]]],
+        })
+        self.assertEqual(feed["all"], {
+            "visible": ["m1", "other", "mixed", "anonymous1", "anonymous2"],
+            "folded": [["m1", ["m1", "m2", "m3", "m4", "m5"]], ["other", ["other", "other2"]]],
+        })
+        self.assertEqual(feed["flat"], ["m1", "other", "m2", "mixed", "anonymous1", "m3", "m4", "anonymous2", "m5", "other2"])
+
+    def test_layout_defaults_to_grouped_and_remembers_an_explicit_opt_out(self) -> None:
+        feed = self.results["uploaderFeed"]
+        self.assertEqual(feed["defaults"], ["grouped", "grouped", "grouped", "grouped", "individual"])
+        self.assertEqual(feed["cookie"], "bfstats_replay_layout=individual; Path=/; Max-Age=31536000; SameSite=Lax")
+
     def test_a_short_says_its_kind_views_and_age(self) -> None:
         shorts = self.results["shorts"]
         self.assertEqual(shorts["kinds"], ["Air to air", "Tank downs plane", "Ground to air", "Tank to tank", "Long shot", "Own goal", "Spawn and die", "Kill", "Kill"])

@@ -39,11 +39,46 @@ import { createShorts, SHORTS_DAYS } from './replay-shorts.js';
 import { unrealBadge, unrealLink } from '../unreal-badge.js';
 import { reactionBar } from '../comment-reactions.js';
 import { BATTLEVIEW, DISCORD, remindToUpdate } from '../recorder-update.js';
+import { decodePlayerName } from '../vehicle-players.js';
 
 const PAGE_SIZE = 24;
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
 const WEEK_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+const LAYOUT_COOKIE = 'bfstats_replay_layout';
+
+/** Only the explicit individual preference opts out of grouping. */
+export function replayLayout(cookies = '') {
+  return cookies.split(';').some(part => part.trim() === `${LAYOUT_COOKIE}=individual`) ? 'individual' : 'grouped';
+}
+
+export function replayLayoutCookie(layout) {
+  return `${LAYOUT_COOKIE}=${layout === 'individual' ? 'individual' : 'grouped'}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
+
+/** Fold cards from one uploader, in feed order. A stack takes the place of
+ *  its first card (newest or most viewed), even when later pages add to it.
+ *  A round shared by several people belongs to no single uploader: keep its
+ *  existing merged card intact, as well as cards with no known uploader. */
+export function uploaderStacks(items, grouped = true) {
+  const stacks = new Map();
+  if (grouped) {
+    for (const item of items) {
+      const names = (item.round?.length ? item.round.map(r => r.uploaderName) : item.roundCard?.uploaders) ?? [item.uploaderName];
+      if (!item.uploaderName || !names.length || names.some(name => name !== item.uploaderName)) continue;
+      if (!stacks.has(item.uploaderName)) stacks.set(item.uploaderName, []);
+      stacks.get(item.uploaderName).push(item);
+    }
+  }
+  const folded = new Map();
+  const hidden = new Set();
+  for (const members of stacks.values()) {
+    if (members.length < 2) continue;
+    folded.set(members[0].slug, members);
+    members.slice(1).forEach(item => hidden.add(item.slug));
+  }
+  return { items: items.filter(item => !hidden.has(item.slug)), folded };
+}
 
 /** The week a recording was shared. Grouped rounds use their newest share,
  *  which is also the date the feed orders them by. */
@@ -201,7 +236,7 @@ const STYLE = `
 .rf-btn.danger:hover { border-color: #d9824a; color: #f0b58a; }
 .rf-btn.destroy { background: #c46f3e; border-color: #c46f3e; color: #1c1008; }
 .rf-btn.destroy:hover { background: #d9824a; border-color: #d9824a; }
-.rf-btn:disabled { opacity: .45; cursor: default; }
+.rf-btn:disabled, .rf-more .rf-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 .rf-btn:focus-visible, .rf-seg button:focus-visible, .rf-card a:focus-visible, .rf-time:focus-visible, .rf-player:focus-visible,
 .rf-input:focus-visible, .rf-select:focus-visible { outline: 1px solid var(--rf-gold); outline-offset: 1px; }
 /* Record your games: the camera's red light, breathing, a ring of it going
@@ -280,6 +315,17 @@ const STYLE = `
   font-size: 12px; font-weight: 700; color: var(--rf-muted); }
 .rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px 14px; }
 .rf-card { display: flex; flex-direction: column; min-width: 0; }
+.rf-uploader-link { display: block; min-width: 0; color: inherit; text-decoration: none; border-radius: 6px; }
+.rf-uploader-link:hover .rf-cover, .rf-uploader-link:focus-visible .rf-cover { border-color: var(--rf-khaki); }
+.rf-uploader-link .rf-cover::after { background: linear-gradient(to top, rgba(0, 0, 0, .88), transparent 76%); }
+.rf-uploader-link .rf-cover-title { display: none; }
+.rf-uploader-count { position: absolute; bottom: 8px; left: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--rf-edge-strong); border-radius: 4px; padding: 5px 9px; background: rgba(17, 17, 13, .88);
+  color: var(--rf-ink); font-size: 12px; font-weight: 700; }
+.rf-uploader-count svg { color: var(--rf-khaki); }
+.rf-uploader-cta { display: flex; align-items: center; gap: 6px; color: var(--rf-muted); font-size: 12px; margin-top: 3px; }
+.rf-uploader-cta svg { transform: rotate(-90deg); margin-left: auto; }
+.rf-uploader-link:hover .rf-uploader-cta, .rf-uploader-link:focus-visible .rf-uploader-cta { color: var(--rf-ink); }
 @media (min-width: 561px) {
   @supports (grid-template-rows: subgrid) {
     .rf-grid:has(.rs-related) { row-gap: 0; }
@@ -287,6 +333,7 @@ const STYLE = `
       display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 0; padding-bottom: 16px;
     }
     .rf-grid:has(.rs-related) > .rf-card > * { align-self: start; }
+    .rf-grid:has(.rs-related) > .rf-uploader-card > .rf-uploader-link { grid-row: span 2; }
   }
 }
 .rf-unreal { position: relative; }
@@ -433,7 +480,11 @@ const STYLE = `
 .rf-evidence p { margin: 0; color: var(--rf-ink); }
 .rf-evidence small { color: var(--rf-muted); font-size: 11.5px; }
 .rf-evidence .rf-dialog-actions { justify-content: flex-start; }
-.rf-more { display: flex; justify-content: center; padding: 18px 0 4px; }
+.rf-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 18px 0 4px; }
+.rf-load-spinner { width: 13px; height: 13px; flex: none; border: 2px solid var(--rf-edge); border-top-color: var(--rf-ink);
+  border-radius: 50%; animation: rf-load-spin .7s linear infinite; }
+@keyframes rf-load-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rf-load-spinner { animation: none; } }
 .rf-note { padding: 34px 12px; text-align: center; color: var(--rf-muted); }
 .rf-note p { margin: 0 auto 14px; max-width: 46ch; text-wrap: balance; }
 .rf-note .rf-strong { color: var(--rf-ink); font: 700 15px/1.3 'Trebuchet MS', 'Segoe UI', sans-serif; }
@@ -780,6 +831,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   const state = {
     api: null,          // recordings-api.js client, once the API is found
     sort: 'recent',
+    layout: replayLayout(document.cookie),
     filter: { server: '', uploader: '', source: '' },
     choices: null,      // `{ servers, uploaders }` the feed can be narrowed to
     items: [],
@@ -838,6 +890,18 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     b.dataset.sort = id;
     b.addEventListener('click', () => setSort(id));
     sortSeg.append(b);
+    return b;
+  });
+  const layoutSeg = el('div', 'rf-seg rf-layout-seg');
+  layoutSeg.setAttribute('role', 'group');
+  layoutSeg.setAttribute('aria-label', 'Recording layout');
+  const layouts = [['grouped', 'By uploader'], ['individual', 'Individual']].map(([id, label]) => {
+    const b = el('button', '', label);
+    b.type = 'button';
+    b.dataset.layout = id;
+    b.title = id === 'grouped' ? 'Group recordings by uploader' : 'Show recordings individually';
+    b.addEventListener('click', () => setLayout(id));
+    layoutSeg.append(b);
     return b;
   });
   // Which recorder wrote it (features/recording-source): the server's covers
@@ -902,7 +966,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   kofi.addEventListener('click', () => closeSupport());
   const quota = el('div', 'rf-quota');
   quota.append(storageEl, support);
-  bar.append(sortSeg, sourceSeg, filtersEl, quota, el('span', 'rf-spacer'), recordLink, watchFile, shareBtn);
+  bar.append(sortSeg, layoutSeg, sourceSeg, filtersEl, quota, el('span', 'rf-spacer'), recordLink, watchFile, shareBtn);
 
   /** Opens the support note under its heart, kept inside the panel. */
   function openSupport() {
@@ -946,6 +1010,10 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     onVisibility: visible => { jumpShorts.hidden = !visible; },
     onRemove: slug => {
       state.listShorts = state.listShorts.filter(short => short.slug !== slug);
+      if (!state.detail && body.querySelector('.rf-uploader-card')) {
+        renderList();
+        return;
+      }
       for (const link of body.querySelectorAll(`.rs-related-clip[data-slug="${CSS.escape(slug)}"]`)) {
         const area = link.closest('.rs-related');
         const remaining = new Set([...area.querySelectorAll('.rs-related-clip')].map(clip => clip.dataset.slug));
@@ -1118,6 +1186,14 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     loadList(true);
   }
 
+  function setLayout(id) {
+    if (state.layout === id) return;
+    state.layout = id;
+    try { document.cookie = replayLayoutCookie(id) + (location.protocol === 'https:' ? '; Secure' : ''); } catch { /* cookies disabled */ }
+    body.scrollTop = 0;
+    renderList();
+  }
+
   /** Narrows the feed to `next` (`{ server, uploader }`, '' for all), at an
    *  address of its own, from the bar or from a name in a card or on a page. */
   function applyFilter(next) {
@@ -1136,6 +1212,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
 
   let listAbort = null;
   async function loadList(reset = false) {
+    if (!reset && (state.loading || state.page >= state.pages)) return;
     if (!state.api) {
       state.loading = true;
       renderList();
@@ -1143,6 +1220,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     await start();
     if (!state.api) {
       state.error = 'The recordings feed is not reachable right now.';
+      state.loading = false;
       renderList();
       return;
     }
@@ -1152,13 +1230,16 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       state.listShorts = [];
       state.page = 0;
       state.pages = 1;
+      body.scrollTop = 0;
     }
-    if (state.page >= state.pages && !reset) return;
+    if (!reset && (state.loading || state.page >= state.pages)) return;
+    const previousSlugs = !reset ? new Set(state.items.map(item => item.slug)) : null;
     // A later load (another order or filter) takes over from this one.
     const abort = listAbort = new AbortController();
     state.loading = true;
     state.error = null;
-    renderList();
+    if (!reset && state.items.length) renderMore();
+    else renderList();
     const asked = readAs();
     try {
       const page = await state.api.list({
@@ -1181,7 +1262,19 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     } finally {
       if (abort === listAbort) state.loading = false;
     }
-    renderList();
+    if (!reset && state.error && state.items.length) {
+      // On failure the existing cards (and their open controls) need no redraw.
+      renderMore();
+      return;
+    }
+    const restoreFocus = !reset && body.querySelector('.rf-more > button') === document.activeElement;
+    renderList({ preserveScroll: !reset });
+    if (restoreFocus) {
+      const cards = [...body.querySelectorAll('[data-feed-key]')];
+      const firstNew = cards.find(tile => !previousSlugs.has(tile.dataset.feedKey));
+      const link = tile => tile?.querySelector('a.rf-name[href], .rf-uploader-link');
+      (link(firstNew) ?? body.querySelector('.rf-more > button') ?? link(cards.at(-1)))?.focus({ preventScroll: true });
+    }
     syncViewer();
   }
 
@@ -1278,9 +1371,23 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   const sharedBy = (recording, filter = state.filter, options = {}) => pickLink(recording.uploaderName,
     { ...filter, uploader: recording.uploaderName }, `Recordings shared by ${recording.uploaderName}`, options);
 
-  function renderList() {
+  /** Keep the visible card anchored across a page append, including when an
+   *  older upload joins a stack above the viewport. Keep the old DOM while
+   *  fetching, so neither scroll position nor open controls jump on click. */
+  function renderList({ preserveScroll = true } = {}) {
     if (state.detail) return;
+    const scroll = body.scrollTop;
+    const viewport = body.getBoundingClientRect();
+    const anchor = preserveScroll && scroll > 0 ? [...body.querySelectorAll('[data-feed-key]')].find(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.bottom > viewport.top && rect.top < viewport.bottom;
+    }) : null;
+    const anchorTop = anchor?.getBoundingClientRect().top;
     for (const b of sorts) b.setAttribute('aria-pressed', String(b.dataset.sort === state.sort));
+    for (const b of layouts) b.setAttribute('aria-pressed', String(b.dataset.layout === state.layout));
+    // An uploader's page is already narrowed to one uploader. It always
+    // lists their replays, without changing the visitor's saved preference.
+    layoutSeg.hidden = Boolean(state.filter.uploader);
     for (const b of sourceButtons) b.setAttribute('aria-pressed', String(b.dataset.source === state.filter.source));
     bar.hidden = false;
     renderFilters();
@@ -1327,19 +1434,25 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
 
     const related = shortsByRecording(state.items, state.listShorts);
     const shown = [...related.values()].flat().map(short => short.slug);
+    const listing = uploaderStacks(state.items, state.layout === 'grouped' && !state.filter.uploader);
     const recordingGrid = items => {
       const grid = el('div', 'rf-grid');
-      for (const item of items) grid.append(card(item, related.get(item.slug)));
+      for (const item of items) {
+        const stack = listing.folded.get(item.slug);
+        const tile = stack ? uploaderCard(stack, related) : card(item, related.get(item.slug));
+        tile.dataset.feedKey = item.slug;
+        grid.append(tile);
+      }
       return grid;
     };
     if (state.sort === 'views') {
-      body.append(recordingGrid(state.items));
+      body.append(recordingGrid(listing.items));
       if (showRecentShorts) shorts.place(body, shown);
     } else {
       const cutoff = Date.now() - SHORTS_DAYS * DAY_MS;
       let placed = false;
       let hasWeek = false;
-      for (const [start, items] of recordingWeeks(state.items)) {
+      for (const [start, items] of recordingWeeks(listing.items)) {
         // Place the last seven days' Shorts after the visible recordings of
         // those weeks, above older weeks. Always lead with recordings.
         if (showRecentShorts && !placed && hasWeek && (start === null || start + WEEK_MS <= cutoff)) {
@@ -1354,12 +1467,43 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       }
       if (showRecentShorts && !placed) shorts.place(body, shown);
     }
-    if (state.page < state.pages || state.loading) {
-      const more = el('div', 'rf-more');
-      const moreBtn = button('', state.loading ? 'Loading' : 'Show more', () => loadList(false));
-      moreBtn.disabled = state.loading;
-      more.append(moreBtn);
+    renderMore();
+    if (preserveScroll) {
+      body.scrollTop = scroll;
+      if (anchor) {
+        const next = [...body.querySelectorAll('[data-feed-key]')].find(node => node.dataset.feedKey === anchor.dataset.feedKey);
+        if (next) body.scrollTop += next.getBoundingClientRect().top - anchorTop;
+      }
+    }
+  }
+
+  function renderMore() {
+    let more = body.querySelector(':scope > .rf-more');
+    if (state.page >= state.pages && !state.loading && !state.error) {
+      more?.remove();
+      return;
+    }
+    if (!more) {
+      more = el('div', 'rf-more');
+      more.setAttribute('aria-live', 'polite');
       body.append(more);
+    }
+    more.querySelector('.rf-error')?.remove();
+    let moreBtn = more.querySelector('button');
+    if (!moreBtn) {
+      moreBtn = button('', '', () => loadList(false));
+      more.append(moreBtn);
+    }
+    if (state.error) more.prepend(el('span', 'rf-error', state.error));
+    moreBtn.textContent = state.loading ? 'Loading recordings' : state.error ? 'Try again' : 'Show more';
+    // Keep keyboard focus on the control during loading and retries.
+    // loadList guards clicks while the button is aria-disabled.
+    moreBtn.setAttribute('aria-disabled', String(state.loading));
+    moreBtn.setAttribute('aria-busy', String(state.loading));
+    if (state.loading) {
+      const spinner = el('span', 'rf-load-spinner');
+      spinner.setAttribute('aria-hidden', 'true');
+      moreBtn.prepend(spinner);
     }
   }
 
@@ -1373,17 +1517,19 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
    *  loading screen with the level's name on it. A round's (`round`, from
    *  `roundCardOf`) plays its recordings merged, with the round's cover and
    *  span, and says how many recordings it is. */
-  function cover(recording, { big = false, round = null } = {}) {
-    const a = el('a', 'rf-cover');
+  function cover(recording, { big = false, round = null, preview = false } = {}) {
+    const a = el(preview ? 'div' : 'a', 'rf-cover');
     const fileUrl = p => state.api.fileUrl(p);
-    a.href = round ? watchRoundHref(recording, round.members, { root, fileUrl }) : watchHref(recording, { root, fileUrl });
-    a.setAttribute('aria-label', round ? `Watch ${recording.title}, its ${round.members.length} recordings merged` : `Watch ${recording.title}`);
-    a.addEventListener('click', e => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
-      e.preventDefault();
-      if (round) watchMerged(recording, round.members);
-      else watch(recording);
-    });
+    if (!preview) {
+      a.href = round ? watchRoundHref(recording, round.members, { root, fileUrl }) : watchHref(recording, { root, fileUrl });
+      a.setAttribute('aria-label', round ? `Watch ${recording.title}, its ${round.members.length} recordings merged` : `Watch ${recording.title}`);
+      a.addEventListener('click', e => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        if (round) watchMerged(recording, round.members);
+        else watch(recording);
+      });
+    }
     const shot = round ? round.whole.thumbnailUrl : recording.thumbnailUrl;
     const title = el('span', 'rf-cover-title');
     const mod = el('span', 'rf-mod', recording.mod);
@@ -1428,8 +1574,9 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     const server = round ? cardHasServer({ ...recording, round: round.members }) : recording.source === 'server';
     const tag = server ? sourceTag('server') : sourceTag(recording.source);
     if (tag) tags.append(tag);
-    a.append(title, tags, len, play);
-    if (round) {
+    a.append(title);
+    if (!preview) a.append(tags, len, play);
+    if (round && !preview) {
       const stack = el('span', 'rf-stack');
       stack.innerHTML = `${icon('round')}<b></b> recordings`;
       stack.querySelector('b').textContent = String(round.members.length);
@@ -1440,7 +1587,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       title.textContent = level.title;
       levelArts = level.arts;
       if (!shot || frameFailed) paintArt(a, level.arts);
-      if (!level.playable) {
+      if (!level.playable && !preview) {
         // Kept, with nothing to play it on yet: a cover, not a link.
         a.removeAttribute('href');
         a.classList.add('unplayable');
@@ -1456,7 +1603,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     if (big) a.classList.add('big');
     // In a merged round each recording gets its own badge in the list.
     // Keep the interactive badge outside the Watch link.
-    if (!round && isUnrealRecording(recording)) {
+    if (!preview && !round && isUnrealRecording(recording)) {
       const wrap = el('div', 'rf-unreal');
       wrap.append(a, unrealBadge());
       return wrap;
@@ -1476,6 +1623,36 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
 
   const pageHref = slug => `?tab=replay&rec=${encodeURIComponent(slug)}`;
 
+  /** A collection, not a merged round. Opening it uses the existing uploader
+   *  filter, so all matching uploads, including not-yet-paged ones, are reachable. */
+  function uploaderCard(members, related) {
+    const lead = members[0];
+    const uploader = decodePlayerName(lead.uploaderName);
+    const recordings = members.reduce((n, item) => n + (item.roundCard?.recordings ?? 1), 0);
+    const clips = members.reduce((n, item) => n + (related.get(item.slug)?.length ?? 0), 0);
+    const filter = { ...state.filter, uploader: lead.uploaderName };
+    const node = el('article', 'rf-card rf-uploader-card');
+    const link = inPlace(el('a', 'rf-uploader-link'), () => applyFilter(filter));
+    link.href = feedHref(filter);
+    link.setAttribute('aria-label', `${uploader}: ${count(recordings, 'recording')} grouped here. Browse all recordings by ${uploader}`);
+    const deck = el('div', `rf-deck${members.length > 2 ? ' more' : ''}`);
+    const preview = cover(lead, { round: roundCardOf(lead), preview: true });
+    const badge = el('span', 'rf-uploader-count');
+    badge.innerHTML = `${icon('round')}<span></span>`;
+    badge.querySelector('span').textContent = count(recordings, 'recording');
+    preview.append(badge);
+    deck.append(preview);
+    const info = el('div', 'rf-info');
+    const name = el('div', 'rf-name', uploader);
+    const cta = el('div', 'rf-uploader-cta');
+    cta.textContent = clips ? `View uploads · ${count(clips, 'Short')}` : 'View uploads';
+    cta.insertAdjacentHTML('beforeend', icon('chevron'));
+    info.append(name, cta);
+    link.append(deck, info);
+    node.append(link);
+    return node;
+  }
+
   /**
    * A card: a recording on its own, or a round of several (the API grouped
    * them, `roundCard`), carried by its lead. A round's card is a deck; its
@@ -1490,12 +1667,16 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     const name = inPlace(el('a', 'rf-name', recording.title), () => openDetail(recording.slug, { push: true, summary: recording }));
     name.href = pageHref(recording.slug);
     const where = el('div', 'rf-line');
-    artFor(recording.mod, recording.level).then(level => {
-      const said = [level.title, titled(recording.gameMode)].filter(Boolean);
+    const showWhere = levelTitle => {
+      const said = [levelTitle, titled(recording.gameMode)].filter(Boolean);
       where.replaceChildren(said.join(' · '));
       if (recording.serverName) where.append(said.length ? ' · ' : '', onServer(recording));
       where.title = where.textContent;
-    });
+    };
+    // The title from the catalogue can arrive after the newly appended page
+    // restores its viewport. Reserve the same line from the start.
+    showWhere(titled(recording.level || 'Unknown level'));
+    artFor(recording.mod, recording.level).then(level => showWhere(level.title));
     const stats = el('div', 'rf-line');
     const views = round ? round.whole.viewCount : recording.viewCount;
     const comments = round ? round.whole.commentCount : recording.commentCount;

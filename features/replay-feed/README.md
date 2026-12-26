@@ -38,6 +38,24 @@ rest of the screen.
   shows a level before it loads. The mod's badge, the length, the title, level
   and game type and server, the uploader (with a link to their player page on
   bfstats.io beside the name, when the site has a player by it), views and age.
+- **By uploader** (2026-12-27), the default layout, collapses repeated uploads
+  from the same named player into a stack with a representative cover, uploader
+  name, and the number of recordings represented. A stack occupies its first
+  card's position in the chosen order (and week, on Newest); further loaded
+  pages add to the same stack. A round with multiple uploaders remains its own
+  merged card, and single uploads remain normal replay cards. Clicking a stack
+  opens the uploader-filtered feed, with its individual replay cards, including
+  uploads beyond the pages already loaded and their related Shorts. Server and
+  source filters are retained. **Individual** restores the existing card layout;
+  the `bfstats_replay_layout` first-party cookie remembers either selection for
+  a year. An uploader-filtered list is always individual without changing that
+  preference. The grouped count covers the loaded recordings in that stack,
+  not the uploader's entire history.
+- **Show more** leaves the existing cards and scroll position alone during the
+  request and displays a spinner in the paging button. New pages preserve the
+  visible card's position even when older uploads join stacks above it. Failed
+  page requests are retriable in place. Keyboard focus stays on the control
+  during loading and retries, then moves to the first new tile without scrolling.
 - **Filters** (2026-09-29): by server and by uploader, beside the order. Each
   one says All until a name is picked, then lights up with a clear button. Its
   list gives each name with how many recordings it would show beside the other
