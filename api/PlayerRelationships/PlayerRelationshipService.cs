@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using api.PlayerRelationships.Models;
 using Microsoft.Extensions.Logging;
 using Neo4j.Driver;
@@ -350,8 +351,9 @@ public class PlayerRelationshipService(
                 };
             }
 
-            var allyLimit = Math.Clamp(maxNodes / 6, 8, 15);
-            var fofPerAlly = 5;
+            var allyLimit = NetworkGraphQuery.AllyLimit(maxNodes);
+            var fofPerAlly = NetworkGraphQuery.FofPerAlly;
+            var totalSw = Stopwatch.StartNew();
 
             var alliesQuery = @"
                 MATCH (p:Player {name: $playerName})-[r:PLAYED_WITH]-(ally:Player)
@@ -365,7 +367,9 @@ public class PlayerRelationshipService(
                 [playerName] = new NetworkNode { Id = playerName, Label = playerName, Degree = 0, Weight = 0 }
             };
             var allyNames = new List<string>();
+            var hopEdges = new List<NetworkEdge>();
 
+            var alliesSw = Stopwatch.StartNew();
             var alliesCursor = await tx.RunAsync(alliesQuery, new { playerName, allyLimit });
             await foreach (var rec in alliesCursor)
             {
@@ -381,7 +385,9 @@ public class PlayerRelationshipService(
                 };
                 allyNames.Add(allyName);
             }
+            alliesSw.Stop();
 
+            var fofSw = Stopwatch.StartNew();
             if (allyNames.Count > 0)
             {
                 var fofQuery = @"
@@ -392,33 +398,49 @@ public class PlayerRelationshipService(
                         MATCH (ally)-[r2:PLAYED_WITH]-(fof:Player)
                         WHERE fof.name <> $playerName AND NOT fof.name IN $allyNames
                         RETURN fof.name AS fofName,
-                               r2.sessionCount AS fofWeight
+                               r2.sessionCount AS fofWeight,
+                               r2.lastPlayedTogether AS fofLastPlayed
                         ORDER BY r2.sessionCount DESC
                         LIMIT $fofPerAlly
                     }
-                    RETURN allyName, fofName, fofWeight";
+                    RETURN allyName, fofName, fofWeight, fofLastPlayed";
 
                 var fofCursor = await tx.RunAsync(fofQuery, new { playerName, allyNames, fofPerAlly });
                 await foreach (var rec in fofCursor)
                 {
                     var fofName = rec["fofName"].As<string>();
-                    if (string.IsNullOrWhiteSpace(fofName) || nodesMap.ContainsKey(fofName))
+                    var allyName = rec["allyName"].As<string>();
+                    if (string.IsNullOrWhiteSpace(fofName) || string.IsNullOrWhiteSpace(allyName))
                         continue;
 
-                    nodesMap[fofName] = new NetworkNode
+                    if (!nodesMap.ContainsKey(fofName))
                     {
-                        Id = fofName,
-                        Label = fofName,
-                        Degree = 2,
-                        Weight = rec["fofWeight"].As<int>()
-                    };
+                        nodesMap[fofName] = new NetworkNode
+                        {
+                            Id = fofName,
+                            Label = fofName,
+                            Degree = 2,
+                            Weight = rec["fofWeight"].As<int>()
+                        };
+                    }
+
+                    hopEdges.Add(new NetworkEdge
+                    {
+                        Source = allyName,
+                        Target = fofName,
+                        Weight = rec["fofWeight"].As<int>(),
+                        LastInteraction = ToNullableDateTime(rec["fofLastPlayed"]) ?? DateTime.MinValue
+                    });
                 }
             }
+            fofSw.Stop();
 
-            // Pairwise seeks on the unique Player.name constraint. Expanding every
-            // PLAYED_WITH neighbour and filtering with IN is what 10s+ cache misses did.
+            // Pairwise seeks on the unique Player.name constraint, inner ring
+            // only (center + top allies). C(n,2) over FoF nodes is what 20s+
+            // depth=2 cache misses still did after the neighbour-expansion cap.
             var finalEdges = new List<NetworkEdge>();
-            var names = nodesMap.Keys.ToList();
+            var names = NetworkGraphQuery.InnerRingNames(playerName, allyNames);
+            var edgesSw = Stopwatch.StartNew();
             if (names.Count > 1)
             {
                 var edgesQuery = @"
@@ -443,6 +465,22 @@ public class PlayerRelationshipService(
                     });
                 }
             }
+            edgesSw.Stop();
+            finalEdges.AddRange(hopEdges);
+            totalSw.Stop();
+
+            logger.LogInformation(
+                "Network graph hops for {PlayerName}: allies={AlliesMs}ms/{AllyCount}, fof={FofMs}ms/{FofCount}, edges={EdgesMs}ms/{EdgeCount} innerRing={InnerRingCount}, total={TotalMs}ms/{NodeCount} nodes",
+                playerName,
+                alliesSw.ElapsedMilliseconds,
+                allyNames.Count,
+                fofSw.ElapsedMilliseconds,
+                hopEdges.Count,
+                edgesSw.ElapsedMilliseconds,
+                finalEdges.Count - hopEdges.Count,
+                names.Count,
+                totalSw.ElapsedMilliseconds,
+                nodesMap.Count);
 
             return new PlayerNetworkGraph
             {
