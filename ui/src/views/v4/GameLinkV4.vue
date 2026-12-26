@@ -120,10 +120,16 @@ watch(isAuthenticated, (now) => { if (!now) toSignIn() })
         <section class="mm-gamelink__grants" aria-label="What the game can do">
           <div class="mm-gamelink__label">The game will be able to</div>
           <ul>
-            <li>upload your recordings to the replay feed as you</li>
+            <li>share recordings to the replay feed when you choose</li>
             <li>see your account's public name</li>
+            <li>read your linked player names and their stats</li>
+            <li>link player names you create in the game to your account</li>
+            <li>automatically send multiplayer recordings for private stats extraction</li>
           </ul>
         </section>
+        <p class="mm-gamelink__note">
+          Stats uploads do not publish your recording. The server keeps extracted gameplay data, not the recording file.
+        </p>
         <p class="mm-gamelink__note">
           It cannot see your email or password or change anything else. It stays connected until you
           sign out in the game or remove it here under Dashboard, Signed-in apps.

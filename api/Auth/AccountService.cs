@@ -25,7 +25,8 @@ public class AccountService(
     ILogger<AccountService> logger,
     IRecordingStorage? recordingStorage = null,
     IRecordingRoundService? recordingRounds = null,
-    IRecordingStores? recordingStores = null) : IAccountService
+    IRecordingStores? recordingStores = null,
+    api.RecordingStats.RecordingStatsStore? recordingStats = null) : IAccountService
 {
     /// <summary>
     /// RFC 2606 reserves <c>.invalid</c>, so a tombstone address can never be
@@ -195,6 +196,11 @@ public class AccountService(
     {
         var user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null || IsTombstoned(user)) return null;
+
+        // The private database commits independently: erase it first and durably deny
+        // late uploads. If the primary transaction later fails, privacy wins over retention.
+        // A disabled feature has nothing to erase; configured storage errors fail the request.
+        if (recordingStats is not null) await recordingStats.DeleteUploaderAsync(userId, cancellationToken);
 
         // One transaction: a half-erased account is worse than a failed request,
         // because the user is told it worked and the leftovers are invisible.

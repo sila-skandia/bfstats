@@ -1,0 +1,214 @@
+using System.Text.Json;
+using api.Recordings;
+using api.RecordingStats.Models;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Options;
+using NodaTime;
+using NodaTime.Serialization.SystemTextJson;
+
+namespace api.RecordingStats;
+
+/// <summary>A separate, private observations database; never participates in master aggregates.</summary>
+public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
+{
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly JsonSerializerOptions Json = new JsonSerializerOptions().ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
+    public bool Enabled => !string.IsNullOrWhiteSpace(options.Value.Path);
+    internal string DatabasePath => Enabled ? System.IO.Path.GetFullPath(options.Value.Path)
+        : throw new RecordingRejectedException("Recording stats storage is not configured.", 503);
+
+    private static async Task<T> RetryableAsync<T>(Func<Task<T>> operation)
+    {
+        try { return await operation(); }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6)
+        {
+            // DefaultTimeout bounds SQLite's native retry loop. No additional retry loop here.
+            throw new RecordingRejectedException("Recording stats storage is busy. Retry later.", 429);
+        }
+    }
+
+    private async Task<SqliteConnection> OpenAsync(CancellationToken ct)
+    {
+        var path = DatabasePath;
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Pooling = false, DefaultTimeout = 2, Cache = SqliteCacheMode.Private
+        }.ToString());
+        try
+        {
+            await connection.OpenAsync(ct);
+            using var cmd = connection.CreateCommand();
+            // Small per-connection budget, no mmap/shared cache; no primary DB interceptor.
+            var pages = Math.Clamp(options.Value.MaxDatabaseBytes, 1024 * 1024, 512L * 1024 * 1024) / 4096;
+            // pages is a clamped numeric server setting, never request text.
+#pragma warning disable CA2100
+            cmd.CommandText = $"PRAGMA cache_size=-2048; PRAGMA mmap_size=0; PRAGMA max_page_count={pages};" + """
+                CREATE TABLE IF NOT EXISTS DeletedUploaders (UserId INTEGER PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS Imports (
+                    Id TEXT PRIMARY KEY, UserId INTEGER NOT NULL, Hash TEXT NOT NULL, Receipt TEXT NOT NULL,
+                    UNIQUE(UserId, Hash));
+                CREATE INDEX IF NOT EXISTS IX_Imports_User ON Imports(UserId);
+                """;
+            await cmd.ExecuteNonQueryAsync(ct);
+#pragma warning restore CA2100
+            cmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS Observations (
+                    ImportId TEXT NOT NULL, Sequence INTEGER NOT NULL, Json TEXT NOT NULL,
+                    PRIMARY KEY(ImportId, Sequence));
+                """;
+            await cmd.ExecuteNonQueryAsync(ct);
+            return connection;
+        }
+        catch { await connection.DisposeAsync(); throw; }
+    }
+
+    public Task<RecordingStatsReceipt> SaveAsync(ParsedRecordingStats parsed, int userId,
+        RecordingStatsRoundMatch match, Instant now, CancellationToken ct) =>
+        RetryableAsync(() => SaveCoreAsync(parsed, userId, match, now, ct));
+
+    private async Task<RecordingStatsReceipt> SaveCoreAsync(ParsedRecordingStats parsed, int userId,
+        RecordingStatsRoundMatch match, Instant now, CancellationToken ct)
+    {
+        if (userId <= 0) throw new RecordingRejectedException("Not signed in.", 401);
+        if (!await Gate.WaitAsync(0, ct)) throw new RecordingRejectedException("Recording stats storage is busy. Retry later.", 429);
+        try
+        {
+            await using var db = await OpenAsync(ct);
+            // Cross-process correctness comes from SQLite's RESERVED writer lock, not Gate.
+            // Acquire it before any tombstone, duplicate or quota read; deferred transactions
+            // would let independent instances both admit the last available quota slot.
+#pragma warning disable CA1849 // Microsoft.Data.Sqlite has no async non-deferred overload.
+            using var transaction = db.BeginTransaction(deferred: false);
+#pragma warning restore CA1849
+            using var lookup = db.CreateCommand();
+            lookup.Transaction = transaction;
+            lookup.Parameters.AddWithValue("$user", userId);
+            lookup.CommandText = "SELECT 1 FROM DeletedUploaders WHERE UserId=$user";
+            if (await lookup.ExecuteScalarAsync(ct) is not null)
+                throw new RecordingRejectedException("This account's recording stats have been erased.", 410);
+            lookup.CommandText = "SELECT Receipt FROM Imports WHERE UserId=$user AND Hash=$hash";
+            lookup.Parameters.AddWithValue("$hash", parsed.ContentHash);
+            if (await lookup.ExecuteScalarAsync(ct) is string existing)
+                return JsonSerializer.Deserialize<RecordingStatsReceipt>(existing, Json)! with { Duplicate = true };
+            lookup.CommandText = "SELECT COUNT(*) FROM Imports WHERE UserId=$user";
+            var count = (long)(await lookup.ExecuteScalarAsync(ct))!;
+            if (count >= Math.Clamp(options.Value.MaxImportsPerAccount, 1, 1000))
+                throw new RecordingRejectedException("Private recording stats account limit reached.", 507);
+            lookup.CommandText = "SELECT COUNT(*) FROM Observations";
+            var rows = (long)(await lookup.ExecuteScalarAsync(ct))!;
+            if (rows + parsed.Observations.Count > Math.Clamp(options.Value.MaxTotalObservations, 1, 1_000_000))
+                throw new RecordingRejectedException("Recording stats lifetime observation limit reached.", 507);
+            var receipt = new RecordingStatsReceipt(Guid.NewGuid().ToString("N"), false, now, parsed.ContentHash,
+                parsed.Level, parsed.ServerName, parsed.DurationSeconds, parsed.Coverage, parsed.Trust, match,
+                parsed.Observations.GroupBy(o => o.Kind).ToDictionary(g => g.Key, g => g.Count()),
+                parsed.MultipleRounds ? [] : parsed.Observations.Where(o => o.Kind == "kill")
+                    .GroupBy(o => (o.PlayerName, o.Weapon)).Select(g => new RecordedWeaponKills(g.Key.PlayerName, g.Key.Weapon, g.Count())).ToArray(),
+                parsed.FinalWeaponTallies, parsed.AccuracyUnavailableReason);
+            using var insert = db.CreateCommand();
+            insert.Transaction = transaction;
+            insert.CommandText = "INSERT INTO Imports(Id,UserId,Hash,Receipt) SELECT $id,$user,$hash,$receipt WHERE NOT EXISTS(SELECT 1 FROM DeletedUploaders WHERE UserId=$user)";
+            insert.Parameters.AddWithValue("$id", receipt.Id);
+            insert.Parameters.AddWithValue("$user", userId);
+            insert.Parameters.AddWithValue("$hash", parsed.ContentHash);
+            insert.Parameters.AddWithValue("$receipt", JsonSerializer.Serialize(receipt, Json));
+            if (await insert.ExecuteNonQueryAsync(ct) != 1)
+                throw new RecordingRejectedException("This account's recording stats have been erased.", 410);
+            insert.Parameters.Clear();
+            insert.CommandText = "INSERT INTO Observations(ImportId,Sequence,Json) VALUES($id,$sequence,$json)";
+            insert.Parameters.AddWithValue("$id", receipt.Id);
+            var sequence = insert.Parameters.Add("$sequence", SqliteType.Integer);
+            var json = insert.Parameters.Add("$json", SqliteType.Text);
+            foreach (var row in parsed.Observations)
+            {
+                ct.ThrowIfCancellationRequested();
+                sequence.Value = row.Sequence;
+                json.Value = JsonSerializer.Serialize(row, Json);
+                await insert.ExecuteNonQueryAsync(ct);
+            }
+            await transaction.CommitAsync(ct);
+            return receipt;
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 13) { throw new RecordingRejectedException("Recording stats storage is full.", 507); }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>Account-erasure hook. No cross-database FK; the account service calls this before deleting its user.</summary>
+    public Task<int> DeleteUploaderAsync(int userId, CancellationToken ct) =>
+        RetryableAsync(() => DeleteUploaderCoreAsync(userId, ct));
+
+    private async Task<int> DeleteUploaderCoreAsync(int userId, CancellationToken ct)
+    {
+        if (!Enabled || userId <= 0) return 0;
+        await Gate.WaitAsync(ct);
+        try
+        {
+            await using var db = await OpenAsync(ct);
+            await using var tx = (SqliteTransaction)await db.BeginTransactionAsync(ct);
+            using var cmd = db.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.Parameters.AddWithValue("$user", userId);
+            // Durable tombstone plus the shared commit gate prevents an upload authorized
+            // before erasure from repopulating this account after erasure returns.
+            cmd.CommandText = "INSERT OR IGNORE INTO DeletedUploaders(UserId) VALUES($user)";
+            await cmd.ExecuteNonQueryAsync(ct);
+            cmd.CommandText = "DELETE FROM Observations WHERE ImportId IN (SELECT Id FROM Imports WHERE UserId=$user)";
+            await cmd.ExecuteNonQueryAsync(ct);
+            cmd.CommandText = "DELETE FROM Imports WHERE UserId=$user";
+            var count = await cmd.ExecuteNonQueryAsync(ct);
+            await tx.CommitAsync(ct);
+            return count;
+        }
+        finally { Gate.Release(); }
+    }
+
+    public Task<RecordingStatsReceipt?> GetAsync(string id, int userId, CancellationToken ct) =>
+        RetryableAsync(() => GetCoreAsync(id, userId, ct));
+
+    private async Task<RecordingStatsReceipt?> GetCoreAsync(string id, int userId, CancellationToken ct)
+    {
+        await using var db = await OpenAsync(ct);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT Receipt FROM Imports WHERE Id=$id AND UserId=$user";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$user", userId);
+        return await cmd.ExecuteScalarAsync(ct) is string json ? JsonSerializer.Deserialize<RecordingStatsReceipt>(json, Json) : null;
+    }
+
+    public Task<IReadOnlyList<RecordingStatsReceipt>> ListAsync(int userId, int take, CancellationToken ct) =>
+        RetryableAsync(() => ListCoreAsync(userId, take, ct));
+
+    private async Task<IReadOnlyList<RecordingStatsReceipt>> ListCoreAsync(int userId, int take, CancellationToken ct)
+    {
+        await using var db = await OpenAsync(ct);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT json_set(Receipt,'$.WeaponKills',json('[]'),'$.FinalWeaponTallies',json('[]')) FROM Imports WHERE UserId=$user ORDER BY rowid DESC LIMIT $take";
+        cmd.Parameters.AddWithValue("$user", userId);
+        cmd.Parameters.AddWithValue("$take", Math.Clamp(take, 1, 50));
+        using var rows = await cmd.ExecuteReaderAsync(ct);
+        var result = new List<RecordingStatsReceipt>();
+        while (await rows.ReadAsync(ct)) result.Add(JsonSerializer.Deserialize<RecordingStatsReceipt>(rows.GetString(0), Json)!);
+        return result;
+    }
+
+    public Task<IReadOnlyList<RecordingObservation>> ObservationsAsync(string id, int userId, int after, int take, CancellationToken ct) =>
+        RetryableAsync(() => ObservationsCoreAsync(id, userId, after, take, ct));
+
+    private async Task<IReadOnlyList<RecordingObservation>> ObservationsCoreAsync(string id, int userId, int after, int take, CancellationToken ct)
+    {
+        await using var db = await OpenAsync(ct);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT o.Json FROM Observations o JOIN Imports i ON i.Id=o.ImportId
+            WHERE i.Id=$id AND i.UserId=$user AND o.Sequence>$after ORDER BY o.Sequence LIMIT $take
+            """;
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$user", userId);
+        cmd.Parameters.AddWithValue("$after", Math.Max(-1, after));
+        cmd.Parameters.AddWithValue("$take", Math.Clamp(take, 1, 500));
+        using var rows = await cmd.ExecuteReaderAsync(ct);
+        var result = new List<RecordingObservation>();
+        while (await rows.ReadAsync(ct)) result.Add(JsonSerializer.Deserialize<RecordingObservation>(rows.GetString(0), Json)!);
+        return result;
+    }
+}

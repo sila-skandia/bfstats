@@ -26,14 +26,14 @@ public record GameLinkTokenRequest(string? DeviceCode);
 /// <summary>The game's token, once the player approved: kept by the game until it signs out.</summary>
 public record GameLinkTokenResponse(string AccessToken, string TokenType, string Scope, GameAccountResponse User);
 
-/// <summary>The account a game is signed in as: its id and public name.</summary>
-public record GameAccountResponse(int Id, string Name);
+/// <summary>The account a game is signed in as, and only the scopes granted to this particular token.</summary>
+public record GameAccountResponse(int Id, string Name, string Scope = "");
 
 /// <summary>What the site's <c>/link</c> page shows before the player approves: the computer, and the code's expiry.</summary>
 public record GameLinkInfoResponse(string UserCode, string Device, Instant ExpiresAt);
 
 /// <summary>Approve or deny on the site: the user code the game shows (any case, dash optional).</summary>
-public record GameLinkDecisionRequest(string? UserCode);
+public record GameLinkDecisionRequest(string? UserCode, int ConsentVersion = 0);
 
 /// <summary>One "Connected game" on the account page: a live game token, without its secret.</summary>
 public record ConnectedGameResponse(Guid Id, string Device, string Scope, Instant CreatedAt, Instant LastUsedAt);

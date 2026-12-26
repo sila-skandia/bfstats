@@ -129,6 +129,17 @@ public sealed class GameTokenAuthenticationTests
         new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())], "Bearer"));
 
     [Fact]
+    public async Task ApprovalFromAnOldConsentPage_CannotGrantNewPermissions()
+    {
+        games.DecideAsync(7, "BCDF-GHJK", true, Arg.Any<CancellationToken>())
+            .Returns(GameSignInResult.Ok(new GameLinkInfoResponse("BCDF-GHJK", "pc", NodaTime.Instant.MinValue)));
+        var controller = Controller(SiteUser(), origin: "https://bfstats.io", allowed: "https://bfstats.io");
+        var result = await controller.Approve(new GameLinkDecisionRequest("BCDF-GHJK"), CancellationToken.None);
+        Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
+        await games.DidNotReceiveWithAnyArgs().DecideAsync(default, default, default, default);
+    }
+
+    [Fact]
     public async Task Approve_FromAnotherSite_IsRefusedBeforeAnythingHappens()
     {
         var result = await Controller(SiteUser(), origin: "https://evil.example", allowed: "https://bfstats.io")
@@ -145,7 +156,7 @@ public sealed class GameTokenAuthenticationTests
             .Returns(GameSignInResult.Ok(new GameLinkInfoResponse("BCDF-GHJK", "pc", NodaTime.Instant.MinValue)));
 
         var result = await Controller(SiteUser(), origin: "https://bfstats.io", allowed: "https://bfstats.io")
-            .Approve(new GameLinkDecisionRequest("BCDF-GHJK"), CancellationToken.None);
+            .Approve(new GameLinkDecisionRequest("BCDF-GHJK", GameSignInRules.ConsentVersion), CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result);
     }

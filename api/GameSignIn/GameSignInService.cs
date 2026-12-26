@@ -102,8 +102,8 @@ public sealed class GameSignInService(
             return GameSignInResult.Fail<GameLinkTokenResponse>(400, InvalidRequest, "deviceCode is required");
 
         var hash = GameSignInRules.Hash(deviceCode);
-        // Read untracked and written with conditional updates: what the site decided a moment
-        // ago is what this poll sees, whatever this context saw before.
+        // Read untracked: this is the approval and its frozen grants as stored,
+        // including approvals written by an older API during a rolling update.
         var row = await db.GameDeviceCodes.AsNoTracking().FirstOrDefaultAsync(c => c.DeviceCodeHash == hash, ct);
         if (row is null || !GameSignInRules.HashesMatch(row.DeviceCodeHash, hash))
             return GameSignInResult.Fail<GameLinkTokenResponse>(400, InvalidGrant, "Unknown device code");
@@ -148,7 +148,7 @@ public sealed class GameSignInService(
             UserId = userId,
             TokenHash = GameSignInRules.Hash(raw),
             Device = row.Device,
-            Scope = GameSignInRules.Scopes,
+            Scope = row.ApprovedScopes ?? GameSignInRules.LegacyScopes,
             CreatedAt = now,
             LastUsedAt = now,
         };
@@ -159,7 +159,7 @@ public sealed class GameSignInService(
 
         logger.LogInformation("Game signed in for user {UserId} as connection {TokenId}", userId, token.Id);
         return GameSignInResult.Ok(new GameLinkTokenResponse(
-            raw, "Bearer", token.Scope, new GameAccountResponse(userId, await PublicNameAsync(user, ct))));
+            raw, "Bearer", token.Scope, new GameAccountResponse(userId, await PublicNameAsync(user, ct), token.Scope)));
     }
 
     public async Task<GameSignInResult<GameLinkInfoResponse>> InfoAsync(string? userCode, CancellationToken ct = default)
@@ -185,6 +185,7 @@ public sealed class GameSignInService(
                 .Where(c => c.Id == row.Id && c.ApprovedAt == null && c.DeniedAt == null && c.ClaimedAt == null)
                 .ExecuteUpdateAsync(set => set
                     .SetProperty(c => c.ApprovedAt, (Instant?)now)
+                    .SetProperty(c => c.ApprovedScopes, GameSignInRules.Scopes)
                     .SetProperty(c => c.UserId, userId), ct)
             : await db.GameDeviceCodes
                 .Where(c => c.Id == row.Id && c.ApprovedAt == null && c.DeniedAt == null && c.ClaimedAt == null)

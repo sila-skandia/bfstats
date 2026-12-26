@@ -19,11 +19,19 @@ public static class GameSignInRules
     /// <summary>Uploading recordings as the account.</summary>
     public const string UploadScope = "recordings:upload";
 
-    /// <summary>Reading the account's own public name.</summary>
+    /// <summary>Reading the account's public name, linked aliases and their player statistics.</summary>
     public const string ProfileScope = "profile:read";
 
-    /// <summary>What a game token may do: nothing else accepts it.</summary>
-    public static readonly string Scopes = $"{UploadScope} {ProfileScope}";
+    /// <summary>Linking player names to this account. Existing read-only tokens do not gain this permission.</summary>
+    public const string ProfileWriteScope = "profile:write";
+
+    /// <summary>Automatic private recording-derived statistics, separate from manual public replay sharing.</summary>
+    public const string StatsUploadScope = "stats:upload";
+    public const int ConsentVersion = 1;
+    public static readonly string LegacyScopes = $"{UploadScope} {ProfileScope}";
+
+    /// <summary>What newly approved game tokens may do: existing tokens keep their stored scopes.</summary>
+    public static readonly string Scopes = $"{UploadScope} {ProfileScope} {ProfileWriteScope} {StatsUploadScope}";
 
     /// <summary>The token's prefix: lets the API tell it from a JWT at a glance, and secret scanners find a leaked one.</summary>
     public const string TokenPrefix = "bf42_";

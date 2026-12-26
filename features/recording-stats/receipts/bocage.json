@@ -1,0 +1,32 @@
+{
+  "source": "replay_20261224-004143_bocage.ndjson",
+  "Id": "4c3bf13020c94dd9b72094d4119850f5",
+  "ContentHash": "44ba5156e8e35ad56a4f93d430c04aeddc9ff5cebaad7b2fe3d5168cdb1f13ec",
+  "Level": "bocage",
+  "Coverage": "round-end-observed-partial-coverage",
+  "Trust": "client-unverified",
+  "RoundMatch": {
+    "Status": "unmatched",
+    "RoundId": null,
+    "MatchedPlayers": 0,
+    "CandidateCount": 0,
+    "InferredZoneMinutes": null
+  },
+  "ObservationCounts": {
+    "tickets": 964,
+    "identity": 51,
+    "score-event": 1656,
+    "game-status": 46,
+    "shot": 24213,
+    "kill": 697,
+    "hit-indicator": 279,
+    "teamkill": 20,
+    "round-tally": 485
+  },
+  "WeaponKillGroups": 133,
+  "WeaponKills": 697,
+  "FinalWeaponGroups": 309,
+  "ExplicitFinalHitRatios": 161,
+  "DatabaseBytes": 11395072,
+  "DuplicateId": "4c3bf13020c94dd9b72094d4119850f5"
+}

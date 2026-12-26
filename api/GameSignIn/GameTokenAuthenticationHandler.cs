@@ -25,6 +25,8 @@ public sealed class GameTokenAuthenticationHandler(
 
     public const string UploadPolicy = "GameUpload";
     public const string ProfilePolicy = "GameProfile";
+    public const string ProfileWritePolicy = "GameProfileWrite";
+    public const string StatsUploadPolicy = "GameStatsUpload";
     public const string AnyPolicy = "GameAny";
 
     /// <summary>The scope policies: each accepts this scheme's principal only, with the one claim it needs.</summary>
@@ -32,6 +34,8 @@ public sealed class GameTokenAuthenticationHandler(
     {
         options.AddPolicy(UploadPolicy, policy => policy.AddAuthenticationSchemes(SchemeName).RequireClaim(ScopeClaim, GameSignInRules.UploadScope));
         options.AddPolicy(ProfilePolicy, policy => policy.AddAuthenticationSchemes(SchemeName).RequireClaim(ScopeClaim, GameSignInRules.ProfileScope));
+        options.AddPolicy(ProfileWritePolicy, policy => policy.AddAuthenticationSchemes(SchemeName).RequireClaim(ScopeClaim, GameSignInRules.ProfileWriteScope));
+        options.AddPolicy(StatsUploadPolicy, policy => policy.AddAuthenticationSchemes(SchemeName).RequireClaim(ScopeClaim, GameSignInRules.StatsUploadScope));
         options.AddPolicy(AnyPolicy, policy => policy.AddAuthenticationSchemes(SchemeName).RequireClaim(TokenIdClaim));
     }
 

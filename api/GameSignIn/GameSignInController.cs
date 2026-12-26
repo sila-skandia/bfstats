@@ -93,7 +93,9 @@ public class GameSignInController(
     public async Task<ActionResult<GameAccountResponse>> Me(CancellationToken ct)
     {
         if (GameUserId() is not { } userId) return Unauthorized();
-        return await games.AccountAsync(userId, ct) is { } account ? Ok(account) : Unauthorized();
+        Response.Headers.CacheControl = "no-store";
+        var scope = string.Join(' ', User.FindAll(GameTokenAuthenticationHandler.ScopeClaim).Select(c => c.Value));
+        return await games.AccountAsync(userId, ct) is { } account ? Ok(account with { Scope = scope }) : Unauthorized();
     }
 
     /// <summary>The feed's upload (<see cref="RecordingsController.Upload"/>), as the token's account.</summary>
@@ -134,6 +136,8 @@ public class GameSignInController(
                 Request.Headers.Origin.FirstOrDefault(), Request.Headers.Referer.FirstOrDefault(), Request.Host.Host))
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "csrf", message = "Approve from bfstats.io itself" });
         if (SiteUserId() is not { } userId) return Unauthorized(new { message = "Not signed in" });
+        if (approve && request.ConsentVersion != GameSignInRules.ConsentVersion)
+            return Conflict(new { error = "consent_changed", message = "Reload this page to review the game's current permissions before connecting." });
         return Answer(await games.DecideAsync(userId, request.UserCode, approve, ct));
     }
 

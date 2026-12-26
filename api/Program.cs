@@ -462,6 +462,8 @@ try
     builder.Services.AddScoped<api.Recordings.IRecordingService, api.Recordings.RecordingService>();
     builder.Services.AddScoped<api.Recordings.IRecordingEditService, api.Recordings.RecordingEditService>();
     builder.Services.AddScoped<api.Recordings.IRecordingUploadService, api.Recordings.RecordingUploadService>();
+    builder.Services.AddScoped<api.GameProfiles.GameAccountProfileService>();
+    api.RecordingStats.RecordingStatsRegistration.AddRecordingStats(builder.Services, builder.Configuration);
     builder.Services.AddScoped<api.Recordings.IRecordingRoundService, api.Recordings.RecordingRoundService>();
     builder.Services.AddScoped<api.Recordings.IRecordingStatsRoundService, api.Recordings.RecordingStatsRoundService>();
     builder.Services.AddHostedService<api.Recordings.RecordingRoundBackfill>();

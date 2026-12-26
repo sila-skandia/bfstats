@@ -1443,6 +1443,7 @@ public class PlayerTrackerDbContext : DbContext
             code.Property(c => c.DeviceCodeHash).HasMaxLength(64);
             code.Property(c => c.UserCodeHash).HasMaxLength(64);
             code.Property(c => c.Device).HasMaxLength(64);
+            code.Property(c => c.ApprovedScopes).HasMaxLength(128);
             code.Property(c => c.CreatedAt).HasConversion(v => FormatInstant(v), v => ParseInstant(v));
             code.Property(c => c.ExpiresAt).HasConversion(v => FormatInstant(v), v => ParseInstant(v));
             code.Property(c => c.LastPolledAt).HasConversion(

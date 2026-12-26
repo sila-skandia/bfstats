@@ -36,6 +36,9 @@ public class GameDeviceCode
 
     public Instant? ApprovedAt { get; set; }
 
+    /// <summary>Scopes frozen by the approval that disclosed them. Null means legacy consent, never current defaults.</summary>
+    public string? ApprovedScopes { get; set; }
+
     public Instant? DeniedAt { get; set; }
 
     /// <summary>Set by the poll that took the token: a device code yields one token, ever.</summary>

@@ -45,7 +45,7 @@ export const gameLinkService = {
   },
 
   async approve(userCode: string): Promise<GameLinkInfo> {
-    const response = await check(await apiClient.post(`${BASE}/link/approve`, { userCode }, { requiresAuth: true }))
+    const response = await check(await apiClient.post(`${BASE}/link/approve`, { userCode, consentVersion: 1 }, { requiresAuth: true }))
     return response.json()
   },
 

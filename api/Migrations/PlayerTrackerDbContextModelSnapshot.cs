@@ -920,6 +920,10 @@ namespace api.Migrations
                     b.Property<string>("ApprovedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ApprovedScopes")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ClaimedAt")
                         .HasColumnType("TEXT");
 

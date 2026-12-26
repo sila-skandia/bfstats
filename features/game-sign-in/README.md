@@ -1,8 +1,9 @@
 # Game sign-in: BF1942 Remastered connects to a bfstats.io account
 
 BF1942 Remastered (the Unreal game, `bfstats-unreal`) lets a player who signs in
-with bfstats.io upload their gameplay recordings to the replay feed. Playing
-stays anonymous; signing in only unlocks upload. The game never sees a password
+with bfstats.io view their linked player statistics, synchronize aliases and upload
+recordings. Playing stays anonymous. Explicitly consented private stats uploads
+are separate from sharing a replay publicly. The game never sees a password
 and has no embedded browser.
 
 Chosen 2026-12-02: the device-code flow (RFC 8628), not the relay's loopback
@@ -22,7 +23,8 @@ browser is on another device (a phone).
    do. Connect approves; Cancel denies.
 4. The game polls `POST /stats/game/link/token` every `interval` seconds. Once
    approved it gets a long-lived token (`bf42_...`) scoped to
-   `recordings:upload profile:read`, and the account's id and public name.
+   `recordings:upload profile:read profile:write stats:upload`, and the account's
+   id, public name and actually granted scopes. Existing tokens retain their stored grants.
 5. The game uploads with `POST /stats/game/recordings` (the feed's own upload,
    multipart, the same checks) and signs out with `POST /stats/game/sign-out`.
 6. The dashboard's Signed-in apps tab lists "Connected games" with Remove.
@@ -36,11 +38,11 @@ All under `stats/game`. The game sends no cookies.
 | POST | `/link` | none, 10 per 10 min per address | `{ device }` | `{ deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn, interval }` |
 | POST | `/link/token` | none, 300 per 10 min per address, and the per-code interval | `{ deviceCode }` | 200 `{ accessToken, tokenType: "Bearer", scope, user: { id, name } }`, or 400 `{ error, message }` |
 | GET | `/link/{userCode}` | the site's Bearer, 30 per 10 min per account | | `{ userCode, device, expiresAt }` |
-| POST | `/link/approve` | the site's Bearer and the site's origin | `{ userCode }` | same as above |
+| POST | `/link/approve` | the site's Bearer and the site's origin | `{ userCode, consentVersion: 1 }` | same as above; 409 `consent_changed` for a stale consent page |
 | POST | `/link/deny` | the site's Bearer and the site's origin | `{ userCode }` | same as above |
 | GET | `/connections` | the site's Bearer | | `[{ id, device, scope, createdAt, lastUsedAt }]` |
 | DELETE | `/connections/{id}` | the site's Bearer | | 204 |
-| GET | `/me` | game token with `profile:read` | | `{ id, name }` |
+| GET | `/me` | game token with `profile:read` | | `{ id, name, scope }`, no-store |
 | POST | `/recordings` | game token with `recordings:upload` | multipart as `POST /stats/recordings` | 201, the recording's detail |
 | POST | `/sign-out` | game token | | 204 |
 
@@ -51,6 +53,17 @@ look-ups answer 400 for a malformed code, 404 for an unknown one, 410 once it
 has expired and 409 once it was approved or denied.
 
 ## Rules
+
+- **Consent rollover:** approval requires the explicit current consent-page version.
+  `GameDeviceCodes.ApprovedScopes` freezes grants in the same conditional update as
+  approval; token exchange never substitutes current defaults for old approval.
+  Legacy and old-instance approvals leave it null and receive only
+  `recordings:upload profile:read`, including mixed-version rollouts.
+  A stale consent page must reload before it can approve. The additive nullable
+  consent column is the only primary-schema change; observation data stays separate.
+  Private stats require `stats:upload`; alias writes require `profile:write`.
+  See [profile routes](../game-profiles/contract.md) and
+  [private ingestion](../recording-stats/README.md).
 
 - **Codes:** ten minutes. The user code is eight letters from RFC 8628's
   base-20 consonant alphabet (`BCDFGHJKLMNPQRSTVWXZ`, about 34 bits), typed

@@ -75,6 +75,39 @@ public sealed class GameSignInServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task NewAttempt_ApprovedByAnOldApiInstance_CannotGainNewScopes()
+    {
+        var user = await CreateUserAsync();
+        var link = await StartAsync();
+        // An old approval handler writes only the pre-existing approval fields.
+        await db.GameDeviceCodes.ExecuteUpdateAsync(set => set
+            .SetProperty(c => c.UserId, user.Id).SetProperty(c => c.ApprovedAt, clock.Now));
+        var result = await PollAsync(link.DeviceCode);
+        Assert.True(result.Ok);
+        Assert.Equal("recordings:upload profile:read", result.Value!.Scope);
+    }
+
+    [Fact]
+    public async Task LegacyApprovedCode_DoesNotAcquireScopesThatWereNeverApproved()
+    {
+        var user = await CreateUserAsync();
+        const string device = "legacy-approved-device-fixture";
+        db.GameDeviceCodes.Add(new GameDeviceCode
+        {
+            DeviceCodeHash = GameSignInRules.Hash(device),
+            UserCodeHash = GameSignInRules.Hash("BCDFGHJK"), Device = "Legacy fixture",
+            CreatedAt = clock.Now, ExpiresAt = clock.Now + Duration.FromMinutes(10),
+            IntervalSeconds = 5, UserId = user.Id, ApprovedAt = clock.Now,
+        });
+        await db.SaveChangesAsync();
+        var result = await PollAsync(device);
+        Assert.True(result.Ok);
+        Assert.Equal("recordings:upload profile:read", result.Value!.Scope);
+        Assert.DoesNotContain("profile:write", result.Value.Scope);
+        Assert.DoesNotContain("stats:upload", result.Value.Scope);
+    }
+
+    [Fact]
     public async Task Start_AnswersTheRfc8628Shape()
     {
         var link = await StartAsync();
@@ -120,7 +153,7 @@ public sealed class GameSignInServiceTests : IDisposable
         Assert.StartsWith("bf42_", token.Value!.AccessToken);
         Assert.Equal("Bearer", token.Value.TokenType);
         Assert.Equal(GameSignInRules.Scopes, token.Value.Scope);
-        Assert.Equal(new GameAccountResponse(user.Id, "skandia"), token.Value.User);
+        Assert.Equal(new GameAccountResponse(user.Id, "skandia", GameSignInRules.Scopes), token.Value.User);
 
         var stored = await db.GameTokens.AsNoTracking().SingleAsync();
         Assert.Equal(GameSignInRules.Hash(token.Value.AccessToken), stored.TokenHash);
