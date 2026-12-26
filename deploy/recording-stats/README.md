@@ -1,0 +1,183 @@
+# Recording-stats on a separate K3s volume
+
+## Verified cluster state
+
+Read-only inspection found context `hetzner`, node `bfstats-arm64`, and
+`rancher/local-path-provisioner:v0.0.34`. Its `kube-system/local-path-config`
+currently has a global `nodePathMap` with `/mnt/bfstats-data` as the default.
+The existing `local-path` class uses `WaitForFirstConsumer` and `Delete`.
+The primary API mounts `bf42-stats-pvc-v2` on that node.
+
+Host inspection found `/dev/sdb` mounted at `/mnt/bfstats-data` and `/dev/sdc`
+already used at `/mnt/bfv-data`. No additional recording-stats disk was present.
+Do not reuse or format either existing disk. No production resources or host
+settings were changed by this investigation.
+
+Local-path is not restricted to one disk. A PVC chooses a StorageClass; the
+provisioner can route that class to a different filesystem. A second PVC using
+only today's `local-path` class would still use the main data volume.
+
+## Recommended dynamic configuration
+
+Use a new non-default `recording-stats-local` class and per-class path maps.
+Version 0.0.34 supports this. Preserve the original class mapping: appending a
+second path to the shared global map makes future unpinned original-class
+claims choose randomly between disks. Existing bound PVs are not moved.
+
+The mount `/mnt/bfstats-recording-stats` and size `10Gi` below are **examples**, not
+observed resources or an instruction to modify production without confirming
+the newly attached device, filesystem UUID, desired capacity and mount path.
+
+1. Attach the new volume to the same node that owns the primary SQLite PVC.
+   Identify the new device by its volume identity; do not assume a device name.
+2. Create/mount its filesystem, persist the verified UUID mount in the host's
+   mount configuration, and ensure K3s cannot start before that mount is ready.
+   Use a fail-closed systemd mount dependency, not only directory existence or
+   `nofail`. Verify `findmnt -M /mnt/bfstats-recording-stats` identifies the new
+   filesystem and not `/`. Reserve headroom for journals and backups and monitor
+   mount health after boot as well.
+3. Back up the actual provisioner ConfigMap, StorageClass and bound PV metadata.
+   Do not edit K3s's generated `local-storage.yaml`: it is managed by K3s.
+4. Merge-patch **only** `data.config.json` in the existing ConfigMap with the
+   following JSON, preserving the existing `setup`, `teardown` and helper-Pod
+   template keys. The top-level empty map is intentional in per-class mode.
+
+```json
+{
+  "nodePathMap": [],
+  "storageClassConfigs": {
+    "local-path": {
+      "nodePathMap": [
+        {
+          "node": "DEFAULT_PATH_FOR_NON_LISTED_NODES",
+          "paths": ["/mnt/bfstats-data"]
+        }
+      ]
+    },
+    "recording-stats-local": {
+      "nodePathMap": [
+        {
+          "node": "bfstats-arm64",
+          "paths": ["/mnt/bfstats-recording-stats"]
+        },
+        {
+          "node": "DEFAULT_PATH_FOR_NON_LISTED_NODES",
+          "paths": []
+        }
+      ]
+    }
+  }
+}
+```
+
+The update command, once the JSON is wrapped as a merge-patch payload under
+`data.config.json`, is:
+
+```sh
+kubectl --context hetzner -n kube-system patch configmap local-path-config \
+  --type merge --patch-file <reviewed-configmap-merge-patch.yaml>
+```
+
+Check provisioner logs for successful configuration reload before creating a
+consumer. Do not delete/recreate any existing claim or change the existing class.
+
+5. Create the new class and claim (example capacity):
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: recording-stats-local
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "false"
+    defaultVolumeType: local
+provisioner: rancher.io/local-path
+parameters:
+  nodePath: /mnt/bfstats-recording-stats
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bfstats-recording-stats
+  namespace: bf42-stats
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: recording-stats-local
+  resources:
+    requests:
+      storage: 10Gi
+```
+
+`Pending` before a consuming Pod is scheduled is expected. `nodePath` must match
+an allowed base path; the per-PV directory is created beneath it. The empty
+fallback refuses provisioning on other nodes. Confirm the final PV's
+`spec.local.path` and node affinity after binding; the path must be beneath the
+new filesystem, not `/mnt/bfstats-data` or the root disk. Test a disposable claim
+and consumer before enabling production ingestion. Keep all commands explicitly
+on context `hetzner`; the developer's current default context was `proxmox`.
+
+## Application wiring
+
+Extend the existing `bf42-stats` Deployment; no second API service is required.
+Its API container is currently named `nginx`. Add to that container:
+
+```yaml
+env:
+  - name: RecordingStats__Path
+    value: /mnt/recording-stats/observations.db
+volumeMounts:
+  - name: recording-stats
+    mountPath: /mnt/recording-stats
+```
+
+And to the Pod volumes:
+
+```yaml
+- name: recording-stats
+  persistentVolumeClaim:
+    claimName: bfstats-recording-stats
+```
+
+These are **additive excerpts**, not replacement lists. Preserve existing env,
+mounts and volumes. Mount the directory, not the individual `.db` file. Verify
+UID/GID 1000 can create, lock and rename files in it. The provisioner setup's
+permissions and any least-privilege ownership initialization must be reviewed;
+`fsGroup` alone is not proof for a host-backed path. Keep one API replica and the
+existing `Recreate` strategy. RWO permits multiple Pods on one node and is not
+an exclusive SQLite-writer lock.
+
+Storage must exist before enabling `RecordingStats__Path`, and the deployed
+application image must contain the ingestion feature. Do not initialize an empty
+production store by copying the developer's local test DB. If production evidence
+already exists elsewhere, plan a consistent SQLite backup/cutover rather than
+copying an actively written `.db` without its journal state.
+
+**Current application ceiling:** the implementation still clamps the database to
+512 MiB and observations to 1,000,000 rows. A larger PVC does not raise those limits,
+and setting a larger `MaxDatabaseBytes` alone cannot override the clamp. Review and
+test configurable production limits/retention before treating this as large-volume
+production capacity. PVC capacity requests are not enforced disk quotas either.
+
+After rollout, prove real authenticated upload, receipt readback, indexed rows,
+idempotency and absence of a public replay entry; health/401 alone is not ingestion
+acceptance. Add the side database to the backup and restore plan. Its account erasure
+tombstones are part of durable state. `Retain` protects against automatic claim
+cleanup, not disk failure. Do not delete the PVC as a rollback operation.
+
+## Alternative with no provisioner change
+
+For this single database, a static `local` PV is simpler: pre-create one directory
+on the new filesystem; declare `Retain`, required node affinity for `bfstats-arm64`,
+a dedicated `kubernetes.io/no-provisioner` class with `WaitForFirstConsumer`, and an
+explicit `volumeName`/`claimRef` pair. It cannot select the wrong disk through random
+provisioning and leaves `local-path-config` untouched. The same host mount, capacity,
+backup and single-node limitations still apply.
+
+## Sources
+
+See [the cited upstream research](../../features/recording-stats/k3s-storage-research.md)
+for version-tagged Rancher source, official K3s/Kubernetes storage documentation,
+and SQLite's filesystem requirements. This guide and all examples are preparation,
+not a claim that the cluster has been modified or ingestion deployed.
