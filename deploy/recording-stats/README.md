@@ -118,6 +118,29 @@ new filesystem, not `/mnt/bfstats-data` or the root disk. Test a disposable clai
 and consumer before enabling production ingestion. Keep all commands explicitly
 on context `hetzner`; the developer's current default context was `proxmox`.
 
+## K3s auto-deploy directory
+
+Yes: keep the reviewed custom resource bundle at
+`/var/lib/rancher/k3s/server/manifests/bfstats-recording-stats.yaml` on the server.
+K3s applies it on creation/change without a K3s restart. Its AddOn is named
+`bfstats-recording-stats`; inspect it with explicit context `hetzner`.
+
+The host already has `local-storage.yaml.skip`. Preserve it: the bundled
+`local-storage.yaml` still contains `/var/lib/rancher/k3s/storage`, whereas the
+live ConfigMap routes to `/mnt/bfstats-data`. Removing the skip marker could
+reapply the stale bundled routing. Do not edit that generated file or disable
+local-storage, which would uninstall the existing provisioner.
+
+For durable per-class configuration, the custom bundle should own the reviewed
+**complete** ConfigMap with all existing setup/teardown/helper-Pod data preserved,
+plus the new class and PVC. Do not create competing custom manifests for the same
+ConfigMap. Keep API env/mount changes in the existing repository Deployment rather
+than adding a second copy of that Deployment to the server manifests directory.
+Publish the storage bundle only after the new filesystem is attached and verified;
+then enable its consumer. Removing a manifest file is not a Kubernetes resource
+rollback and does not delete its resources. See the
+[official AddOn documentation](https://docs.k3s.io/installation/packaged-components).
+
 ## Application wiring
 
 Extend the existing `bf42-stats` Deployment; no second API service is required.
