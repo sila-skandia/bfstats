@@ -1,0 +1,85 @@
+# Apply only after /mnt/recording-stats is the verified new filesystem.
+# Server AddOn path:
+# /var/lib/rancher/k3s/server/manifests/bfstats-recording-stats.yaml
+# Preserve local-storage.yaml.skip: the generated bundled ConfigMap is stale.
+# Preserve existing PVCs/PVs. Retain is intentional; never delete claims to roll back.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: local-path-config
+  namespace: kube-system
+data:
+  config.json: |-
+    {
+      "nodePathMap": [],
+      "storageClassConfigs": {
+        "local-path": {
+          "nodePathMap": [
+            {
+              "node": "DEFAULT_PATH_FOR_NON_LISTED_NODES",
+              "paths": ["/mnt/bfstats-data"]
+            }
+          ]
+        },
+        "recording-stats-local": {
+          "nodePathMap": [
+            {
+              "node": "bfstats-arm64",
+              "paths": ["/mnt/recording-stats"]
+            },
+            {
+              "node": "DEFAULT_PATH_FOR_NON_LISTED_NODES",
+              "paths": []
+            }
+          ]
+        }
+      }
+    }
+  # Preserve the live setup/teardown/helper template without unrelated changes.
+  setup: |-
+    #!/bin/sh
+    set -eu
+    mkdir -m 0777 -p "${VOL_DIR}"
+    chmod 700 "${VOL_DIR}/.."
+  teardown: |-
+    #!/bin/sh
+    set -eu
+    rm -rf "${VOL_DIR}"
+  helperPod.yaml: |-
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: helper-pod
+    spec:
+      containers:
+      - name: helper-pod
+        image: "rancher/mirrored-library-busybox:1.37.0"
+        imagePullPolicy: IfNotPresent
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: recording-stats-local
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "false"
+    defaultVolumeType: local
+provisioner: rancher.io/local-path
+parameters:
+  nodePath: /mnt/recording-stats
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bfstats-recording-stats
+  namespace: bf42-stats
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: recording-stats-local
+  resources:
+    requests:
+      # Logical claim metadata only: local-path does not enforce a 10Gi quota.
+      # This neither creates nor resizes the owner's separately attached disk.
+      storage: 10Gi

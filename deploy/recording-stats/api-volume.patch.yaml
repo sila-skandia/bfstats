@@ -1,0 +1,50 @@
+# Strategic merge patch for the EXISTING API Deployment, not an AddOn manifest.
+# Apply only after storage is Bound/verified and the deployed image contains ingestion.
+# Merge these additions into deploy/app/deployment.yaml before normal CI owns rollout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bf42-stats
+  namespace: bf42-stats
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  template:
+    spec:
+      initContainers:
+        - name: recording-stats-owner
+          image: busybox:1.36
+          command:
+            - sh
+            - -ec
+            - chown 1000:1000 /mnt/recording-stats && chmod 0750 /mnt/recording-stats
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+          volumeMounts:
+            - name: recording-stats
+              mountPath: /mnt/recording-stats
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+      containers:
+        - name: nginx
+          env:
+            - name: RecordingStats__Path
+              value: /mnt/recording-stats/observations.db
+          volumeMounts:
+            - name: recording-stats
+              mountPath: /mnt/recording-stats
+        - name: sqlite-tools
+          volumeMounts:
+            - name: recording-stats
+              mountPath: /mnt/recording-stats
+      volumes:
+        - name: recording-stats
+          persistentVolumeClaim:
+            claimName: bfstats-recording-stats

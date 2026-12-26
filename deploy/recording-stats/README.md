@@ -24,16 +24,26 @@ Version 0.0.34 supports this. Preserve the original class mapping: appending a
 second path to the shared global map makes future unpinned original-class
 claims choose randomly between disks. Existing bound PVs are not moved.
 
-The mount `/mnt/bfstats-recording-stats` and size `10Gi` below are **examples**, not
-observed resources or an instruction to modify production without confirming
-the newly attached device, filesystem UUID, desired capacity and mount path.
+The owner will create/attach the new volume and confirmed its host mount path as
+`/mnt/recording-stats`. The `10Gi` PVC request below is logical metadata, not the
+capacity of a purchased disk or an enforced quota. Actual device identity, UUID
+mount configuration and free space must be verified before activation.
+
+Prepared files:
+
+- `bfstats-recording-stats.yaml`: complete preserved ConfigMap plus the dedicated
+  StorageClass/PVC. This is the custom server AddOn file after mount verification.
+- `api-volume.patch.yaml`: additive strategic merge patch for the existing API,
+  including UID/GID 1000 directory ownership. Do **not** place this partial patch
+  in the AddOn directory. Merge its additions into the repository's regular API
+  Deployment before the application rollout so later CI does not drop the mount.
 
 1. Attach the new volume to the same node that owns the primary SQLite PVC.
    Identify the new device by its volume identity; do not assume a device name.
 2. Create/mount its filesystem, persist the verified UUID mount in the host's
    mount configuration, and ensure K3s cannot start before that mount is ready.
    Use a fail-closed systemd mount dependency, not only directory existence or
-   `nofail`. Verify `findmnt -M /mnt/bfstats-recording-stats` identifies the new
+   `nofail`. Verify `findmnt -M /mnt/recording-stats` identifies the new
    filesystem and not `/`. Reserve headroom for journals and backups and monitor
    mount health after boot as well.
 3. Back up the actual provisioner ConfigMap, StorageClass and bound PV metadata.
@@ -58,7 +68,7 @@ the newly attached device, filesystem UUID, desired capacity and mount path.
       "nodePathMap": [
         {
           "node": "bfstats-arm64",
-          "paths": ["/mnt/bfstats-recording-stats"]
+          "paths": ["/mnt/recording-stats"]
         },
         {
           "node": "DEFAULT_PATH_FOR_NON_LISTED_NODES",
@@ -93,7 +103,7 @@ metadata:
     defaultVolumeType: local
 provisioner: rancher.io/local-path
 parameters:
-  nodePath: /mnt/bfstats-recording-stats
+  nodePath: /mnt/recording-stats
 reclaimPolicy: Retain
 volumeBindingMode: WaitForFirstConsumer
 ---
