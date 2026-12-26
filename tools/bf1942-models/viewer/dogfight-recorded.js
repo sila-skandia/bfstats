@@ -186,9 +186,18 @@ export function recordedFight(raw) {
   });
   const hits = [0, 1].map(s => rounds.filter(r => r.side === s && r.hit).length);
   let end = null;
+  let ending = raw.end;
   if (raw.kill) {
-    end = { t: raw.kill.t, winner: raw.kill.side, why: 'shot down' };
-    events.push({ t: raw.kill.t, side: raw.kill.side, phase: 'kill', say: `Shot ${names[1 - raw.kill.side]} down`, move: planeName(raw.sides[raw.kill.side].tmpl) });
+    const { t, side } = raw.kill;
+    const other = 1 - side;
+    // The clip summary has one slot for a kill, but the exported evidence
+    // still has both score events when the pilots trade on the same tick.
+    const trade = raw.evidence.some(e => e.kind === 'kill' && e.t === t && e.side === other);
+    for (const scorer of trade ? [side, other] : [side]) {
+      events.push({ t, side: scorer, phase: 'kill', say: `Shot ${names[1 - scorer]} down`, move: planeName(raw.sides[scorer].tmpl) });
+    }
+    if (trade) ending = { t, why: 'mutual shootdown' };
+    else end = { t, winner: side, why: 'shot down' };
   }
   events.sort((a, b) => a.t - b.t);
   return {
@@ -196,7 +205,7 @@ export function recordedFight(raw) {
     recorded: true, names, planes: raw.sides.map(s => planeName(s.tmpl)), templates: raw.sides.map(s => s.tmpl ?? null),
     // Why it stopped (the detector's rule 8), and where each plane was out
     // of the recording player's range (its path there is guessed).
-    ending: raw.end ? { ...raw.end, words: endingWords(raw.end, names) } : null,
+    ending: ending ? { ...ending, words: endingWords(ending, names) } : null,
     lost: raw.sides.map(s => s.lost ?? []),
     meta: {
       ...raw.meta, id: raw.id, kind: raw.kind, mutual: raw.mutual, closest: raw.closest, t0: raw.t0,

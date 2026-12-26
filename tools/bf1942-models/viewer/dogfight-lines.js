@@ -23,6 +23,8 @@ export function endingWords(end, names) {
   switch (end.why) {
     case 'shot down':
       return { title: `${other} wins at ${at}`, note: `${other} shot ${who} down.`, short: `${other} shot ${who} down`, marks: true };
+    case 'mutual shootdown':
+      return { title: `Both pilots shot down at ${at}`, note: `${names[0]} and ${names[1]} shot each other down.`, short: 'both pilots shot down', marks: true };
     case 'downed by another': {
       const by = decodePlayerName(end.by?.name ?? '') || 'someone else';
       const gun = end.by?.weapon ? ` with the ${planeName(end.by.weapon)}` : '';

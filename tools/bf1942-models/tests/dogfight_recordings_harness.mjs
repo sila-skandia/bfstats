@@ -12,6 +12,7 @@
 // KettenKrad (pid 5) at 50 m/s. Only the first is a fight, and the
 // KettenKrad is a plane only to the motion test: the catalogue says land.
 
+import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
@@ -103,6 +104,16 @@ const out = {
 if (fights.length) {
   const raw = { id: 'test-1', meta: { slug: 'test', level: 'battle_of_britain' }, ...D.sampleFight(rec, fights[0]) };
   const fight = recordedFight(raw);
+  // The exported summary records one kill; the evidence records both sides
+  // scoring on the same tick, as in r8fnt7q8x6-20.
+  const trade = recordedFight({ ...raw, evidence: [...raw.evidence,
+    { t: raw.kill.t, side: 1 - raw.kill.side, kind: 'kill', weapon: 'BF109Guns' }] });
+  assert.deepEqual(trade.events.filter(e => e.phase === 'kill').map(e => [e.t, e.side]),
+    [[raw.kill.t, raw.kill.side], [raw.kill.t, 1 - raw.kill.side]]);
+  assert.equal(trade.end, null);
+  assert.equal(trade.ending.why, 'mutual shootdown');
+  assert.equal(trade.ending.words.marks, true);
+  assert.match(trade.ending.words.note, /Hunter.*Prey/);
   const tr = fight.tracks;
   const share = (s, test) => tr[s].filter(test).length / tr[s].length;
   out.raw = { dt: raw.dt, duration: raw.duration, shots: raw.shots.length, samples: raw.sides.map(s => s.p.length / 3), evidence: raw.evidence.length };
