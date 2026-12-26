@@ -4,7 +4,7 @@ public sealed record ParsedRecordingStats(
     string ContentHash, string Level, string ServerName, string Mode, string StartLocal,
     string? StartUtc, double DurationSeconds, string Coverage, string Trust,
     IReadOnlyList<string> Players, IReadOnlyList<RecordingObservation> Observations,
-    bool MultipleRounds)
+    bool MultipleRounds, bool ConflictingServerNames = false)
 {
     public IReadOnlyList<FinalWeaponTally> FinalWeaponTallies => RecordingFinalTallies.Build(this);
     public double? Accuracy => null;

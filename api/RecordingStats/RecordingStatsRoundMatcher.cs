@@ -13,31 +13,39 @@ public sealed class RecordingStatsRoundMatcher(PlayerTrackerDbContext db, IClock
 {
     public async Task<RecordingStatsRoundMatch> MatchAsync(ParsedRecordingStats parsed, CancellationToken ct)
     {
-        if (parsed.MultipleRounds) return new("quarantined-multi-round");
+        if (parsed.ConflictingServerNames) return RecordingStatsRoundMatch.ServerNameConflict;
+        // Resolve server identity independently of round evidence. Neither fact authenticates events.
+        var servers = parsed.ServerName.Length == 0 ? [] : await db.Servers.AsNoTracking()
+            .Where(s => EF.Functions.Collate(s.Name, "BINARY") == parsed.ServerName && s.Game == "bf1942")
+            .Select(s => s.Guid).Take(257).ToListAsync(ct);
+        var serverGuid = servers.Count == 1 ? servers[0] : null;
+        var serverResolution = parsed.ServerName.Length == 0 ? "missing-server-name"
+            : servers.Count == 0 ? "server-not-found" : servers.Count == 1 ? "exact-server-name" : "ambiguous-server-name";
+        RecordingStatsRoundMatch Result(string status, int candidateCount = 0) =>
+            new(status, CandidateCount: candidateCount, ServerGuid: serverGuid, ServerResolution: serverResolution);
+        if (parsed.MultipleRounds) return Result("quarantined-multi-round");
         var local = StatsRoundMatcher.ParseLocal(parsed.StartLocal);
         var utc = InstantPattern.ExtendedIso.Parse(parsed.StartUtc ?? "");
         if (local is null && !utc.Success || parsed.ServerName.Length == 0 || parsed.Level.Length == 0)
-            return new("missing-evidence");
+            return Result("missing-evidence");
         var names = parsed.Players.ToHashSet(StringComparer.Ordinal);
-        if (names.Count < 3) return new("unmatched");
-        var servers = await db.Servers.AsNoTracking().Where(s => s.Name == parsed.ServerName && s.Game == "bf1942")
-            .Select(s => s.Guid).Take(2).ToListAsync(ct);
-        if (servers.Count != 1) return new(servers.Count == 0 ? "unmatched" : "ambiguous");
+        if (names.Count < 3) return Result("unmatched");
+        if (servers.Count == 0) return Result("unmatched");
+        if (servers.Count > 256) return Result("candidate-limit");
         var shared = clock.GetCurrentInstant().ToDateTimeUtc();
         var window = StatsRoundMatcher.Window(local, shared);
         if (utc.Success) window = (utc.Value.ToDateTimeUtc().Subtract(StatsRoundMatcher.LongestRound), utc.Value.ToDateTimeUtc().Add(StatsRoundMatcher.Slack));
-        var server = servers[0];
-        var rounds = await db.Rounds.AsNoTracking().Where(r => r.ServerGuid == server && !r.IsDeleted
+        var rounds = await db.Rounds.AsNoTracking().Where(r => servers.Contains(r.ServerGuid) && !r.IsDeleted
                 && r.StartTime >= window.From && r.StartTime <= window.To)
-            .OrderBy(r => r.StartTime).Select(r => new { r.RoundId, r.MapName, r.GameType, r.StartTime, r.EndTime })
+            .OrderBy(r => r.StartTime).Select(r => new { r.RoundId, r.ServerGuid, r.MapName, r.GameType, r.StartTime, r.EndTime })
             .Take(257).ToListAsync(ct);
-        if (rounds.Count > 256) return new("candidate-limit");
+        if (rounds.Count > 256) return Result("candidate-limit");
         rounds = rounds.Where(r => StatsRoundMatcher.LevelKey(r.MapName) == StatsRoundMatcher.LevelKey(parsed.Level)
             && string.Equals(r.GameType, parsed.Mode, StringComparison.OrdinalIgnoreCase)).ToList();
         var ids = rounds.Select(r => r.RoundId).ToArray();
         var sessions = await db.PlayerSessions.AsNoTracking().Where(s => s.RoundId != null && ids.Contains(s.RoundId) && !s.IsDeleted)
             .Select(s => new { s.RoundId, s.PlayerName }).Distinct().Take(4097).ToListAsync(ct);
-        if (sessions.Count > 4096) return new("candidate-limit");
+        if (sessions.Count > 4096) return Result("candidate-limit");
         var candidates = new List<(StatsRoundCandidate Round, List<int> Zones)>();
         foreach (var r in rounds)
         {
@@ -61,11 +69,12 @@ public sealed class RecordingStatsRoundMatcher(PlayerTrackerDbContext db, IClock
             }
         }
         candidates = candidates.OrderByDescending(c => c.Round.Matched).ToList();
-        if (candidates.Count == 0) return new("unmatched", CandidateCount: rounds.Count);
+        if (candidates.Count == 0) return Result(servers.Count == 1 ? "unmatched" : "ambiguous", rounds.Count);
         if (candidates.Count > 1 && candidates[1].Round.Matched >= StatsRoundMatcher.CloseCall * candidates[0].Round.Matched)
-            return new("ambiguous", CandidateCount: candidates.Count);
+            return Result("ambiguous", candidates.Count);
         var best = candidates[0];
         return new("matched-inferred", best.Round.RoundId, best.Round.Matched, candidates.Count,
-            best.Zones.Count == 1 ? best.Zones[0] : null);
+            best.Zones.Count == 1 ? best.Zones[0] : null,
+            rounds.Single(r => r.RoundId == best.Round.RoundId).ServerGuid, "matched-round");
     }
 }

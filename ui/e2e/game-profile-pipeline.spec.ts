@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { request as httpRequest } from 'node:http';
 import { expect, test } from '@playwright/test';
 import { loginAsAdmin } from './helpers/auth';
 
@@ -22,20 +23,48 @@ test('signed-in aliases and private recording receipts use the real app pipeline
   expect(me.status()).toBe(200);
   expect((await me.json()).scope).toBe(session.scope);
   const rawName = ' Profile Pipeline Alias ';
-  const added = await page.request.post('/stats/game/profile/aliases', { headers, data: { playerName: rawName } });
-  expect(added.status()).toBe(200);
+  const added = await page.request.post('/stats/auth/player-names', { headers, data: { playerName: rawName } });
+  expect([200, 201]).toContain(added.status());
   expect((await added.json()).playerName).toBe(rawName);
-  const aliases = await page.request.get('/stats/game/profile/aliases?pageSize=100', { headers });
+  const aliases = await page.request.get('/stats/auth/player-names', { headers });
   expect(aliases.status()).toBe(200);
-  expect((await aliases.json()).items.some((a: { playerName: string }) => a.playerName === rawName)).toBeTruthy();
-  const stats = await page.request.get(`/stats/game/profile/stats?playerName=${encodeURIComponent(rawName)}`, { headers });
+  expect(aliases.headers()['cache-control']).toContain('no-store');
+  expect((await aliases.json()).some((a: { playerName: string }) => a.playerName === rawName)).toBeTruthy();
+  const websiteToken = await page.evaluate(() => localStorage.getItem('authToken'));
+  expect(websiteToken).toBeTruthy();
+  const websiteAliases = await page.request.get('/stats/auth/player-names', {
+    headers: { Authorization: `Bearer ${websiteToken}` },
+  });
+  expect(websiteAliases.status()).toBe(200);
+  expect((await websiteAliases.json()).some((a: { playerName: string }) => a.playerName === rawName)).toBeTruthy();
+  // Exercise pre-model-binding limits through the real HTTP stack, without Content-Length.
+  const oversizedStatus = await new Promise<number>((resolve, reject) => {
+    const req = httpRequest(new URL('/stats/auth/player-names', page.url()), {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' },
+    }, res => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)); });
+    req.setTimeout(10_000, () => req.destroy(new Error('chunked alias request timed out')));
+    req.on('error', reject);
+    req.write(' '.repeat(8193));
+    req.end(JSON.stringify({ playerName: 'Oversized Pipeline Alias' }));
+  });
+  expect(oversizedStatus).toBe(413);
+  const afterOversized = await page.request.get('/stats/auth/player-names', { headers });
+  expect((await afterOversized.json()).some((a: { playerName: string }) => a.playerName === 'Oversized Pipeline Alias')).toBeFalsy();
+  // The same public statistics contract serves both the website and native UI.
+  // No game credential is supplied for either read.
+  const stats = await page.request.get(`/stats/players/${encodeURIComponent(rawName)}`);
   expect(stats.status()).toBe(200);
   const profile = await stats.json();
-  expect(profile.playerName).toBe(rawName);
-  expect(profile.summary.hasStatistics).toBe(false);
-  expect(profile.summary.kd).toBeNull();
-  expect(profile.recentRounds.items).toEqual([]);
-  expect((await page.request.get('/stats/game/profile/aliases')).status()).toBe(401);
+  expect(profile.totalPlayTimeMinutes).toBe(0);
+  expect(profile.totalKills).toBe(0);
+  expect(profile.totalDeaths).toBe(0);
+  expect(profile.totalSessions).toBe(0);
+  expect(profile.recentSessions).toEqual([]);
+  const rounds = await page.request.get('/stats/rounds', { params: { playerNames: rawName, page: 1, pageSize: 6 } });
+  expect(rounds.status()).toBe(200);
+  expect((await rounds.json()).items).toEqual([]);
+  expect((await page.request.get('/stats/auth/player-names')).status()).toBe(401);
+  expect((await page.request.get('/stats/game/profile/stats', { headers })).status()).toBe(404);
 
   const recording = [
     { k: 'h', v: 6, engine: 'unreal', game: 'bf1942', start: '2026-12-23T22:17:34' },
@@ -58,11 +87,16 @@ test('signed-in aliases and private recording receipts use the real app pipeline
   expect(readback.status()).toBe(200);
   expect((await readback.json()).id).toBe(receipt.id);
   expect(readback.headers()['cache-control']).toContain('no-store');
+  const observations = await page.request.get(`/stats/game/recording-stats/${receipt.id}/observations`, { headers });
+  expect(observations.status()).toBe(200);
+  expect(await observations.json()).toEqual([
+    expect.objectContaining({ kind: 'kill', playerName: rawName, victimName: 'Fixture opponent', weapon: 'No4' }),
+  ]);
   const retry = await upload();
   expect(retry.status()).toBe(200);
   expect(await retry.json()).toMatchObject({ id: receipt.id, duplicate: true });
   expect((await page.request.get(`/stats/game/recording-stats/${receipt.id}`)).status()).toBe(401);
   const signedOut = await page.request.post('/stats/game/sign-out', { headers });
   expect(signedOut.status()).toBe(204);
-  expect((await page.request.get('/stats/game/profile/aliases', { headers })).status()).toBe(401);
+  expect((await page.request.get('/stats/auth/player-names', { headers })).status()).toBe(401);
 });

@@ -61,21 +61,21 @@ public sealed class RecordingStatsParserTests
     }
 
     [Fact]
-    public async Task Bounded_observations_reject_instead_of_truncating_silently()
+    public async Task Bounded_transient_processing_rejects_instead_of_truncating_silently()
     {
-        var error = await Assert.ThrowsAsync<api.Recordings.RecordingRejectedException>(() => RecordingStatsParser.ParseAsync(Stream(Sample), new() { MaxObservations = 2 }, default));
+        var error = await Assert.ThrowsAsync<api.Recordings.RecordingRejectedException>(() => RecordingStatsParser.ParseAsync(Stream(Sample), new() { MaxProcessedEvents = 2 }, default));
         Assert.Equal(413, error.StatusCode);
     }
 
     [Fact]
-    public async Task Duplicate_kill_events_are_retained_as_duplicates_not_extra_weapon_kills()
+    public async Task Duplicate_kill_events_are_suppressed_not_extra_weapon_kills()
     {
         const string duplicate = """
             {"k":"e","t":1,"e":"score","kind":3,"pid":1,"victim":2,"weaponName":"No4"}
             """;
         var parsed = await RecordingStatsParser.ParseAsync(Stream(WithRecords(duplicate)), new(), default);
         Assert.Single(parsed.Observations, o => o.Kind == "kill");
-        Assert.Single(parsed.Observations, o => o.Kind == "duplicate-kill");
+        Assert.Single(parsed.Observations);
     }
 
     [Fact]
@@ -120,8 +120,8 @@ public sealed class RecordingStatsParserTests
             {"k":"e","t":8.4,"e":"roundStats","stat":"hit","pid":1,"rows":[{"tid":4,"tmpl":"No4","n":4}]}
             """;
         var parsed = await RecordingStatsParser.ParseAsync(Stream(WithRecords(tallies)), new(), default);
-        Assert.Equal(3, parsed.Observations.Count(o => o.Kind == "round-tally"));
-        Assert.Single(parsed.Observations, o => o.Kind == "tally-conflict");
+        Assert.Single(parsed.Observations, o => o.Kind == "weapon-totals");
+        Assert.True(Assert.Single(parsed.FinalWeaponTallies).Conflicting);
         Assert.Equal("round-end-observed-partial-coverage", parsed.Coverage);
         Assert.Null(parsed.Accuracy);
     }
@@ -156,8 +156,8 @@ public sealed class RecordingStatsParserTests
         Assert.Equal("Other", kill.VictimName);
         Assert.Equal("No4", kill.Weapon);
         Assert.Equal(1, kill.TimeSeconds);
-        Assert.Single(parsed.Observations, o => o.Kind == "scoreboard");
-        Assert.Single(parsed.Observations, o => o.Kind == "tickets");
+        Assert.Single(parsed.Observations);
+        Assert.DoesNotContain(parsed.Observations, o => o.Kind is "scoreboard" or "tickets" or "identity" or "shot" or "hit-indicator");
         Assert.Null(parsed.Accuracy);
         Assert.Contains("not", parsed.AccuracyUnavailableReason);
     }

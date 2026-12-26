@@ -8,6 +8,14 @@ internal static class RecordingFinalTallies
     public static IReadOnlyList<FinalWeaponTally> Build(ParsedRecordingStats parsed)
     {
         if (parsed.MultipleRounds) return [];
+        var consolidated = parsed.Observations.Where(o => o.EventType == RecordingObservationEvent.WeaponTotals).Select(o =>
+        {
+            var detail = JsonSerializer.Deserialize<RecordingWeaponTotalsEvidence>(o.EvidenceJson)!;
+            return new FinalWeaponTally(o.Pid!.Value, o.Generation, o.PlayerName, detail.TemplateId, o.Weapon!,
+                detail.Fired, detail.Hit, detail.DestroyedVehicles, detail.FinalHitRatio, detail.Conflicting, detail.Scope, detail.Provenance);
+        }).ToArray();
+        if (consolidated.Length > 0) return consolidated;
+        // Read-only compatibility with legacy retained chunk rows; new imports never emit them.
         var entries = parsed.Observations.Where(o => o.Kind == "round-tally").Select(o =>
         {
             using var doc = JsonDocument.Parse(o.EvidenceJson);

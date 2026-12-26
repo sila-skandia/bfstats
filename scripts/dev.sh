@@ -11,6 +11,11 @@ API_DIR="$REPO_ROOT/api"
 UI_DIR="$REPO_ROOT/ui"
 COMPOSE_FILE="$REPO_ROOT/docker-compose.dev.yml"
 
+# Bash supplies UID but does not export it. Bind mounts need the host identity;
+# retain explicit caller overrides instead of Compose's Linux-only 1000 defaults.
+export UID
+export GID="${GID:-$(id -g)}"
+
 api_pid=""
 ui_pid=""
 # The compose services this run started, and so the ones it stops. A service
@@ -84,6 +89,13 @@ done
 
 echo "Starting docker-compose services..."
 compose up -d
+
+# Only this local launcher opts in. An explicit path (including empty to
+# disable ingestion) wins over the persistent, per-checkout default.
+if [[ -z "${RecordingStats__Path+x}" ]]; then
+    export RecordingStats__Path="$REPO_ROOT/.local/recording-stats/observations.db"
+    mkdir -p "$(dirname "$RecordingStats__Path")"
+fi
 
 echo "Starting API in $API_DIR..."
 (cd "$API_DIR" && dotnet run) &

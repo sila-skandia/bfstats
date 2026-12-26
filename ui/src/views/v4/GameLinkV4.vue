@@ -122,7 +122,7 @@ watch(isAuthenticated, (now) => { if (!now) toSignIn() })
           <ul>
             <li>share recordings to the replay feed when you choose</li>
             <li>see your account's public name</li>
-            <li>read your linked player names and their stats</li>
+            <li>read your linked player names</li>
             <li>link player names you create in the game to your account</li>
             <li>automatically send multiplayer recordings for private stats extraction</li>
           </ul>

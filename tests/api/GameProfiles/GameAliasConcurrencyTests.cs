@@ -1,10 +1,8 @@
 using System.Data.Common;
-using api.GameProfiles;
 using api.PlayerTracking;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using NodaTime;
 
 namespace api.tests.GameProfiles;
 
@@ -61,18 +59,7 @@ public sealed class GameAliasConcurrencyTests
         });
         await using var requestDb = new PlayerTrackerDbContext(new DbContextOptionsBuilder<PlayerTrackerDbContext>()
             .UseSqlite(address).AddInterceptors(barrier).Options);
-        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([
-            new(System.Security.Claims.ClaimTypes.NameIdentifier, "1"), new("game_token", Guid.NewGuid().ToString()),
-            new("scope", "profile:read"), new("scope", "profile:write")], "GameToken"));
-        var controller = new GameAccountProfileController(new GameAccountProfileService(requestDb, SystemClock.Instance))
-        {
-            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal }
-            }
-        };
-
-        var result = await controller.AddAlias(new("AfterErasure"), default);
+        var result = await GameLinkedNamesTestHarness.LinkAsync(requestDb, "AfterErasure");
 
         Assert.True(barrier.ErasureCommitted);
         Assert.IsType<Microsoft.AspNetCore.Mvc.UnauthorizedResult>(result);
@@ -94,17 +81,7 @@ public sealed class GameAliasConcurrencyTests
         await setup.SaveChangesAsync();
         await using var held = await keeper.BeginTransactionAsync();
         await using var db = new PlayerTrackerDbContext(new DbContextOptionsBuilder<PlayerTrackerDbContext>().UseSqlite(address).Options);
-        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([
-            new(System.Security.Claims.ClaimTypes.NameIdentifier, "1"), new("game_token", Guid.NewGuid().ToString()),
-            new("scope", "profile:read"), new("scope", "profile:write")], "GameToken"));
-        var controller = new GameAccountProfileController(new GameAccountProfileService(db, SystemClock.Instance))
-        {
-            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal }
-            }
-        };
-        Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.AddAlias(new("NewName"), default));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await GameLinkedNamesTestHarness.LinkAsync(db, "NewName"));
         await held.RollbackAsync();
         Assert.Empty(await setup.UserPlayerNames.ToListAsync());
     }
@@ -125,7 +102,7 @@ public sealed class GameAliasConcurrencyTests
         {
             await using var db = new PlayerTrackerDbContext(new DbContextOptionsBuilder<PlayerTrackerDbContext>()
                 .UseSqlite(address).AddInterceptors(barrier).Options);
-            await new GameAccountProfileService(db, SystemClock.Instance).AddAliasAsync(1, name, default);
+            await GameLinkedNamesTestHarness.LinkAsync(db, name);
         }
         await Task.WhenAll(Task.Run(() => Add("First")), Task.Run(() => Add("Second")));
         Assert.Equal(100, await setup.UserPlayerNames.CountAsync(n => n.UserId == 1));

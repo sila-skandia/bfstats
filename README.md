@@ -17,11 +17,36 @@ own copy of the game to extract them.
 - Docker with Compose v2 (`docker compose`; the old `docker-compose` v1 cannot read the file)
 - node 18+
 
-`./scripts/dev.sh` runs all three steps below on Linux or macOS, and Ctrl+C stops them.
+`./scripts/dev.sh` runs all three steps below on Linux or macOS. Ctrl+C stops the
+API/UI processes and Compose services it started; already-running dependencies
+(such as the shared Redis) are left running. Local recording-stat observations
+persist across restarts in the ignored
+`.local/recording-stats/observations.db`, separate from `api/playertracker.db`.
+
+For local Unreal recording ingestion (including a host with only the .NET 11 runtime):
+
+```bash
+DOTNET_ROLL_FORWARD=Major \
+GameSignIn__VerificationUri=http://localhost:5173/link ./scripts/dev.sh
+```
+
+- UI: http://localhost:5173/; game approval: http://localhost:5173/link.
+- API: http://localhost:9222/stats; readiness: `curl -fsS http://localhost:9222/health`
+  and `curl -fsS -o /dev/null http://localhost:5173/`.
+- Point the Unreal client's API at this local API, not production, and connect a
+  local account with current private-upload consent. Send a real NDJSON/gzip recording
+  to `POST /stats/game/recording-stats`, **not** the public replay upload route.
+- `RecordingStats__Path=/absolute/path/to/private-observations.db ./scripts/dev.sh`
+  preserves an explicit override; use a dedicated local file, never the primary DB.
+  `RecordingStats__Path='' ./scripts/dev.sh` disables private ingestion.
+- [Private ingestion, receipt readback and read-only SQLite inspection](features/recording-stats/README.md#local-development-stack).
+  The default is launcher-only; running `dotnet run` directly does not enable it.
+
+The equivalent manual steps below do not set the private-store path:
 
 1. Start dev dependencies
    ```bash
-   docker compose -f docker-compose.dev.yml up -d
+   env UID="$(id -u)" GID="$(id -g)" docker compose -f docker-compose.dev.yml up -d
    ```
 
 2. Run the API

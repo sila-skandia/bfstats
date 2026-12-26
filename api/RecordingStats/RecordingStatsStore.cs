@@ -25,42 +25,41 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
             // DefaultTimeout bounds SQLite's native retry loop. No additional retry loop here.
             throw new RecordingRejectedException("Recording stats storage is busy. Retry later.", 429);
         }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 13)
+        {
+            throw new RecordingRejectedException("Recording stats storage is full.", 507);
+        }
     }
 
-    private async Task<SqliteConnection> OpenAsync(CancellationToken ct)
+    private async Task<SqliteConnection> OpenAsync(CancellationToken ct, bool upgrade = true, int? userId = null)
     {
         var path = DatabasePath;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+#pragma warning disable CA2000 // Ownership transfers on return; finally disposes every initialization failure (covered by migration rollback tests).
+        SqliteConnection? connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = path, Pooling = false, DefaultTimeout = 2, Cache = SqliteCacheMode.Private
         }.ToString());
+#pragma warning restore CA2000
         try
         {
             await connection.OpenAsync(ct);
             using var cmd = connection.CreateCommand();
             // Small per-connection budget, no mmap/shared cache; no primary DB interceptor.
-            var pages = Math.Clamp(options.Value.MaxDatabaseBytes, 1024 * 1024, 512L * 1024 * 1024) / 4096;
+            cmd.CommandText = "PRAGMA page_size";
+            var pageSize = (long)(await cmd.ExecuteScalarAsync(ct))!;
+            var pages = Math.Clamp(options.Value.MaxDatabaseBytes, 1024 * 1024, 512L * 1024 * 1024) / pageSize;
             // pages is a clamped numeric server setting, never request text.
 #pragma warning disable CA2100
-            cmd.CommandText = $"PRAGMA cache_size=-2048; PRAGMA mmap_size=0; PRAGMA max_page_count={pages};" + """
-                CREATE TABLE IF NOT EXISTS DeletedUploaders (UserId INTEGER PRIMARY KEY);
-                CREATE TABLE IF NOT EXISTS Imports (
-                    Id TEXT PRIMARY KEY, UserId INTEGER NOT NULL, Hash TEXT NOT NULL, Receipt TEXT NOT NULL,
-                    UNIQUE(UserId, Hash));
-                CREATE INDEX IF NOT EXISTS IX_Imports_User ON Imports(UserId);
-                """;
+            cmd.CommandText = $"PRAGMA cache_size=-2048; PRAGMA mmap_size=0; PRAGMA max_page_count={pages};";
             await cmd.ExecuteNonQueryAsync(ct);
 #pragma warning restore CA2100
-            cmd.CommandText = """
-                CREATE TABLE IF NOT EXISTS Observations (
-                    ImportId TEXT NOT NULL, Sequence INTEGER NOT NULL, Json TEXT NOT NULL,
-                    PRIMARY KEY(ImportId, Sequence));
-                """;
-            await cmd.ExecuteNonQueryAsync(ct);
-            return connection;
+            if (upgrade) await RecordingStatsSchema.EnsureAsync(connection, ct, userId);
+            var result = connection;
+            connection = null; // Ownership transfers to the caller only after initialization succeeds.
+            return result;
         }
-        catch { await connection.DisposeAsync(); throw; }
+        finally { if (connection is not null) await connection.DisposeAsync(); }
     }
 
     public Task<RecordingStatsReceipt> SaveAsync(ParsedRecordingStats parsed, int userId,
@@ -74,7 +73,8 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
         if (!await Gate.WaitAsync(0, ct)) throw new RecordingRejectedException("Recording stats storage is busy. Retry later.", 429);
         try
         {
-            await using var db = await OpenAsync(ct);
+            if (parsed.ConflictingServerNames) match = RecordingStatsRoundMatch.ServerNameConflict;
+            await using var db = await OpenAsync(ct, userId: userId);
             // Cross-process correctness comes from SQLite's RESERVED writer lock, not Gate.
             // Acquire it before any tombstone, duplicate or quota read; deferred transactions
             // would let independent instances both admit the last available quota slot.
@@ -90,7 +90,41 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
             lookup.CommandText = "SELECT Receipt FROM Imports WHERE UserId=$user AND Hash=$hash";
             lookup.Parameters.AddWithValue("$hash", parsed.ContentHash);
             if (await lookup.ExecuteScalarAsync(ct) is string existing)
-                return JsonSerializer.Deserialize<RecordingStatsReceipt>(existing, Json)! with { Duplicate = true };
+            {
+                var prior = JsonSerializer.Deserialize<RecordingStatsReceipt>(existing, Json)!;
+                if (parsed.ConflictingServerNames)
+                {
+                    // Correct a prior last-name-only association on this exact recording, without changing its events.
+                    prior = prior with { RoundMatch = RecordingStatsRoundMatch.ServerNameConflict };
+                    using var clear = db.CreateCommand();
+                    clear.Transaction = transaction;
+                    clear.CommandText = "UPDATE Imports SET Receipt=$receipt WHERE Id=$id; UPDATE Observations SET ServerGuid=NULL,RoundId=NULL WHERE ImportId=$id";
+                    clear.Parameters.AddWithValue("$receipt", JsonSerializer.Serialize(prior, Json));
+                    clear.Parameters.AddWithValue("$id", prior.Id);
+                    await clear.ExecuteNonQueryAsync(ct);
+                    await transaction.CommitAsync(ct);
+                    return prior with { Duplicate = true };
+                }
+                // Reimport may fill absent canonical identity, never rewrite a previously resolved identity
+                // or bind an old canonical round to a different current match. Retention stays unchanged.
+                if (prior.RoundMatch.ServerGuid is null && match.ServerGuid is not null
+                    && match.ServerResolution is "exact-server-name" or "matched-round"
+                    && string.Equals(prior.ServerName, parsed.ServerName, StringComparison.Ordinal)
+                    && (prior.RoundMatch.RoundId is null || prior.RoundMatch.RoundId == match.RoundId))
+                {
+                    prior = prior with { RoundMatch = prior.RoundMatch with
+                        { ServerGuid = match.ServerGuid, ServerResolution = match.ServerResolution } };
+                    using var enrich = db.CreateCommand();
+                    enrich.Transaction = transaction;
+                    enrich.CommandText = "UPDATE Imports SET Receipt=$receipt WHERE Id=$id; UPDATE Observations SET ServerGuid=$server WHERE ImportId=$id AND ServerGuid IS NULL";
+                    enrich.Parameters.AddWithValue("$receipt", JsonSerializer.Serialize(prior, Json));
+                    enrich.Parameters.AddWithValue("$id", prior.Id);
+                    enrich.Parameters.AddWithValue("$server", match.ServerGuid);
+                    await enrich.ExecuteNonQueryAsync(ct);
+                    await transaction.CommitAsync(ct);
+                }
+                return prior with { Duplicate = true };
+            }
             lookup.CommandText = "SELECT COUNT(*) FROM Imports WHERE UserId=$user";
             var count = (long)(await lookup.ExecuteScalarAsync(ct))!;
             if (count >= Math.Clamp(options.Value.MaxImportsPerAccount, 1, 1000))
@@ -104,7 +138,7 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                 parsed.Observations.GroupBy(o => o.Kind).ToDictionary(g => g.Key, g => g.Count()),
                 parsed.MultipleRounds ? [] : parsed.Observations.Where(o => o.Kind == "kill")
                     .GroupBy(o => (o.PlayerName, o.Weapon)).Select(g => new RecordedWeaponKills(g.Key.PlayerName, g.Key.Weapon, g.Count())).ToArray(),
-                parsed.FinalWeaponTallies, parsed.AccuracyUnavailableReason);
+                parsed.FinalWeaponTallies, parsed.AccuracyUnavailableReason, RetentionVersion: 2);
             using var insert = db.CreateCommand();
             insert.Transaction = transaction;
             insert.CommandText = "INSERT INTO Imports(Id,UserId,Hash,Receipt) SELECT $id,$user,$hash,$receipt WHERE NOT EXISTS(SELECT 1 FROM DeletedUploaders WHERE UserId=$user)";
@@ -115,8 +149,14 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
             if (await insert.ExecuteNonQueryAsync(ct) != 1)
                 throw new RecordingRejectedException("This account's recording stats have been erased.", 410);
             insert.Parameters.Clear();
-            insert.CommandText = "INSERT INTO Observations(ImportId,Sequence,Json) VALUES($id,$sequence,$json)";
+            insert.CommandText = """
+                INSERT INTO Observations(ImportId,Sequence,Json,PlayerName,VictimName,Weapon,Type,ServerGuid,RoundId,TimeSeconds)
+                VALUES($id,$sequence,$json,$player,$victim,$weapon,$type,$server,$round,$time)
+                """;
             insert.Parameters.AddWithValue("$id", receipt.Id);
+            insert.Parameters.AddWithValue("$server", (object?)match.ServerGuid ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$round", match.Status == "matched-inferred" ? (object?)match.RoundId ?? DBNull.Value : DBNull.Value);
+            RecordingObservationScalars.AddParameters(insert.Parameters);
             var sequence = insert.Parameters.Add("$sequence", SqliteType.Integer);
             var json = insert.Parameters.Add("$json", SqliteType.Text);
             foreach (var row in parsed.Observations)
@@ -124,12 +164,12 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                 ct.ThrowIfCancellationRequested();
                 sequence.Value = row.Sequence;
                 json.Value = JsonSerializer.Serialize(row, Json);
+                RecordingObservationScalars.From(row).Bind(insert.Parameters);
                 await insert.ExecuteNonQueryAsync(ct);
             }
             await transaction.CommitAsync(ct);
             return receipt;
         }
-        catch (SqliteException ex) when (ex.SqliteErrorCode is 13) { throw new RecordingRejectedException("Recording stats storage is full.", 507); }
         finally { Gate.Release(); }
     }
 
@@ -143,19 +183,31 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
         await Gate.WaitAsync(ct);
         try
         {
-            await using var db = await OpenAsync(ct);
-            await using var tx = (SqliteTransaction)await db.BeginTransactionAsync(ct);
+            // Erasure must not depend on an expanding schema/index/JSON migration fitting the quota.
+            await using var db = await OpenAsync(ct, upgrade: false);
+#pragma warning disable CA1849 // Serialize erasure with independent writers before inspecting legacy tables.
+            using var tx = db.BeginTransaction(deferred: false);
+#pragma warning restore CA1849
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
             cmd.Parameters.AddWithValue("$user", userId);
-            // Durable tombstone plus the shared commit gate prevents an upload authorized
-            // before erasure from repopulating this account after erasure returns.
-            cmd.CommandText = "INSERT OR IGNORE INTO DeletedUploaders(UserId) VALUES($user)";
+            var count = 0;
+            cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='Imports'";
+            if (await cmd.ExecuteScalarAsync(ct) is not null)
+            {
+                cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='Observations'";
+                if (await cmd.ExecuteScalarAsync(ct) is not null)
+                {
+                    cmd.CommandText = "DELETE FROM Observations WHERE ImportId IN (SELECT Id FROM Imports WHERE UserId=$user)";
+                    await cmd.ExecuteNonQueryAsync(ct);
+                }
+                cmd.CommandText = "DELETE FROM Imports WHERE UserId=$user";
+                count = await cmd.ExecuteNonQueryAsync(ct);
+            }
+            // Reuse freed pages before allocating a missing tombstone table or its next page.
+            // All deletes + the durable tombstone commit atomically; failed tombstones restore private rows.
+            cmd.CommandText = "CREATE TABLE IF NOT EXISTS DeletedUploaders(UserId INTEGER PRIMARY KEY); INSERT OR IGNORE INTO DeletedUploaders(UserId) VALUES($user)";
             await cmd.ExecuteNonQueryAsync(ct);
-            cmd.CommandText = "DELETE FROM Observations WHERE ImportId IN (SELECT Id FROM Imports WHERE UserId=$user)";
-            await cmd.ExecuteNonQueryAsync(ct);
-            cmd.CommandText = "DELETE FROM Imports WHERE UserId=$user";
-            var count = await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);
             return count;
         }

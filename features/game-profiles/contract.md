@@ -1,62 +1,24 @@
-# Signed-in game profile contract
+# Native game profile: linked account names + public website reads
 
-Owner: skandia. New routes below coexist with the existing retail control-file profiles.
+Owner: skandia. The approved architecture reuses existing website endpoints. **There is no authenticated statistics, recent-round, or scoreboard feed.** Native login gates the UI and manages linked aliases; player/round/report/recording data remains public. The existing retail control-file profile API (`GameProfilesController`/`GameProfileService`) is independent and unchanged.
 
-## Authentication and integration requirement
+The exact native route and response contract is [native-v2-contract.md](native-v2-contract.md).
 
-Use the existing native device-code sign-in (`/stats/game/link`, `/stats/game/link/token`) and `Authorization: Bearer <bf42_...>`; **not** the bf42-site identity JWT. All routes use `GameToken` and require `profile:read`; adding a name additionally requires **`profile:write`**. Existing `profile:read` is read-only and must not silently gain writes. Newly consented game connections must explicitly grant `profile:write`; old connections can read but must reconnect to add names. There is no anonymous fallback, account-id parameter, or claim of verified player identity.
+## Existing linked-name routes, not a second alias store
 
-Registration: add `builder.Services.AddScoped<api.GameProfiles.GameAccountProfileService>();`. The existing `IClock` and NodaTime JSON configuration are reused. The existing game-token authorization registration includes `GameTokenAuthenticationHandler.ProfileWritePolicy` (`GameProfileWrite`), requiring `GameSignInRules.ProfileWriteScope` (`profile:write`). Newly issued `GameSignInRules.Scopes` and the existing consent page explicitly include linked-name changes. The profile routes add no tables; sign-in consent adds the nullable `GameDeviceCodes.ApprovedScopes` column so legacy and mixed-version approvals keep their original grants. Do not upgrade stored tokens’ scopes.
+- `GET /stats/auth/player-names`: existing `AuthController.GetPlayerNames`, current account only; returns an array of `{id,playerName,createdAt,player}` ordered by creation time. `player` may contain existing website enrichment or be null. No native pagination envelope or `linkedAt`/`displayName` fields are added.
+- `POST /stats/auth/player-names`: existing `AuthController.AddPlayerName`, body `{"playerName":"RawName"}`. Existing exact link -> 200; new link -> 201. Both use the existing `UserPlayerNameResponse`. Unknown/unobserved player names are allowed. Preserve the single-name action's exact raw text; bulk is not exposed to game tokens.
 
-## Routes and JSON
+Only these two actions explicitly accept `Bearer,GameToken`. The default authentication scheme and unrelated `/stats/auth/*` actions are unchanged. Native `Authorization: Bearer <bf42_...>` uses existing device-code sign-in (`/stats/game/link`, `/stats/game/link/token`), **not** the bf42-site identity JWT. Website JWT behavior is preserved.
 
-Timestamps below are UTC ISO-8601 (`Instant`). Raw names are exact opaque identifiers: never trim, case-fold, decode, or normalize request names. `displayName`/`serverDisplayName` are display-only decoded labels. Send the selected raw alias on every stats/leaderboard request; changing the picker must issue a fresh request and discard stale responses.
+Native GET requires `profile:read`; POST requires both `profile:read` and `profile:write`. Read-only existing connections must reconnect and explicitly consent before adding aliases. Do not silently upgrade stored token scopes. Aliases are self-selected labels, not verified player ownership; different accounts may select the same raw name. No account-id parameter is accepted.
 
-### GET `/stats/game/profile/aliases?page=1&pageSize=50`
+A small `GameLinkedNamesAccessAttribute`/filter adds game-only scopes/admission around the existing actions. Successful aliases responses have `Cache-Control: no-store`. Native requests reject missing/inactive/tombstoned accounts; POST rechecks account validity inside the same non-deferred SQLite transaction as the existing alias lookup/write. Erasure/deactivation committed before that transaction cannot recreate aliases. The previous native write limits remain: at most 100 links (existing idempotent names allowed at the limit), nonblank names <=128 UTF-16 code units without controls, and <=8192-byte bodies including chunked requests. Native errors: 401 account/token invalid, 403 missing scope, 400 malformed name/body, 409 native limit/contention, 413 oversize body. The website path retains its existing validation/write behavior.
 
-`page`: 1..1000; `pageSize`: 1..100 (default 50). Returns 200:
+## Public statistics and replay
 
-```json
-{"items":[{"playerName":"RawName","displayName":"RawName","linkedAt":"2026-12-01T12:00:00Z"}],"page":1,"pageSize":50,"hasMore":false}
-```
+Use existing `GET /stats/players/{playerName}`, `GET /stats/rounds?playerNames=...`, `GET /stats/rounds/{roundId}/report`, and `GET /stats/rounds/{roundId}/recordings`; see the native contract for their **existing**, non-wrapper shapes and caveats. Sessions are not rounds. Render the last canonical report snapshot as observed, never guaranteed-final, preserving rank/team/teamLabel/timestamp; unavailable selected-player observations must not become invented zeros.
 
-Lists only the signed-in account's existing `UserPlayerNames`, shared with the dashboard/export/erasure. Aliases are self-selected labels, not ownership proof; different accounts may choose the same alias.
+## Scoped cleanup / composition
 
-### POST `/stats/game/profile/aliases`
-
-Body: `{"playerName":"RawName"}`. Requires both read/write scopes. Returns 200 with the linked alias (same shape as an `items` element); idempotent for that account + exact name. Names not yet observed in `Players` are permitted by the existing store (no player FK). Reject blank, control characters, or >128 UTF-16 code units with 400; preserve all other bytes/text exactly, including spaces. No endpoint accepts another account's user id. Writes are limited to 100 linked aliases via this API (409 when full); existing larger accounts remain readable. The JSON request body is capped at 8192 bytes (413 above that limit).
-
-Account validity is rechecked inside the same non-deferred SQLite transaction as alias lookup/count/insert. If account erasure or deactivation commits after the initial controller check but before this transaction starts, the request returns 401 and cannot recreate an erased alias. Missing, inactive, and tombstoned accounts are rejected before even an idempotent existing-alias response.
-
-### GET `/stats/game/profile/stats?playerName=RawName&page=1&pageSize=10`
-
-Requires that exact raw alias to be linked to the authenticated account (404 otherwise). `page`: 1..1000, `pageSize`: 1..20 (default 10). Returns 200:
-
-```json
-{
-  "playerName":"RawName","displayName":"RawName",
-  "summary":{"hasStatistics":true,"kills":42,"deaths":21,"kd":2.0,"rounds":7,"source":"bfstats-monthly-aggregates","mayLagRecentRounds":true},
-  "recentRounds":{"items":[{
-    "roundId":"round-key","startTime":"2026-12-01T12:00:00Z","endTime":"2026-12-01T12:30:00Z","isActive":false,
-    "serverGuid":"server-key","serverName":"RawServer","serverDisplayName":"RawServer","mapName":"Bocage",
-    "leaderboardSource":"master-observed-session-totals","isFinal":false,
-    "recordingAvailable":true,"recordings":[{"slug":"abcdefghij","title":"Published replay","url":"https://replay.bfstats.io/abcdefghij"}]
-  }],"page":1,"pageSize":10,"hasMore":false}
-}
-```
-
-Summary sums the existing monthly aggregates for the exact alias across all stored months, not the current page; pending aggregation can yield `hasStatistics:false` and zeros. KD is null when deaths are zero (no infinity). Recent rounds come from non-deleted observed sessions joined to non-deleted `Rounds`, newest round start then round id descending. Unknown end time remains null; inactive does **not** mean a final scoreboard was recorded. Recording references use existing BF1942 public, non-missing recordings linked by `StatsRoundId`; never local files, guessed links, unlisted recordings, or an upload availability claim. At most five references per round; availability means at least one published recording reference exists, not that the round is downloadable locally.
-
-### GET `/stats/game/profile/rounds/{roundId}/leaderboard?playerName=RawName&page=1&pageSize=50`
-
-Requires a linked exact alias that actually appears in a non-deleted session in this non-deleted round; otherwise 404. `page`: 1..1000, `pageSize`: 1..100 (default 50). Returns 200:
-
-```json
-{"roundId":"round-key","source":"master-observed-session-totals","isFinal":false,"players":{"items":[{"rank":1,"playerName":"RawName","displayName":"RawName","score":50,"kills":20,"deaths":10}],"page":1,"pageSize":50,"hasMore":false}}
-```
-
-One row per exact raw player name; sums non-deleted sessions (rejoins), ordered score descending, kills descending, deaths ascending, raw player name ascending. `rank` is the 1-based ordinal in this observed ordering, not an official finish placement. This is always labeled master-observed, never guaranteed final. No observation history, unbounded roster, or recording payload is loaded.
-
-## Errors
-
-401 unauthenticated/missing or inactive account; 403 valid token lacking the required scope; 400 invalid name/pagination/body; 404 alias not linked or round unavailable to that alias; 409 alias limit/concurrent change; 413 request body too large. Error bodies use `{"message":"..."}` except authentication middleware’s standard empty 401/403 and framework validation problem details. Successful profile responses are `Cache-Control: no-store` (MVC may also include `no-cache`).
+The unpublished `GameAccountProfileController`, `GameAccountProfileService`, wrapper-only DTOs and corresponding feed tests have been removed after the existing alias path's native compatibility was exercised. Removed Program registration: `builder.Services.AddScoped<api.GameProfiles.GameAccountProfileService>();`. **No new registration is needed**: MVC TypeFilter resolves the existing scoped `PlayerTrackerDbContext` for the compatibility filter. Default authentication, existing game policies/consent, private RecordingStats ingestion/storage, account erasure, primary migrations and recording upload routes are unchanged.

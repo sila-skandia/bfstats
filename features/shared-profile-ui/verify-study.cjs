@@ -1,0 +1,36 @@
+// Verify this design study against its website reference; no browser or API writes.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const root = path.resolve(__dirname, '../..');
+const native = path.resolve(root, '../bfstats-unreal');
+const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const mirror = fs.readFileSync(path.join(native, 'features/unreal-reimagining/design-studies/player-profile/v2.html'), 'utf8');
+const tokens = JSON.parse(fs.readFileSync(path.join(__dirname, 'tokens.json'), 'utf8'));
+const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'reference-snapshot.json'), 'utf8'));
+const css = fs.readFileSync(path.join(root, 'ui/src/styles/modern-minimal.css'), 'utf8');
+const canonical = css.split('.mm {')[1].split('}')[0];
+const expected = Object.fromEntries([...canonical.matchAll(/(--mm-[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].filter(m => !m[1].startsWith('--mm-festive')).map(m => [m[1], m[2]]));
+const checks = [];
+function check(name, fn) { fn(); checks.push(name); }
+check('native and web study copies agree', () => assert.equal(html, mirror));
+check('tokens match only the canonical web palette', () => assert.deepEqual(tokens.colors, expected));
+check('canonical charcoal and olive retained', () => { assert.equal(tokens.colors['--mm-bg'], '#131313'); assert.equal(tokens.colors['--mm-accent'], '#7d8849'); });
+check('no unexpanded build placeholders', () => assert(!/__(SANS|MONO|DATA|TOKENS|TOKENJSON)__/.test(html)));
+const script = html.split('<script>')[1].split('</script>')[0];
+check('full prototype JavaScript compiles', () => new vm.Script(script));
+check('design performs no automatic API requests', () => assert(!/\bfetch\s*\(/.test(script)));
+check('both website font faces embedded', () => assert.equal((html.match(/src:url\(data:font\/woff2;base64,/g) || []).length, 2));
+const helpers = vm.runInNewContext(script.match(/^const esc=.*$/m)[0] + '\n' + script.match(/^const kd=.*$/m)[0] + '\n({esc,kd});');
+check('HTML escaping handles player identifiers', () => assert.equal(helpers.esc('A&B <x>'), 'A&amp;B &lt;x&gt;'));
+check('K/D matches website two-decimal formatting', () => assert.equal(helpers.kd(3, 2), '1.50'));
+check('zero deaths matches current website fallback', () => assert.equal(helpers.kd(3, 0), '3.00'));
+check('empty totals match current website fallback', () => assert.equal(helpers.kd(0, 0), '0.00'));
+check('reference lifetime ratio', () => assert.equal(helpers.kd(fixture.player.totalKills, fixture.player.totalDeaths), '2.07'));
+check('six reference sessions retained', () => assert.equal(fixture.player.recentSessions.length, 6));
+check('reference sessions represent distinct displayed rounds', () => assert.equal(new Set(fixture.player.recentSessions.map(s => s.roundId)).size, 6));
+check('inspected snapshot belongs to the selected round', () => assert.equal(fixture.round.roundId, fixture.player.recentSessions[0].roundId));
+check('actual last snapshot retained', () => assert(fixture.round.timestamp && fixture.round.entries.length > 0));
+check('round recording absence comes from checked metadata', () => assert.deepEqual(fixture.round.recordings, []));
+console.log(JSON.stringify({passed: true, count: checks.length, checks}, null, 2));

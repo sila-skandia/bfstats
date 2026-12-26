@@ -16,7 +16,7 @@ public sealed class RecordingStatsStoreTests : IDisposable
     {
         var limited = new RecordingStatsStore(Options.Create(new RecordingStatsOptions { Path = Path.Combine(folder, "stats.db"), MaxTotalObservations = 1 }));
         var parsed = await RecordingStatsParser.ParseAsync(RecordingStatsParserTests.Stream(RecordingStatsParserTests.Sample), new(), default);
-        var error = await Assert.ThrowsAsync<api.Recordings.RecordingRejectedException>(() => limited.SaveAsync(parsed, 7, RecordingStatsRoundMatch.Unmatched, Instant.FromUtc(2026, 12, 24, 0, 0), default));
+        var error = await Assert.ThrowsAsync<api.Recordings.RecordingRejectedException>(() => limited.SaveAsync(parsed with { Observations = parsed.Observations.Concat(parsed.Observations).ToArray() }, 7, RecordingStatsRoundMatch.Unmatched, Instant.FromUtc(2026, 12, 24, 0, 0), default));
         Assert.Equal(507, error.StatusCode);
         Assert.Empty(await limited.ListAsync(7, 50, default));
     }

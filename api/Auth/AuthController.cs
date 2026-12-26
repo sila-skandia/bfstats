@@ -566,9 +566,10 @@ public class AuthController(
         }
     }
 
-    // User Management Endpoints - all use Bearer token auth
+    // Existing linked-name actions accept native tokens narrowly; unrelated account actions remain website-only.
     [HttpGet("player-names")]
-    [Authorize]
+    [Authorize(AuthenticationSchemes = "Bearer,GameToken")]
+    [api.GameProfiles.GameLinkedNamesAccess(false)]
     public async Task<IActionResult> GetPlayerNames()
     {
         try
@@ -605,7 +606,8 @@ public class AuthController(
     }
 
     [HttpPost("player-names")]
-    [Authorize]
+    [Authorize(AuthenticationSchemes = "Bearer,GameToken")]
+    [api.GameProfiles.GameLinkedNamesAccess(true)]
     public async Task<IActionResult> AddPlayerName([FromBody] AddPlayerNameRequest request)
     {
         try
