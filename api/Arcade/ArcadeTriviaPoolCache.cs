@@ -182,4 +182,14 @@ public sealed class ArcadeTriviaPoolCache(
         _entries.TryGetValue(KeyFor(serverGuid), out var entry)
         && entry.Questions.Count > 0
         && DateTimeOffset.UtcNow - entry.BuiltAt <= FreshFor;
+
+    /// <summary>
+    /// True when the key has a pool that can still be served, including a stale one
+    /// inside <see cref="RetainFor"/>. Warmup uses this so it fills empty keys rather
+    /// than rebuilding every server on the 30-minute tick.
+    /// </summary>
+    public bool HasUsablePool(string? serverGuid) =>
+        _entries.TryGetValue(KeyFor(serverGuid), out var entry)
+        && entry.Questions.Count > 0
+        && DateTimeOffset.UtcNow - entry.BuiltAt <= RetainFor;
 }

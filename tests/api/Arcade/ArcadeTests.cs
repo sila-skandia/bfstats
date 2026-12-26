@@ -1553,6 +1553,135 @@ public class ArcadeTests : IDisposable
         Assert.Contains(quiz.Questions, q => q.Id.StartsWith("rel_", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task GenerateTriviaQuiz_ServerScoped_UsesRankingsWithoutWeeklyStats()
+    {
+        const string serverGuid = "srv-rankings";
+        _dbContext.Servers.Add(new GameServer
+        {
+            Guid = serverGuid,
+            Name = "Rankings Only",
+            Country = "US",
+            Game = "bf1942",
+            IsOnline = true
+        });
+        foreach (var name in new[] { "ApexSoldier", "EagleEye", "PanzerGeneral", "Valkyrie" })
+        {
+            _dbContext.Players.Add(new Player
+            {
+                Name = name,
+                FirstSeen = new DateTime(2025, 1, 1),
+                LastSeen = new DateTime(2026, 12, 31)
+            });
+        }
+        _dbContext.ServerPlayerRankings.AddRange(
+            new ServerPlayerRanking { ServerGuid = serverGuid, PlayerName = "ApexSoldier", Year = 2026, Month = 9, Rank = 1, TotalScore = 24000, TotalKills = 14000, TotalDeaths = 7000, TotalPlayTimeMinutes = 17000 },
+            new ServerPlayerRanking { ServerGuid = serverGuid, PlayerName = "EagleEye", Year = 2026, Month = 9, Rank = 2, TotalScore = 13500, TotalKills = 7500, TotalDeaths = 4500, TotalPlayTimeMinutes = 8500 },
+            new ServerPlayerRanking { ServerGuid = serverGuid, PlayerName = "PanzerGeneral", Year = 2026, Month = 9, Rank = 3, TotalScore = 32000, TotalKills = 19000, TotalDeaths = 8000, TotalPlayTimeMinutes = 20000 },
+            new ServerPlayerRanking { ServerGuid = serverGuid, PlayerName = "Valkyrie", Year = 2026, Month = 9, Rank = 4, TotalScore = 8500, TotalKills = 4500, TotalDeaths = 3800, TotalPlayTimeMinutes = 5500 }
+        );
+        foreach (var map in new[] { "Wake Island", "Midway", "Iwo Jima", "Guadalcanal" })
+        {
+            _dbContext.PlayerMapStats.AddRange(
+                new PlayerMapStats { PlayerName = "ApexSoldier", MapName = map, ServerGuid = serverGuid, Year = 2026, Month = 9, TotalRounds = 20, TotalKills = 400, TotalDeaths = 200, TotalScore = 800, TotalPlayTimeMinutes = 300 },
+                new PlayerMapStats { PlayerName = "EagleEye", MapName = map, ServerGuid = serverGuid, Year = 2026, Month = 9, TotalRounds = 18, TotalKills = 300, TotalDeaths = 180, TotalScore = 600, TotalPlayTimeMinutes = 250 },
+                new PlayerMapStats { PlayerName = "PanzerGeneral", MapName = map, ServerGuid = serverGuid, Year = 2026, Month = 9, TotalRounds = 22, TotalKills = 500, TotalDeaths = 240, TotalScore = 900, TotalPlayTimeMinutes = 340 },
+                new PlayerMapStats { PlayerName = "Valkyrie", MapName = map, ServerGuid = serverGuid, Year = 2026, Month = 9, TotalRounds = 12, TotalKills = 180, TotalDeaths = 160, TotalScore = 400, TotalPlayTimeMinutes = 180 }
+            );
+            _dbContext.ServerMapStats.Add(new ServerMapStats
+            {
+                ServerGuid = serverGuid,
+                MapName = map,
+                Year = 2026,
+                Month = 9,
+                TotalRounds = 80,
+                TotalPlayTimeMinutes = 2000,
+                AvgConcurrentPlayers = 16,
+                PeakConcurrentPlayers = 24,
+                Team1Victories = 45,
+                Team2Victories = 35,
+                Team1Label = "US Marines",
+                Team2Label = "Imperial Navy"
+            });
+        }
+
+        await _dbContext.SaveChangesAsync();
+
+        var quiz = await _service.GenerateTriviaQuizAsync(serverGuid);
+
+        Assert.Equal(5, quiz.Questions.Count);
+        Assert.Contains(quiz.Questions, q => q.Question.Contains("Rankings Only"));
+        Assert.True(_triviaPoolCache.HasUsablePool(serverGuid));
+    }
+
+    [Fact]
+    public async Task GenerateTriviaQuiz_ServerScoped_MapFactsIgnoreSoldiersOutsideTopKillers()
+    {
+        for (var i = 0; i < 36; i++)
+        {
+            _dbContext.PlayerServerStats.Add(new PlayerServerStats
+            {
+                PlayerName = $"Regular{i:D2}",
+                ServerGuid = "srv-1",
+                Year = 2026,
+                Week = 35,
+                TotalKills = 100,
+                TotalDeaths = 80,
+                TotalScore = 1000,
+                TotalPlayTimeMinutes = 200,
+                TotalRounds = 10
+            });
+        }
+
+        for (var i = 0; i < 45; i++)
+        {
+            var name = $"BenchWarmer{i:D2}";
+            _dbContext.PlayerServerStats.Add(new PlayerServerStats
+            {
+                PlayerName = name,
+                ServerGuid = "srv-1",
+                Year = 2026,
+                Week = 35,
+                TotalKills = 1,
+                TotalDeaths = 1,
+                TotalScore = 50000 + i,
+                TotalPlayTimeMinutes = 10,
+                TotalRounds = 1
+            });
+            _dbContext.PlayerMapStats.Add(new PlayerMapStats
+            {
+                PlayerName = name,
+                MapName = "Phantom Map",
+                ServerGuid = "srv-1",
+                Year = 2026,
+                Month = 9,
+                TotalRounds = 1,
+                TotalKills = 999999,
+                TotalDeaths = 1,
+                TotalScore = 1,
+                TotalPlayTimeMinutes = 1
+            });
+        }
+
+        await _dbContext.SaveChangesAsync();
+
+        var quiz = await _service.GenerateTriviaQuizAsync("srv-1");
+
+        Assert.Equal(5, quiz.Questions.Count);
+        Assert.All(quiz.Questions, q =>
+        {
+            Assert.DoesNotContain("Phantom Map", q.Question, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Phantom Map", string.Join(',', q.Options), StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public void ArcadeTriviaWarmup_WarmsPickerPrefix()
+    {
+        Assert.Equal(8, ArcadeTriviaWarmupBackgroundService.WarmServerCount);
+        Assert.True(ArcadeTriviaWarmupBackgroundService.WarmServerCount >= 4);
+    }
+
     private static api.PlayerRelationships.Models.PlayerRelationship Rel(
         string other,
         int sessions,
