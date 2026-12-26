@@ -1,5 +1,34 @@
 # Recording-stats on a separate K3s volume
 
+## Installed storage; application rollout pending
+
+The custom AddOn is installed at
+`/var/lib/rancher/k3s/server/manifests/bfstats-recording-stats.yaml`.
+`bf42-stats/bfstats-recording-stats` is **Bound** to
+`pvc-d3998734-7825-4b92-8c90-9aed653cf446`, a retained local PV on node
+`bfstats-arm64`. Its directory is
+`/mnt/recording-stats/pvc-d3998734-7825-4b92-8c90-9aed653cf446_bf42-stats_bfstats-recording-stats`.
+
+The owner's new 25 GB ext4 filesystem is `/dev/sdd1`, UUID
+`aa9d3c56-e722-4d73-a90e-2b1927a8cef1`, mounted at `/mnt/recording-stats`.
+The declared 10Gi claim is not an enforced local-path disk quota. A K3s systemd
+drop-in at `/etc/systemd/system/k3s.service.d/50-recording-stats-volume.conf`
+requires this mount and checks it before startup. Its existing by-id fstab mount
+was preserved. `daemon-reload` was used; K3s was not restarted by this work.
+
+A disposable consumer proved UID/GID 1000 write access, SQLite WAL operation and
+integrity, then retained its test row across Pod deletion/recreation. Host device
+checks proved the PV is on the new filesystem, not either old disk. The test Pod
+and its temporary database were removed; the PVC remains bound. All **six existing
+claims**, their bindings/resources, original class routing and helper scripts were
+unchanged. Evidence/snapshot validation is under ignored
+`artifacts/local-evidence/recording-stats-k3s/`.
+
+**The API was not rolled out or reconfigured.** Its generation/image are unchanged,
+and `RecordingStats__Path` is still unset in production. Storage readiness is not
+production-ingestion acceptance. The image/alias/consent/enrichment deployment and
+application capacity-limit review remain before enabling the API volume patch.
+
 ## Verified cluster state
 
 Read-only inspection found context `hetzner`, node `bfstats-arm64`, and
@@ -8,10 +37,9 @@ currently has a global `nodePathMap` with `/mnt/bfstats-data` as the default.
 The existing `local-path` class uses `WaitForFirstConsumer` and `Delete`.
 The primary API mounts `bf42-stats-pvc-v2` on that node.
 
-Host inspection found `/dev/sdb` mounted at `/mnt/bfstats-data` and `/dev/sdc`
-already used at `/mnt/bfv-data`. No additional recording-stats disk was present.
-Do not reuse or format either existing disk. No production resources or host
-settings were changed by this investigation.
+Initial preflight found `/dev/sdb` mounted at `/mnt/bfstats-data` and `/dev/sdc`
+already used at `/mnt/bfv-data`. Those devices were not reused or formatted.
+The installed-storage status above supersedes the earlier pre-attachment state.
 
 Local-path is not restricted to one disk. A PVC chooses a StorageClass; the
 provisioner can route that class to a different filesystem. A second PVC using
@@ -37,6 +65,10 @@ Prepared files:
   including UID/GID 1000 directory ownership. Do **not** place this partial patch
   in the AddOn directory. Merge its additions into the repository's regular API
   Deployment before the application rollout so later CI does not drop the mount.
+- `k3s-recording-stats-volume.conf`: the installed systemd mount/startup guard;
+  belongs in the K3s service drop-in directory, not the AddOn directory.
+- `storage-check-pod.yaml`: one-off storage acceptance consumer, already exercised
+  and removed. Do not copy it into the auto-deploy directory.
 
 1. Attach the new volume to the same node that owns the primary SQLite PVC.
    Identify the new device by its volume identity; do not assume a device name.
@@ -212,5 +244,6 @@ backup and single-node limitations still apply.
 
 See [the cited upstream research](../../features/recording-stats/k3s-storage-research.md)
 for version-tagged Rancher source, official K3s/Kubernetes storage documentation,
-and SQLite's filesystem requirements. This guide and all examples are preparation,
-not a claim that the cluster has been modified or ingestion deployed.
+and SQLite's filesystem requirements. The installed storage state is recorded at
+the top of this guide; the remaining application excerpts describe the pending API
+rollout and do not claim production ingestion is enabled.
