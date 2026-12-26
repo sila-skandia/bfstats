@@ -133,7 +133,12 @@ public sealed class Mp4Flattener(ILogger<Mp4Flattener> logger) : IVideoFlattener
                         break;
                     case "moov":
                         moov = Parse(type, payload);
-                        foreach (var track in TracksOf(moov)) tracks[track.Id] = track;
+                        // Progressive files (ffmpeg +faststart) and already-flat files have a
+                        // full moov and no mvex. TracksOf would throw; they are not fragmented.
+                        if (moov.Child("mvex") is not null)
+                        {
+                            foreach (var track in TracksOf(moov)) tracks[track.Id] = track;
+                        }
                         break;
                     default:
                         if (moov is null) throw new InvalidDataException("a moof before the moov");
