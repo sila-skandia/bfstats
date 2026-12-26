@@ -465,6 +465,27 @@ primary DB, imports twice, checks idempotency/no public rows, and writes a recei
 DB, production file store, network service or deployment is involved. Actual run receipts are in
 `receipts/`; DBs were removed after verification. Main integration owner runs repository-wide checks.
 
+### Integrated retention-v2 acceptance
+
+Final frozen-source verification passed **1,515 API tests with zero skips** (the real
+Bocage sample was enabled), plus **137 selected tool tests with three explicit asset
+skips**. Both unchanged consent/alias/private-ingestion browser journeys passed in
+native macOS Chromium against an isolated API/SQLite fixture: **2 passed in 5.3 s**.
+The emulated amd64 Docker browser run is preserved as failed: its consent journey
+exceeded 90 seconds even though the application reached the expected done state;
+its pipeline journey passed. No further timeout increase or assertion weakening was used.
+The broad shared-checkout run also retains unrelated missing-radio-asset failures;
+these scoped passes are not a claim that every repository test is green.
+
+The running local development stack separately imported **Bocage, Midway and partial
+Kursk** through real authenticated HTTP, read receipts back, repeated imports with
+identical receipt IDs, queried the indexed scalar columns and verified original file
+bytes were retained. The first two resolve the canonical server GUID, but all three
+remain round-unmatched because the local primary fixture lacks eligible round history.
+Partial Kursk has no final accuracy totals; none were reconstructed. Receipts, native
+browser traces and failed Docker reports are in ignored
+`artifacts/local-evidence/player-profile-v2-api/`.
+
 ### Historical verification (retention v1)
 
 The following runs predate retention v2. Their ticket/identity/tally-packet counts are not the
