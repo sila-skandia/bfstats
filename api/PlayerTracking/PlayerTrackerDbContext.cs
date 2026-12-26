@@ -223,6 +223,15 @@ public class PlayerTrackerDbContext : DbContext
         modelBuilder.Entity<Round>()
             .HasIndex(r => new { r.ServerGuid, r.StartTime });
 
+        // Data-explorer map drill-in: COUNT(*) / ORDER BY StartTime
+        // WHERE ServerGuid = @g AND MapName = @m. (ServerGuid, StartTime) walks every
+        // round on a busy server and heap-filters MapName (~39s COUNT on MoonGamers
+        // bocage). IX_Rounds_MapName cannot seek the guid. This slice walks only
+        // that server+map and serves LIMIT n in StartTime order.
+        modelBuilder.Entity<Round>()
+            .HasIndex(r => new { r.ServerGuid, r.MapName, r.StartTime })
+            .HasDatabaseName("IX_Rounds_ServerGuid_MapName_StartTime");
+
         modelBuilder.Entity<Round>()
             .HasIndex(r => r.MapName);
 
@@ -1026,6 +1035,27 @@ public class PlayerTrackerDbContext : DbContext
         modelBuilder.Entity<PlayerMapStats>()
             .HasIndex(pms => new { pms.MapName, pms.ServerGuid, pms.PlayerName, pms.Year, pms.Month, pms.TotalScore })
             .HasDatabaseName("IX_PlayerMapStats_MapRanking_Covering");
+
+        // Covering index for GET /stats/data-explorer/servers/{guid}/maps/{map}.
+        // IX_PlayerMapStats_ServerGuid_MapName seeks the pair but is not covering,
+        // so each player-month is a random row fetch (17.5s on MoonGamers bocage).
+        // Leading ServerGuid+MapName matches the WHERE; Year/Month then the cutoff
+        // OR; the SUM columns keep GROUP BY PlayerName off the table.
+        modelBuilder.Entity<PlayerMapStats>()
+            .HasIndex(pms => new
+            {
+                pms.ServerGuid,
+                pms.MapName,
+                pms.Year,
+                pms.Month,
+                pms.PlayerName,
+                pms.TotalScore,
+                pms.TotalKills,
+                pms.TotalDeaths,
+                pms.TotalRounds,
+                pms.TotalPlayTimeMinutes
+            })
+            .HasDatabaseName("IX_PlayerMapStats_ServerMap_Leaderboard");
 
         modelBuilder.Entity<PlayerMapStats>()
             .Property(pms => pms.UpdatedAt)

@@ -528,6 +528,9 @@ namespace api.Migrations
                     b.HasIndex("MapName", "ServerGuid", "PlayerName", "Year", "Month", "TotalScore")
                         .HasDatabaseName("IX_PlayerMapStats_MapRanking_Covering");
 
+                    b.HasIndex("ServerGuid", "MapName", "Year", "Month", "PlayerName", "TotalScore", "TotalKills", "TotalDeaths", "TotalRounds", "TotalPlayTimeMinutes")
+                        .HasDatabaseName("IX_PlayerMapStats_ServerMap_Leaderboard");
+
                     b.ToTable("PlayerMapStats");
                 });
 
@@ -1512,6 +1515,9 @@ namespace api.Migrations
                     b.HasIndex("ServerGuid", "IsActive");
 
                     b.HasIndex("ServerGuid", "StartTime");
+
+                    b.HasIndex("ServerGuid", "MapName", "StartTime")
+                        .HasDatabaseName("IX_Rounds_ServerGuid_MapName_StartTime");
 
                     b.HasIndex("IsActive", "SyncedToNeo4jAt", "StartTime")
                         .HasDatabaseName("IX_Rounds_IsActive_SyncedToNeo4jAt_StartTime");
