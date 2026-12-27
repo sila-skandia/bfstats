@@ -275,6 +275,36 @@ for (const map of ['berlin', 'stalingrad']) {
     assert.equal(await open.unplayableReason(info, FAMILY_ROWS[own], MAPS), '');
   }
 }
+// A round with no joins may only have its mod in the shared recording's metadata.
+const legacy = `${PLAY}?mod=bf1942&map=stalingrad&replay=/stats/recordings/upadd5etz7.ndjson&at=10`;
+const expectedLegacy = new URL(legacy);
+expectedLegacy.searchParams.set('mod', 'infantry');
+const missing = summarize([
+  '{"k":"h","v":5,"plus":"server-replay-recorder/3"}',
+  '{"k":"e","e":"setLevel","t":0,"level":"stalingrad","mode":"Conquest"}',
+].join('\n'));
+const requests = [];
+const priorFetch = globalThis.fetch;
+globalThis.fetch = async url => {
+  requests.push(url);
+  return { ok: true, json: async () => ({ mod: 'infantry' }) };
+};
+try {
+  const replay = new URL(legacy).searchParams.get('replay');
+  const info = await open.withSharedMod(replay, missing);
+  assert.equal(await open.ownModHref(legacy, info, 'bf1942', MAPS), expectedLegacy.href);
+  assert.equal(await open.ownModHref(expectedLegacy.href, info, 'infantry', MAPS), null);
+  assert.equal(await open.ownModHref(legacy.replace('mod=bf1942', 'mod=dc'), info, 'dc', MAPS), null);
+  const named = { ...missing, mod: 'bf1942' };
+  assert.equal(await open.withSharedMod(replay, named), named);
+  assert.equal(await open.withSharedMod('local:stalingrad', missing), missing);
+  assert.deepEqual(requests, ['/stats/recordings/upadd5etz7']);
+  globalThis.fetch = async () => ({ ok: false });
+  assert.equal(await open.withSharedMod(replay, missing), missing);
+} finally {
+  globalThis.fetch = priorFetch;
+}
+
 assert.equal(await packWithLevel('infantry', 'wake', rowsOf), 'infantry');
 assert.equal(await packWithLevel('bf1942', 'snowstorm', rowsOf), 'bf1942');
 

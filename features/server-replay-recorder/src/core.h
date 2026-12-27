@@ -172,6 +172,7 @@ struct rec_target {
     uint32_t bf_medals_off;
     uint32_t setup_level_off;   /* Setup: the current level's name (std::string) */
     uint32_t setup_gpm_off;     /* Setup: its game-play mode enum (write_level names the values) */
+    uint32_t setup_mod_off;     /* Setup: mod id from the join handshake, or 0 if unlocated */
     uint32_t fa_fake_off;       /* FireArms: the fakeFire byte (setFakeFire) */
     uint32_t game_ptr_addr;     /* the global holding the Game object (0: not read on this target) */
     uint32_t game_input_index_off; /* Game: the current input index (getCurrentInputIndex) */

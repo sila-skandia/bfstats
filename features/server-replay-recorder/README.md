@@ -248,7 +248,12 @@ is assembled from its pieces instead.
 ## What it writes
 
 Format v5, the client recorder's. The header's `plus` is
-`server-replay-recorder/3`. Per-sample kinds are one line per sample holding
+`server-replay-recorder/4`. Since /4 the Linux recorder writes the active mod in a
+`serverInfo` record alongside its initial `setLevel`, even if all players are
+already connected. This is the mod from the stock BF1942 1.61 Linux dedicated
+server's join handshake (`GameServer::processReceivedPackets` at
+`0x081383ae`, `Setup + 0x3e4`). A level can still come from the base game's
+map archives. Per-sample kinds are one line per sample holding
 every entry that changed.
 
 | `k` | what |

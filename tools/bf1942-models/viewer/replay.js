@@ -73,7 +73,7 @@ import { ReplayHighlights } from './replay-highlights.js';
 import { ReplayCreator } from './replay-creator.js';
 import { minimapMarksAt } from './replay-minimap.js';
 import { whereIs } from './replay-battles.js';
-import { isLocalReplay, readLocalRecording, recordingSummary } from './replay-open.js';
+import { isLocalReplay, readLocalRecording, recordingSummary, withSharedMod } from './replay-open.js';
 import { FAULT_STREAK, ReplayGuard, finiteVector } from './replay-guard.js';
 import { CHARACTER_HEIGHT } from './soldier-pose.js';
 import { walkShownOnly, walkVisibleOnly } from './shown-walk.js';
@@ -1432,7 +1432,7 @@ export function recordingInfo(url) {
   if (!infoCache.has(url)) {
     const parsed = fetchText(url).then(text => ({ text, rec: parseRecording(text) }));
     parsedCache.set(url, parsed);
-    infoCache.set(url, parsed.then(({ rec }) => recordingSummary(rec)));
+    infoCache.set(url, parsed.then(({ rec }) => withSharedMod(url, recordingSummary(rec))));
   }
   return infoCache.get(url);
 }

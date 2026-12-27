@@ -2464,6 +2464,21 @@ static void write_level(void)
         "{\"k\":\"e\",\"t\":%.3f,\"e\":\"setLevel\",\"level\":\"%s\",\"mode\":\"%s\"}",
         g_t, esc, mode);
     write_line(line);
+    /* Clients already connected at the round boundary never receive a new
+     * ServerInfoEvent. Seed the same mod field from the active setup. */
+    uint32_t setup = read_u32(T->setup_ptr);
+    if (setup >= 0x1000 && T->setup_mod_off) {
+        char mod[64];
+        T->read_string(setup + T->setup_mod_off, mod, sizeof(mod));
+        if (mod[0]) {
+            char mod_json[sizeof(mod) * 6];
+            json_escape(mod, mod_json, sizeof(mod_json));
+            char info_line[512];
+            snprintf(info_line, sizeof(info_line),
+                "{\"k\":\"e\",\"t\":%.3f,\"e\":\"serverInfo\",\"mod\":\"%s\"}", g_t, mod_json);
+            write_line(info_line);
+        }
+    }
     g_level_written = 1;
     snprintf(g_level_name, sizeof(g_level_name), "%s", level);
     fprintf(stderr, "recorder: level %s mode %s (gpm %u)\n", level, mode, gpm);

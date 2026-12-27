@@ -985,6 +985,17 @@ static int rounds_main(void)
 {
     om_ptr = (uint32_t)(uintptr_t)fake_om;
     fake.object_manager_ptr = (uint32_t)(uintptr_t)&om_ptr;
+    /* The mod in process is independent of the join and map path. */
+    static uint32_t setup[4], setup_ptr;
+    fake_om[0] = (uint32_t)(uintptr_t)map_header;
+    setup[1] = (uint32_t)(uintptr_t)"stalingrad";
+    setup[2] = 2;
+    setup[3] = (uint32_t)(uintptr_t)"Infantry";
+    setup_ptr = (uint32_t)(uintptr_t)setup;
+    fake.setup_ptr = (uint32_t)(uintptr_t)&setup_ptr;
+    fake.setup_level_off = 4;
+    fake.setup_gpm_off = 8;
+    fake.setup_mod_off = 12;
     recorder_core_init(&fake);
     fake_om[1] = 5000;                    /* the level is loaded: the file opens */
     run_for(300);

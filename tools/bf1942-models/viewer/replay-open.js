@@ -29,6 +29,7 @@ import { recogniseLevel } from './replay-level.js';
 import { loadMods, packWithLevel, servable, trees as treeMods, VANILLA } from './mods.js';
 import { VIEWER_ROOT } from './viewer-root.js';
 import { unrealLink } from './unreal-badge.js';
+import { sharedRecordingOf } from './recordings-api.js';
 
 /** `?replay=local:<key>` names a recording this browser keeps. */
 export const LOCAL_PREFIX = 'local:';
@@ -320,25 +321,47 @@ export function replayHref(key, mod, level, search = globalThis.location?.search
   return url.href;
 }
 
+/** Older recordings may lack a serverInfo event. A published recording
+ * can have its mod supplied by the uploader or corrected in the feed. */
+export async function withSharedMod(replay, info) {
+  const shared = !info.mod && sharedRecordingOf(replay);
+  if (!shared) return info;
+  try {
+    const response = await fetch(`${shared.base}/stats/recordings/${shared.slug}`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return info;
+    const { mod } = await response.json();
+    const id = String(mod ?? '').trim().toLowerCase();
+    // The API defaults uploads without a mod to bf1942. It is not evidence
+    // that the round used vanilla, so keep the existing routing in that case.
+    return id && id !== VANILLA.id ? { ...info, mod: id, sharedMod: true } : info;
+  } catch {
+    return info;
+  }
+}
+
 /**
  * Where a shared link plays (features/gameplay-recordings): `href` with the
  * recording's own mod added, or null to stay. A link written from the file
  * name alone names no mod, so the page came up in the one the visitor browsed
  * last (mods.js remembers it); a recording made in another goes again in its
- * own. It stays when the link names a mod, when the recording is one held for
- * this page (that URL always names one, and the recording is read only once),
- * and when the recording names no mod or one without maps here. `mods` is the
+ * own. Explicit mods stay, except for a legacy vanilla feed link whose
+ * missing file metadata is now supplied by the feed. Local recordings
+ * are read once and retain the mod assigned on open. `mods` is the
  * harness's; the page reads the viewer's.
  */
 export async function ownModHref(href, info, current, mods = null) {
   const url = new URL(href);
   const replay = url.searchParams.get('replay');
   const named = String(info?.mod ?? '').toLowerCase();
-  if (!replay || isLocalReplay(replay) || url.searchParams.has('mod') || !named || named === current) return null;
+  const requested = url.searchParams.get('mod');
+  const legacyVanilla = info?.sharedMod && requested?.toLowerCase() === VANILLA.id;
+  if (!replay || isLocalReplay(replay) || (requested !== null && !legacyVanilla) || !named || named === current) return null;
   const own = (mods ?? servable(await loadMods(), 'maps')).find(mod => mod.id === named);
   if (!own) return null;
-  // Appended, so the rest of the link reads as it was written.
-  url.search = `${url.search}&mod=${encodeURIComponent(own.id)}`;
+  if (legacyVanilla) url.searchParams.set('mod', own.id);
+  else url.search = `${url.search}&mod=${encodeURIComponent(own.id)}`;
   return url.href;
 }
 
