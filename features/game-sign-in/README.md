@@ -2,8 +2,10 @@
 
 BF1942 Remastered (the Unreal game, `bfstats-unreal`) lets a player who signs in
 with bfstats.io view their linked player statistics, synchronize aliases and upload
-recordings. Playing stays anonymous. Explicitly consented private stats uploads
-are separate from sharing a replay publicly. The game never sees a password
+recordings. Playing stays anonymous. Explicitly consented stats uploads
+are separate from sharing a replay publicly: derived player and round statistics
+are public, but recording files and uploader identity are not exposed. The server
+keeps extracted gameplay data, not the recording file. The game never sees a password
 and has no embedded browser.
 
 Chosen 2026-12-02: the device-code flow (RFC 8628), not the relay's loopback
@@ -20,7 +22,9 @@ browser is on another device (a phone).
    browser and shows the address as text too.
 3. `/link` on the site requires the normal sign-in. It shows "Connect BF1942
    Remastered on <device> to your account?", the code and what the game can
-   do. Connect approves; Cancel denies.
+   do. Before Connect, it discloses: "Derived player and round statistics are public."
+   It also explains that recording files and uploader identity are not exposed;
+   stats extraction does not publish the recording. Connect approves; Cancel denies.
 4. The game polls `POST /stats/game/link/token` every `interval` seconds. Once
    approved it gets a long-lived token (`bf42_...`) scoped to
    `recordings:upload profile:read profile:write stats:upload`, and the account's
@@ -61,7 +65,7 @@ has expired and 409 once it was approved or denied.
   `recordings:upload profile:read`, including mixed-version rollouts.
   A stale consent page must reload before it can approve. The additive nullable
   consent column is the only primary-schema change; observation data stays separate.
-  Private stats require `stats:upload`; alias writes require `profile:write`.
+  Stats uploads require `stats:upload`; alias writes require `profile:write`.
   See [profile routes](../game-profiles/contract.md) and
   [private ingestion](../recording-stats/README.md).
 

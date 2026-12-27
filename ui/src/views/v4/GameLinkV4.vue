@@ -124,11 +124,14 @@ watch(isAuthenticated, (now) => { if (!now) toSignIn() })
             <li>see your account's public name</li>
             <li>read your linked player names</li>
             <li>link player names you create in the game to your account</li>
-            <li>automatically send multiplayer recordings for private stats extraction</li>
+            <li>automatically send multiplayer recordings for stats extraction</li>
           </ul>
         </section>
         <p class="mm-gamelink__note">
           Stats uploads do not publish your recording. The server keeps extracted gameplay data, not the recording file.
+        </p>
+        <p class="mm-gamelink__note">
+          Derived player and round statistics are public. Recording files and uploader identity are not exposed.
         </p>
         <p class="mm-gamelink__note">
           It cannot see your email or password or change anything else. It stays connected until you

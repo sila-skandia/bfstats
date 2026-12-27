@@ -47,4 +47,15 @@ The tests run `EXPLAIN QUERY PLAN` against all five exact production query const
 
 ## Integration boundaries
 
-See `public-read-contract.md` for every response field, selection rule, route/query bound and error status. There are no outstanding focused-test failures. V1 intentionally does not union disjoint slices, authenticate client observations, provide lifetime totals, recover unknown legacy evidence, or publish private receipts/files/rosters/account identities. Revisions hash only the public projection; identical public replacements remain pageable. Erasure immediately removes/reselects evidence without materialized caches. Full application/native/UI/consent verification remains the parent's separate work.
+See `public-read-contract.md` for every response field, selection rule, route/query bound and error status. There are no outstanding focused-test failures. V1 intentionally does not union disjoint slices, authenticate client observations, provide lifetime totals, recover unknown legacy evidence, or publish private receipts/files/rosters/account identities. Revisions hash only the public projection; identical public replacements remain pageable. Erasure immediately removes/reselects evidence without materialized caches. Parent application/UI verification is recorded below.
+
+## Parent integration verification
+
+- Main source commits `91a79a520` and `31acfde32` are byte-identical to the reviewed worker's API/test inputs at `837d6c1a2`.
+- Full API suite: **1,593 passed, zero failures/skips**, with the actual retained Bocage file enabled. Target net10 intentionally ran on installed net11 with major roll-forward.
+- Two native-host Chromium application journeys passed in **7.0 seconds**, using actual Program.cs registration, real website/device auth, alias writes, private upload/idempotency/receipt readback, anonymous derived reads and token revocation. No route interception or fabricated API responses. Inputs stayed unchanged and owned servers stopped.
+- The new application-pipeline assertion was first observed RED against the old assembly: expected public-read 200, received 404. It is GREEN against the candidate. The unmatched upload correctly contributes no public totals.
+- `scripts/verify.sh` remains **failed**, not passed: its tool stage ran 1,457 tests, with five failures and 24 skips, before API/E2E. The owned missing `shared-profile-ui` catalog row was fixed; both catalog tests pass. Each of the other four failures was reproduced against unchanged baseline `bc2f0a45f`: armoury scrolling, proving-ground return-tab wiring, and two model-fallback expectations. Relevant browser/tool sources are unchanged by this feature. No unrelated assertions were weakened.
+- Fresh-context correction review passed with no remaining findings. Private evidence/DTO boundaries, identity ambiguity and bounded SQLite VM/deadline cleanup were reviewed.
+
+Local proof is under `artifacts/local-evidence/public-reads-integration/` in the owned verification checkout; browser traces/databases contain test authentication material and remain ignored/private. These results do not claim production deployment or a green full-repository entry point.

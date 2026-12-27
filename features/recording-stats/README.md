@@ -153,6 +153,25 @@ IDs, tokens, addresses, chat, raw packets or full raw lines are returned or reta
 503 not configured; 507 storage/account/lifetime quota. Retry 429 with backoff; do not retry 4xx
 format failures indefinitely.
 
+## Public recording-derived reads
+
+The new anonymous prefix is `/stats/recording-stats`, separate from authenticated
+collection and owner receipts under `/stats/game/recording-stats`:
+
+- `GET /stats/recording-stats/players/{playerName}`: observed totals across qualifying
+  canonical rounds, with weapon breakdown and explicit coverage.
+- `GET /stats/recording-stats/rounds/{roundId}/players/{playerName}`: the player's
+  observed round metrics and sanitized, revision-bound event pagination.
+
+Both read only this side database, preserve exact raw player names, and return
+`no-store`. One representative recording supplies all metrics for each player/round;
+overlapping uploads are not summed. Unmatched/quarantined evidence is excluded.
+Accuracy uses only unambiguous explicit final tallies; unknown or ambiguous counts
+stay unavailable. Master-server totals and public replay sharing are unchanged.
+Recording files, uploader/account identity, private receipts and raw evidence JSON
+are not exposed. See [the exact contract](public-read-contract.md) and
+[verification](public-read-verification.md).
+
 ## Evidence semantics (new-import retention version 2)
 
 - New imports retain **only `kill`, `teamkill`, `capture`, and `weapon-totals`** observations.
@@ -296,8 +315,9 @@ SELECT * FROM Observations WHERE VictimName=$player AND Type IN ('kill','teamkil
 SELECT * FROM Observations WHERE RoundId=$round AND TimeSeconds >= $from AND TimeSeconds < $to;
 ```
 
-This is queryable private storage, **not** a new player-name/round statistics feed or an account/
-public-alias API. Existing import-owned HTTP pagination remains unchanged. Seeded SQLite tests
+The underlying receipts/observations remain private. The separate sanitized public
+player/round projection above does not expose these raw rows or replace account/
+public-alias APIs; existing import-owned HTTP pagination is unchanged. Seeded SQLite tests
 prove the exact skandia/Mp40 predicate returns one row (excluding case/whitespace variants,
 teamkills, duplicates, unknown types, missing weapons and other weapon case variants). Actual
 `EXPLAIN QUERY PLAN` output proves all four indexes are used, e.g.:

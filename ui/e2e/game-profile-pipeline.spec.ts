@@ -96,7 +96,24 @@ test('signed-in aliases and private recording receipts use the real app pipeline
   expect(retry.status()).toBe(200);
   expect(await retry.json()).toMatchObject({ id: receipt.id, duplicate: true });
   expect((await page.request.get(`/stats/game/recording-stats/${receipt.id}`)).status()).toBe(401);
+  // New recording-derived reads are anonymous, not another authenticated profile feed.
+  // This upload has no canonical round match, so it must not inflate public totals.
+  const derivedUrl = `/stats/recording-stats/players/${encodeURIComponent(rawName)}`;
+  const derived = await page.request.get(derivedUrl);
+  expect(derived.status()).toBe(200);
+  expect(derived.headers()['cache-control']).toContain('no-store');
+  const summary = await derived.json();
+  expect(summary).toMatchObject({
+    playerName: rawName, roundCount: 0, provenance: 'client-unverified',
+    aggregationMethod: 'single-recording-per-player-round', partialCoverage: true,
+    metrics: { kills: 0, deaths: 0, captures: 0, finalCounts: { fired: null, hit: null } },
+  });
+  expect(summary.coverage.excludedUnmatchedOrQuarantined).toBeGreaterThanOrEqual(1);
+  expect(JSON.stringify(summary)).not.toMatch(/"(?:userId|accountId|importId|receiptId|contentHash|evidenceJson)"/i);
+  const absentRound = await page.request.get(`/stats/recording-stats/rounds/not-a-canonical-round/players/${encodeURIComponent(rawName)}`);
+  expect(absentRound.status()).toBe(404);
   const signedOut = await page.request.post('/stats/game/sign-out', { headers });
   expect(signedOut.status()).toBe(204);
   expect((await page.request.get('/stats/auth/player-names', { headers })).status()).toBe(401);
+  expect((await page.request.get(derivedUrl)).status()).toBe(200);
 });

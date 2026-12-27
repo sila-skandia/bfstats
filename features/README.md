@@ -352,6 +352,8 @@ folder answers.
 
 ### Site-wide UI and accounts
 
+- [shared-profile-ui](shared-profile-ui/DESIGN.md): Shared website/native profile tokens and inspector design reference
+
 - [v4-migration](v4-migration/README.md): V4 Theme Migration — Modern-Minimal Replaces Legacy
 - [admin-v4-migration](admin-v4-migration/README.md): Admin V4 Migration — `/admin/data` to Neutral Depth
 - [account-deletion-and-legal](account-deletion-and-legal/README.md): Account deletion, data export, and legal pages
