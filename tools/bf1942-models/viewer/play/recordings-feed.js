@@ -30,7 +30,9 @@ import {
   ago, clock, commentRuns, count, createRecordingsApi, feedCount, playerHref, readableQuery, resolveApi, shortHref, size,
   watchHref, watchRoundHref,
 } from '../recordings-api.js';
-import { describeRecording, isRecording, levelTrees, sortRecordingFiles } from '../recording-inspect.js';
+import {
+  describeRecording, isRecording, levelTrees, needsUploadMod, sortRecordingFiles, uploadModField, uploadModId,
+} from '../recording-inspect.js';
 import { recordedAt, titled } from '../replay-open.js';
 import { loadMods, packWithLevel, servable, VANILLA } from '../mods.js';
 import { artCandidates, firstLoadable, isBlankFrame } from '../level-art.js';
@@ -2806,19 +2808,19 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     async function renderChosen() {
       const { recording, log, described } = picked;
       const { meta } = described;
+      const missingMod = needsUploadMod(described.rec);
       chosen.replaceChildren();
       const row = el('div', 'rf-chosen');
       const preview = { mod: meta.mod, level: meta.level, durationSeconds: meta.durationSeconds, title: recording.name };
       const art = el('div', 'rf-cover');
       const artTitle = el('span', 'rf-cover-title');
       art.append(artTitle, el('span', 'rf-len', clock(meta.durationSeconds)));
-      artFor(preview.mod, preview.level).then(level => {
-        paintArt(art, level.arts);
-        artTitle.textContent = meta.level ? level.title : '';
-      });
       const facts = el('div');
       const levelLine = el('div', 'rf-name', meta.level ? titled(meta.level) : 'Level unknown');
-      artFor(preview.mod, preview.level).then(level => { if (meta.level) levelLine.textContent = level.title; });
+      if (!missingMod) artFor(preview.mod, preview.level).then(level => {
+        paintArt(art, level.arts);
+        if (meta.level) artTitle.textContent = levelLine.textContent = level.title;
+      });
       facts.append(levelLine,
         el('div', 'rf-line', [titled(meta.gameMode), meta.serverName].filter(Boolean).join(' · ') || recording.name),
         el('div', 'rf-line', [recordedAt(meta.start), meta.recordedBy && `by ${meta.recordedBy}`].filter(Boolean).join(' ')));
@@ -2829,6 +2831,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       fields.style.padding = '12px 0 0';
       // A recording that says no level, and whose flags match none: ask.
       let levelSelect = null;
+      let modInput = null;
       if (!meta.level) {
         const field = el('label', 'rf-field');
         field.append(el('span', '', 'Level'));
@@ -2848,12 +2851,17 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
         }
         field.append(levelSelect);
         fields.append(field);
+      } else if (missingMod) {
+        const field = el('label', 'rf-field');
+        modInput = uploadModField(field, 'rf-upload-mods', 'rf-input');
+        fields.append(field);
       }
       const titleField = el('label', 'rf-field');
       const titleInput = el('input', 'rf-input');
       titleInput.maxLength = 100;
       titleInput.placeholder = 'What happens in it';
-      const levelTitle = meta.level ? (await artFor(meta.mod, meta.level)).title : '';
+      const levelTitle = missingMod ? titled(meta.level)
+        : meta.level ? (await artFor(meta.mod, meta.level)).title : '';
       titleInput.value = defaultTitle(levelTitle, meta.serverName);
       titleField.append(el('span', '', 'Title'), titleInput);
       fields.append(titleField);
@@ -2891,6 +2899,9 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
           const at = levelSelect.value.indexOf('/');
           modId = levelSelect.value.slice(0, at);
           level = levelSelect.value.slice(at + 1).toLowerCase();
+        } else if (modInput) {
+          modId = uploadModId(modInput.value);
+          if (!modId) { say('Choose the mod played or enter its ID.', true); modInput.focus(); return; }
         }
         const author = as.value();
         if (as.linking && !author) { say('Your in-game name first.', true); as.field.focus(); return; }
@@ -2972,6 +2983,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
             : row.file.name));
         row.status = el('div', 'rf-status');
         if (!row.error && !meta.level) row.error = 'Its level is not known: share it on its own to choose it.';
+        if (!row.error && needsUploadMod(row.described.rec)) row.error = 'Its mod is not known. Share it on its own to choose it.';
         item.append(facts, el('span', 'rf-len-inline', meta ? clock(meta.durationSeconds) : ''));
         if (row.error) {
           row.status.textContent = row.error;

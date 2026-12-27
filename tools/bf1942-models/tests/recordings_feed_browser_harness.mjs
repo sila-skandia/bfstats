@@ -36,6 +36,8 @@ page.on('pageerror', error => errors.push(error.message));
 let holdPage = null;
 let failPage = false;
 let holdDetail = null;
+let signIn = false;
+const submitted = [];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 await context.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -43,7 +45,19 @@ await context.route('**/*', async route => {
   const json = data => route.fulfill({ json: data });
   if (url.origin !== origin) return route.fulfill({ status: 404, body: '' });
   if (path === '/play/') return route.fulfill({ body: fixture, contentType: 'text/html' });
-  if (path === '/stats/auth/refresh') return route.fulfill({ status: 401, body: '' });
+  if (path === '/stats/auth/refresh') return signIn
+    ? json({ accessToken: 'fixture', expiresAt: new Date(Date.now() + 3_600_000).toISOString() })
+    : route.fulfill({ status: 401, body: '' });
+  if (path === '/stats/recordings/me') return json({ names: ['Recorder'] });
+  if (path === '/stats/recordings' && route.request().method() === 'POST') {
+    const body = new Response(route.request().postDataBuffer(), {
+      headers: { 'content-type': route.request().headers()['content-type'] },
+    });
+    const form = await body.formData();
+    const meta = JSON.parse(await form.get('meta').text());
+    submitted.push(meta);
+    return json({ ...recordings[0], ...meta });
+  }
   if (path === '/stats/shorts') return json({ items: [], total: 0, page: 1 });
   if (path === '/stats/recordings/filters') return json({ servers: [{ name: 'Fixture server', count: 40 }], uploaders: [{ name: 'Miki_03', count: 7 }] });
   if (path === '/stats/recordings') {
@@ -60,8 +74,8 @@ await context.route('**/*', async route => {
     return json({ ...recordings[0], players: [] });
   }
   if (path === '/stats/recordings/recording-0/comments') return json({ items: [], totalCount: 0, page: 1, totalPages: 1 });
-  if (path === '/models/mods.json') return json([]);
-  if (path === '/maps/maps.json') return json([{ name: 'fixture', loading: { title: 'Fixture map', background: 'fixture.png' } }]);
+  if (path === '/models/mods.json') return json([{ id: 'infantry', name: 'Infantry', paths: { maps: 'maps/mods/infantry' }, counts: { maps: 1 } }]);
+  if (path === '/maps/maps.json' || path === '/maps/mods/infantry/maps.json') return json([{ name: 'fixture', loading: { title: 'Fixture map', background: 'fixture.png' } }]);
   if (/\.png$|\.webp$/.test(path)) return route.fulfill({ body: png, contentType: 'image/png' });
   if (path.endsWith('.json')) return json({});
   if (path.endsWith('.js')) {
@@ -186,6 +200,48 @@ try {
   assert.ok(await page.getByRole('button', { name: 'Individual' }).isVisible());
   assert.ok(await stack.isVisible());
   assert.equal(await page.locator('.rf-body').evaluate(node => node.scrollWidth <= node.clientWidth), true);
+  // A dedicated round can name a level shared by several mods but carry no
+  // join metadata. The dialog must require a choice before sending that file.
+  signIn = true;
+  await page.setViewportSize({ width: 1000, height: 720 });
+  await open();
+  await page.waitForFunction(() => window.feed.state.api.signedIn && window.feed.state.viewer?.names.length);
+  const serverFile = (name, mod = null) => ({
+    name, mimeType: 'application/x-ndjson',
+    buffer: Buffer.from([
+      { k: 'h', v: 5, plus: 'server-replay-recorder/3', start: '2026-12-26T02:53:42' },
+      { k: 'e', t: 0, e: 'setLevel', level: 'fixture', mode: 'conquest' },
+      ...(mod ? [{ k: 'e', t: 0, e: 'serverInfo', mod }] : []),
+      { k: 's', t: 30, o: [] },
+    ].map(row => JSON.stringify(row)).join('\n')),
+  });
+  const missing = serverFile('missing.ndjson');
+  const known = serverFile('native.ndjson', 'infantry');
+  const openShare = () => page.evaluate(() => window.feed.openShare());
+  await openShare();
+  const dialog = page.getByRole('dialog', { name: 'Share a recording' });
+  const picker = dialog.getByLabel('Mod ID', { exact: true });
+  const file = dialog.locator('input[type=file]');
+  await file.setInputFiles(missing);
+  await picker.waitFor({ timeout: 2000 });
+  assert.equal(await picker.inputValue(), '');
+  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+  assert.match(await dialog.locator('[aria-live]').textContent(), /Choose the mod/i);
+  assert.equal(submitted.length, 0);
+  assert.equal(await picker.evaluate(input => input.ownerDocument.activeElement === input), true);
+  await picker.fill('Infantry');
+  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(submitted[0].mod, 'infantry');
+  assert.equal(submitted[0].level, 'fixture');
+
+  await openShare();
+  await file.setInputFiles([missing, known]);
+  await dialog.getByText('Its mod is not known. Share it on its own to choose it.').waitFor();
+  await dialog.getByRole('button', { name: 'Share 1 recording' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(submitted.length, 2);
+  assert.equal(submitted[1].mod, 'infantry');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true }));
 } finally { await browser.close(); }
