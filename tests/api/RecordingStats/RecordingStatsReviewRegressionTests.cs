@@ -138,60 +138,36 @@ public sealed class RecordingStatsReviewRegressionTests : IDisposable
         Assert.Equal(1, receipt.ObservationCounts["teamkill"]);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Legacy_near_ceiling_upgrade_fails_bounded_but_erasure_succeeds_without_migration_or_repopulation(bool noTombstoneTable)
-    {
-        await SeedLegacyAsync(noTombstoneTable, nearCeiling: true);
-        var upgradeError = await Record.ExceptionAsync(() => Store.ListAsync(99, 1, default));
-        Assert.NotNull(upgradeError);
-        await using (var before = await OpenAsync())
-        {
-            Assert.Equal(0L, await Sql(before, "PRAGMA user_version"));
-            Assert.Equal(3L, await Sql(before, "SELECT COUNT(*) FROM pragma_table_info('Observations')"));
-        }
-        Assert.Equal(1, await Store.DeleteUploaderAsync(7, default));
-        await using (var after = await OpenAsync())
-        {
-            Assert.Equal(0L, await Sql(after, "PRAGMA user_version"));
-            Assert.Equal(3L, await Sql(after, "SELECT COUNT(*) FROM pragma_table_info('Observations')"));
-            Assert.Equal(0L, await Sql(after, "SELECT COUNT(*) FROM Imports WHERE UserId=7"));
-            Assert.Equal(0L, await Sql(after, "SELECT COUNT(*) FROM Observations WHERE ImportId='private'"));
-            Assert.Equal(1L, await Sql(after, "SELECT COUNT(*) FROM Imports WHERE UserId=8"));
-            Assert.Equal(1L, await Sql(after, "SELECT COUNT(*) FROM Observations WHERE ImportId='other'"));
-            Assert.Equal(1L, await Sql(after, "SELECT COUNT(*) FROM DeletedUploaders WHERE UserId=7"));
-        }
-        Assert.IsType<RecordingRejectedException>(upgradeError);
-        Assert.Equal(507, ((RecordingRejectedException)upgradeError).StatusCode);
-        Assert.True(new FileInfo(Database).Length <= Settings.Value.MaxDatabaseBytes);
-        var parsed = await Parse(RecordingStatsParserTests.Sample);
-        var rejected = await Assert.ThrowsAsync<RecordingRejectedException>(() => Store.SaveAsync(parsed, 7, RecordingStatsRoundMatch.Unmatched, Now, default));
-        Assert.Equal(410, rejected.StatusCode);
-        Assert.Equal(0, await Store.DeleteUploaderAsync(7, default));
-    }
-
     [Fact]
-    public async Task Upgrade_that_passes_minimum_headroom_but_hits_SQLite_FULL_rolls_back_and_still_allows_erasure()
+    public async Task Fresh_EF_store_FULL_rolls_back_import_and_erasure_frees_pages_without_resurrection()
     {
-        await SeedLegacyAsync(noTombstoneTable: false, nearCeiling: true, targetPages: 220);
-        var rejected = await Assert.ThrowsAsync<RecordingRejectedException>(() => Store.ListAsync(99, 1, default));
+        await SeedFullStoreAsync(nearCeiling: true);
+        var parsed = await Parse(RecordingStatsParserTests.Sample);
+        var large = parsed with { Observations = Enumerable.Range(0, 2500).Select(i => new RecordingObservation(i, "kill", i,
+            PlayerName: new string('p', 128), VictimName: new string('v', 128), Weapon: new string('w', 96))).ToArray() };
+        var rejected = await Assert.ThrowsAsync<RecordingRejectedException>(() => Store.SaveAsync(large, 9, RecordingStatsRoundMatch.Unmatched, Now, default));
         Assert.Equal(507, rejected.StatusCode);
-        Assert.Equal("Recording stats storage is full.", rejected.Message); // Actual FULL, not the 64-KiB preflight.
+        Assert.Equal("Recording stats storage is full.", rejected.Message);
         await using (var check = await OpenAsync())
         {
-            Assert.Equal(0L, await Sql(check, "PRAGMA user_version"));
-            Assert.Equal(3L, await Sql(check, "SELECT COUNT(*) FROM pragma_table_info('Observations')"));
-            Assert.Equal(0L, await Sql(check, "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'IX_Observations_%'"));
-            Assert.Equal(1L, await Sql(check, "SELECT COUNT(*) FROM Imports WHERE UserId=7"));
+            Assert.Equal(0L, await Sql(check, "SELECT COUNT(*) FROM Imports WHERE UserId=9"));
+            Assert.Equal(1L, await Sql(check, "SELECT COUNT(*) FROM __EFMigrationsHistory"));
         }
         Assert.Equal(1, await Store.DeleteUploaderAsync(7, default));
+        Assert.Equal(0, await Store.DeleteUploaderAsync(7, default));
+        var erased = await Assert.ThrowsAsync<RecordingRejectedException>(() => Store.SaveAsync(parsed, 7, RecordingStatsRoundMatch.Unmatched, Now, default));
+        Assert.Equal(410, erased.StatusCode);
+        await using var after = await OpenAsync();
+        Assert.Equal(0L, await Sql(after, "SELECT COUNT(*) FROM Observations WHERE ImportId='private'"));
+        Assert.Equal(1L, await Sql(after, "SELECT COUNT(*) FROM Observations WHERE ImportId='other'"));
+        Assert.Equal(1L, await Sql(after, "SELECT COUNT(*) FROM DeletedUploaders WHERE UserId=7"));
+        Assert.True(new FileInfo(Database).Length <= Settings.Value.MaxDatabaseBytes);
     }
 
     [Fact]
-    public async Task Legacy_erasure_rolls_back_deletions_if_tombstone_write_fails_and_never_upgrades_schema()
+    public async Task EF_erasure_rolls_back_deletions_if_tombstone_write_fails()
     {
-        await SeedLegacyAsync(noTombstoneTable: false, nearCeiling: false);
+        await SeedFullStoreAsync(nearCeiling: false);
         await using (var db = await OpenAsync())
             await Sql(db, "CREATE TRIGGER reject_tombstone BEFORE INSERT ON DeletedUploaders BEGIN SELECT RAISE(ABORT,'injected erasure failure'); END");
         await Assert.ThrowsAsync<SqliteException>(() => Store.DeleteUploaderAsync(7, default));
@@ -200,23 +176,21 @@ public sealed class RecordingStatsReviewRegressionTests : IDisposable
         Assert.Equal(1L, await Sql(check, "SELECT COUNT(*) FROM Observations WHERE ImportId='private'"));
         Assert.Equal(0L, await Sql(check, "SELECT COUNT(*) FROM DeletedUploaders WHERE UserId=7"));
         Assert.Equal(0L, await Sql(check, "PRAGMA user_version"));
-        Assert.Equal(3L, await Sql(check, "SELECT COUNT(*) FROM pragma_table_info('Observations')"));
+        Assert.Equal(10L, await Sql(check, "SELECT COUNT(*) FROM pragma_table_info('Observations')"));
     }
 
-    private async Task SeedLegacyAsync(bool noTombstoneTable, bool nearCeiling, int targetPages = 244)
+    private async Task SeedFullStoreAsync(bool nearCeiling, int targetPages = 244)
     {
+        await Store.ListAsync(99, 1, default); // Real EF migration, never EnsureCreated/manual schema.
         await using var db = await OpenAsync();
         await Sql(db, """
             PRAGMA max_page_count=256;
-            CREATE TABLE Imports(Id TEXT PRIMARY KEY,UserId INTEGER NOT NULL,Hash TEXT NOT NULL,Receipt TEXT NOT NULL,UNIQUE(UserId,Hash));
-            CREATE TABLE Observations(ImportId TEXT NOT NULL,Sequence INTEGER NOT NULL,Json TEXT NOT NULL,PRIMARY KEY(ImportId,Sequence));
             INSERT INTO Imports VALUES('private',7,'hash','{}');
             INSERT INTO Imports VALUES('other',8,'other-hash','{}');
-            INSERT INTO Observations VALUES('other',0,'{"Kind":"kill","PlayerName":"other"}');
+            INSERT INTO Observations(ImportId,Sequence,Json) VALUES('other',0,'{"Kind":"kill","PlayerName":"other"}');
             """);
-        if (!noTombstoneTable) await Sql(db, "CREATE TABLE DeletedUploaders(UserId INTEGER PRIMARY KEY)");
         using var insert = db.CreateCommand();
-        insert.CommandText = "INSERT INTO Observations VALUES('private',$sequence,$json)";
+        insert.CommandText = "INSERT INTO Observations(ImportId,Sequence,Json) VALUES('private',$sequence,$json)";
         var sequence = insert.Parameters.AddWithValue("$sequence", 0);
         insert.Parameters.AddWithValue("$json", JsonSerializer.Serialize(new RecordingObservation(0, "kill", 1,
             PlayerName: new string('p', 128), VictimName: new string('v', 128), Weapon: new string('w', 96))));

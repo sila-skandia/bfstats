@@ -3,6 +3,7 @@ using System.Text.Json;
 using api.Recordings;
 using api.RecordingStats.Models;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NodaTime;
 using NodaTime.Text;
@@ -155,13 +156,15 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
     private async Task<T> SnapshotAsync<T>(Func<SqliteConnection, SqliteTransaction, RecordingPublicReadBudget, Task<T>> read, CancellationToken ct) =>
         await RecordingStatsStore.RetryableAsync(async () =>
         {
-            await using var db = await store.OpenAsync(ct);
+            await using var context = await store.OpenAsync(ct);
+            var db = (SqliteConnection)context.Database.GetDbConnection();
             using var budget = new RecordingPublicReadBudget(db, options.Value, ct);
             try
             {
 #pragma warning disable CA1849 // A deferred transaction gives one coherent read snapshot without taking a writer lock.
                 using var tx = db.BeginTransaction(deferred: true);
 #pragma warning restore CA1849
+                await using var owned = await context.Database.UseTransactionAsync(tx, ct);
                 var result = await read(db, tx, budget);
                 budget.Check();
                 return result;
