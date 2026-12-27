@@ -1438,7 +1438,7 @@ export function recordingInfo(url) {
   if (!infoCache.has(url)) {
     const parsed = fetchText(url).then(text => ({ text, rec: parseRecording(text) }));
     parsedCache.set(url, parsed);
-    infoCache.set(url, parsed.then(({ rec }) => withSharedMod(url, recordingSummary(rec))));
+    infoCache.set(url, withSharedMod(url, parsed.then(({ rec }) => recordingSummary(rec))));
   }
   return infoCache.get(url);
 }

@@ -4141,10 +4141,8 @@ if (!manifest.length) {
     document.documentElement.classList.remove('shell-playing');
     return null;
   }) : null;
-  // A shared link names the recording and nothing else
-  // (features/gameplay-recordings), so the page came up in the mod the
-  // visitor browsed last: one recorded in another goes again in its own
-  // before any level loads, the recording back out of the browser's cache.
+  // A shared recording follows its saved mod even if this link predates a
+  // correction. Redirect before loading the map or units from another tree.
   const ownMod = replayInfo ? await ownModHref(location.href, replayInfo, activeMod.id).catch(() => null) : null;
   if (ownMod) {
     location.replace(ownMod);

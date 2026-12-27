@@ -26,7 +26,7 @@
 
 import { parseRecording, recorderStamp } from './replay-recording.js';
 import { recogniseLevel } from './replay-level.js';
-import { loadMods, packWithLevel, servable, trees as treeMods, VANILLA } from './mods.js';
+import { loadMods, packWithLevel, servable, trees as treeMods, VANILLA, VANILLA_FAMILY } from './mods.js';
 import { VIEWER_ROOT } from './viewer-root.js';
 import { unrealLink } from './unreal-badge.js';
 import { sharedRecordingOf } from './recordings-api.js';
@@ -321,46 +321,36 @@ export function replayHref(key, mod, level, search = globalThis.location?.search
   return url.href;
 }
 
-/** Older recordings may lack a serverInfo event. A published recording
- * can have its mod supplied by the uploader or corrected in the feed. */
+/** A published recording can have a mod supplied or corrected by the
+ * uploader. Read it in parallel with the file and use the file if unavailable. */
 export async function withSharedMod(replay, info) {
-  const shared = !info.mod && sharedRecordingOf(replay);
+  const shared = sharedRecordingOf(replay);
   if (!shared) return info;
-  try {
-    const response = await fetch(`${shared.base}/stats/recordings/${shared.slug}`, {
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!response.ok) return info;
-    const { mod } = await response.json();
-    const id = String(mod ?? '').trim().toLowerCase();
-    // The API defaults uploads without a mod to bf1942. It is not evidence
-    // that the round used vanilla, so keep the existing routing in that case.
-    return id && id !== VANILLA.id ? { ...info, mod: id, sharedMod: true } : info;
-  } catch {
-    return info;
-  }
+  const metadata = fetch(`${shared.base}/stats/recordings/${shared.slug}`, {
+    signal: AbortSignal.timeout(2000),
+    cache: 'no-store',
+  }).then(response => response.ok ? response.json() : null).catch(() => null);
+  const [summary, detail] = await Promise.all([info, metadata]);
+  const mod = String(detail?.mod ?? '').trim().toLowerCase();
+  return mod ? { ...summary, mod, sharedMod: true } : summary;
 }
 
-/**
- * Where a shared link plays (features/gameplay-recordings): `href` with the
- * recording's own mod added, or null to stay. A link written from the file
- * name alone names no mod, so the page came up in the one the visitor browsed
- * last (mods.js remembers it); a recording made in another goes again in its
- * own. Explicit mods stay, except for a legacy vanilla feed link whose
- * missing file metadata is now supplied by the feed. Local recordings
- * are read once and retain the mod assigned on open. `mods` is the
- * harness's; the page reads the viewer's.
- */
+/** A published replay follows the saved mod, including links copied before
+ * the uploader corrected it. Keep vanilla-family links compatible with
+ * packHref's map-based routing. Local and other files keep explicit mods. */
 export async function ownModHref(href, info, current, mods = null) {
   const url = new URL(href);
   const replay = url.searchParams.get('replay');
   const named = String(info?.mod ?? '').toLowerCase();
   const requested = url.searchParams.get('mod');
-  const legacyVanilla = info?.sharedMod && requested?.toLowerCase() === VANILLA.id;
-  if (!replay || isLocalReplay(replay) || (requested !== null && !legacyVanilla) || !named || named === current) return null;
+  if (!replay || isLocalReplay(replay) || !named || named === current) return null;
+  if (requested !== null) {
+    if (!info.sharedMod) return null;
+    if (VANILLA_FAMILY.includes(named) && VANILLA_FAMILY.includes(requested.toLowerCase())) return null;
+  }
   const own = (mods ?? servable(await loadMods(), 'maps')).find(mod => mod.id === named);
   if (!own) return null;
-  if (legacyVanilla) url.searchParams.set('mod', own.id);
+  if (requested !== null) url.searchParams.set('mod', own.id);
   else url.search = `${url.search}&mod=${encodeURIComponent(own.id)}`;
   return url.href;
 }

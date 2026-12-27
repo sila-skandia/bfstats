@@ -406,6 +406,10 @@ public sealed class RecordingService(
         var recording = await Find(slug).FirstOrDefaultAsync(ct);
         if (recording is null) return null;
         Manage(recording, actor);
+        var mod = RecordingText.Id(request.Mod);
+        if (request.Mod is not null && mod.Length == 0)
+            throw new RecordingRejectedException("Choose a valid mod ID.");
+
         if (request.Title is not null)
         {
             var title = RecordingText.Line(request.Title, RecordingText.MaxTitle);
@@ -418,6 +422,7 @@ public sealed class RecordingService(
             recording.Visibility = RecordingVisibilities.Parse(request.Visibility)
                 ?? throw new RecordingRejectedException("A recording is public or unlisted.");
         }
+        if (request.Mod is not null) recording.Mod = mod;
         recording.UpdatedAt = clock.GetCurrentInstant();
         await db.SaveChangesAsync(ct);
         return await DetailAsync(recording, actor, ct);
