@@ -2,11 +2,11 @@ import { ref } from 'vue'
 
 /**
  * The Wrapped advert's season (features/wrapped-advert). The banners run from the start of
- * December until mid January, then stop on their own: nobody has to remember to take them down.
+ * December through Christmas Day (UTC).
  */
 export const WRAPPED_ADVERT_YEAR = 2026
 const SEASON_FROM = Date.UTC(WRAPPED_ADVERT_YEAR, 11, 1)
-const SEASON_UNTIL = Date.UTC(WRAPPED_ADVERT_YEAR + 1, 0, 16)
+const SEASON_UNTIL = Date.UTC(WRAPPED_ADVERT_YEAR, 11, 26)
 
 export const isWrappedSeason = (now = Date.now()) => now >= SEASON_FROM && now < SEASON_UNTIL
 

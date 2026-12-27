@@ -5,8 +5,9 @@ import { test, expect, type Page } from '@playwright/test';
  * the browser clock: these must pass in July as they do in December.
  */
 const IN_SEASON = new Date('2026-12-10T12:00:00Z');
-const OUT_OF_SEASON = new Date('2027-02-01T12:00:00Z');
+const OUT_OF_SEASON = new Date('2026-12-26T00:00:00Z');
 const PLAYER = 'Xanadu';
+const SERVER = 'E2E Test Server';
 
 const banner = (page: Page) => page.getByTestId('wrapped-banner');
 
@@ -39,7 +40,7 @@ test.describe('Wrapped advert', () => {
 
   test('server page: the banner shows, and hiding it sticks across pages', async ({ page }) => {
     await page.clock.setFixedTime(IN_SEASON);
-    await page.goto(`/v4/servers/detail/${encodeURIComponent('E2E Test Server')}`);
+    await page.goto(`/v4/servers/detail/${encodeURIComponent(SERVER)}`);
 
     await expect(banner(page)).toBeVisible();
     await page.getByTestId('wrapped-banner-dismiss').click();
@@ -50,11 +51,20 @@ test.describe('Wrapped advert', () => {
     await expect(banner(page)).toHaveCount(0);
   });
 
-  test('after the season the banners are gone', async ({ page }) => {
+  test('after Christmas the banners are gone across the site', async ({ page }) => {
     await page.clock.setFixedTime(OUT_OF_SEASON);
     await page.goto('/v4/servers/bf1942');
 
     await expect(page.getByTestId('landing-last-updated')).toBeVisible();
+    await expect(banner(page)).toHaveCount(0);
+
+    await page.goto(`/v4/players/${PLAYER}`);
+    await expect(page.getByRole('heading', { level: 1, name: PLAYER })).toBeVisible();
+    await expect(page.locator('.mm-stat__value.mm-num--kill')).toBeVisible();
+    await expect(banner(page)).toHaveCount(0);
+
+    await page.goto(`/v4/servers/detail/${encodeURIComponent(SERVER)}`);
+    await expect(page.getByRole('heading', { level: 1, name: SERVER })).toBeVisible();
     await expect(banner(page)).toHaveCount(0);
   });
 });

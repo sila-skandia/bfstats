@@ -30,7 +30,7 @@ One component, `ui/src/components/v4/MmWrappedBanner.vue`, placed by each page w
 
 `ui/src/composables/useWrappedAdvert.ts` holds both.
 
-- The banners show from 1 December 2026 until 16 January 2027 (UTC) and then stop on their own.
+- The banners show from 1 through 25 December 2026 (UTC) and then stop on their own.
   Next year: bump `WRAPPED_ADVERT_YEAR`.
 - The close button hides every Wrapped banner on the site for that browser
   (`localStorage` key `bfstats.wrappedAdvert.2026.dismissed`).
