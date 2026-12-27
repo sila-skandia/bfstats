@@ -1,0 +1,54 @@
+# Recording stats EF Core persistence
+
+## Scope and reset decision
+
+`RecordingStatsDbContext` exclusively owns the private observations side file. Its only entities are `RecordingStatsImport`, `RecordingStatsObservation` and `RecordingStatsDeletedUploader`. The primary `PlayerTrackerDbContext`, primary migrations, replay files, authentication and HTTP contracts are unchanged.
+
+This feature is new and the owner explicitly chose **fresh EF data**, not migration/adoption of the experimental manual schema. There is no `user_version` migration runner, history seeding, legacy bridge, automatic deletion or reimport on startup. A pre-EF file fails clearly before tuning/DDL; an operator must stop its writers and remove **only the explicitly approved side file and its SQLite sidecars** to start fresh. Never delete a directory, a primary file, or a replay file. The application never calls `EnsureDeleted` or `EnsureCreated`.
+
+## Standard EF workflow
+
+The project and global `dotnet-ef` tool use **10.0.11**. Install a matching tool if needed; ensure its directory is on PATH. On a host with only .NET 11, export `DOTNET_ROLL_FORWARD=Major` (the target remains net10.0); an apphost may also need `DOTNET_ROOT` pointing to the inspected SDK installation.
+
+From the repository root:
+
+```sh
+# Safe context-specific discovery: uses the design-time factory, not Program.
+dotnet ef dbcontext info --project api --context RecordingStatsDbContext
+
+dotnet ef migrations add DescribeRecordingStatsChange --project api \
+  --context RecordingStatsDbContext --output-dir RecordingStats/Migrations
+
+dotnet ef migrations has-pending-model-changes --project api \
+  --context RecordingStatsDbContext
+
+dotnet ef migrations list --project api --context RecordingStatsDbContext --no-connect
+
+# Supply an explicitly selected, dedicated file; the factory defaults to :memory:.
+dotnet ef database update --project api --context RecordingStatsDbContext \
+  --connection "Data Source=$RECORDING_STATS_DB;Pooling=False;Default Timeout=2"
+```
+
+Always specify `--context` in this multi-context project. Primary changes instead use `--context PlayerTrackerDbContext` and the existing primary migration directory; never scaffold them under RecordingStats. Broad `dbcontext list` discovers both contexts but EF may evaluate the main host to discover the primary context; prefer the explicit side-context `info` command above when avoiding application startup/configuration access.
+
+`RecordingStatsDesignTimeFactory` supplies only an in-memory SQLite connection. It reads no configuration, user secrets or live database and never starts Program. A real file is opened only when an operator explicitly supplies `database update --connection`. The context's connection interceptor remains active for that override.
+
+## Ownership and safety
+
+- The actual generated initial migration is `20261227043811_InitialRecordingStats`, with its generated designer and `RecordingStatsDbContextModelSnapshot` under `api/RecordingStats/Migrations`. `__EFMigrationsHistory` is the sole migration ledger. Runtime initialization uses `Database.MigrateAsync`; future changes are normal EF migrations.
+- The target guard rejects the primary `DB_PATH`, any `playertracker.db` filename, primary/foreign tables and unknown/foreign EF history. It reads bounded `sqlite_master`/history metadata only, not primary rows. Rejection precedes page-quota/cache PRAGMAs and migration DDL; it also protects direct EF CLI connection overrides. Experimental manual files are refused, not adopted or silently rebuilt.
+- EF's SQLite provider migration lock serializes initial and future migrations across processes. Once no migration is pending, reads do not invoke Migrate or take its writer lock. Automatic HTTP initialization has a two-second cancellation budget because EF's logical migration-lock polling is otherwise longer than SQLite's native busy timeout; exceeding it returns 429, while caller cancellation propagates. Future expensive migrations should be applied explicitly with the standard CLI before serving traffic. No per-request schema repair or custom migration loop exists.
+- Ordinary CRUD uses LINQ, tracked entities, `SaveChangesAsync` and `ExecuteUpdate/DeleteAsync`. Admission checks, replacement, erasure and tombstones remain in a single non-deferred SQLite transaction attached to the context. Observation tracking is cleared in 256-row batches without committing partial imports. Busy/locked maps to 429; SQLite FULL maps to 507, including SaveChanges provider exceptions.
+- Indexed public reads, their native SQLite progress budget, coherent deferred read snapshot and the bounded receipt-summary JSON projection remain SQL on context-owned connections/transactions. They are not replaced with unbounded LINQ materialization. Raw names, receipts, observation JSON, IDs, sequence, timestamps, collations and index predicates retain their wire semantics.
+- Account erasure deletes observations/imports before inserting the tombstone, reusing freed pages inside the same transaction. Tombstone failure rolls deletion back; successful erasure cannot be resurrected by an already-authorized upload. There is no cross-database FK or primary mutation.
+- Generated `Down` is a destructive operator rollback of this new side schema; application downgrade never invokes it automatically. `database update 0` removes private side data and tombstones and must not be used against retained data. No production reset/deployment is part of this change.
+
+## Verification
+
+Real-provider tests cover fresh migration/history, no pending model changes, only the three allowed side entities, no FKs, idempotent reruns, concurrent initial migrations, and a test-only nontrivial future migration (add column, populate existing data, create index). An injected backfill trigger failure rolls back DDL/data/history, releases EF's migration lock and succeeds on retry. Existing quota, duplicate/replacement, tombstone, independent assembly/process admission, blocked-COMMIT, busy-response and indexed/public-budget tests remain exercised. Legacy upgrade tests were removed because the explicitly approved fresh-data decision superseded that behavior; fresh FULL/erasure and tombstone-rollback coverage replaces their applicable safety requirements.
+
+CLI verification separately exercised fresh creation, repeat update, three simultaneous independent EF processes and refusal of a misnamed primary fixture and an explicit `DB_PATH` target, with fixture bytes unchanged. Only disposable artifacts were used. The CLI's SQLite database creator selected WAL on a fresh file; runtime-first initialization retains SQLite's DELETE default. No application code switches journal mode, and page/journal filesystem headroom is still required.
+
+Final focused result: **182 passed, zero failed/skipped**, including both actual Bocage sample tests, account-deletion integration, the new target/migration tests and retained backfill/public/quota/lock coverage. The net10.0 target ran on installed .NET 11 with `DOTNET_ROLL_FORWARD=Major`. Generated-model check returned **“No changes have been made to the model since the last migration.”** The only build warnings were the existing Six Labors Debug-license notices. Ignored TRX, receipt and CLI fixtures are under `artifacts/recording-stats-ef/`.
+
+Parent integration owns the local side-file reset, full API/browser verification and deployment/push decisions.

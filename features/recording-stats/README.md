@@ -107,7 +107,7 @@ Configure **a dedicated file**, never the master database:
 ```
 
 An empty path disables ingestion and private reads with 503. No deployment settings were added.
-The feature initializes only its own SQLite schema; there are no primary-database migrations.
+The dedicated `RecordingStatsDbContext` initializes only its own SQLite schema with EF Core migrations; there are no primary-database changes. See [EF ownership, target protection and CLI workflow](EFCORE.md).
 
 Optional explicit-public-upload hook, only after that upload commits and only with the user's
 consent for private extraction:
@@ -250,13 +250,21 @@ are not exposed. See [the exact contract](public-read-contract.md) and
   authentication nor byte-hash deduplication establishes event authenticity, tamper verification
   or independent corroboration. No cross-recording aggregation/deduplication is implemented.
 
-## Queryable side-store schema and upgrade
+## EF-owned queryable side-store schema
 
-Only the dedicated observations database changes. Local `PRAGMA user_version=1` upgrades an
-existing unversioned store in one **non-deferred SQLite transaction** (DDL, backfill, indexes and
-version stamp), rechecking the version after obtaining the writer lock. A failure rolls back
-both schema and data; independent connections can race initialization safely. Current-schema
-reads do not acquire a migration writer lock. Unknown newer versions fail closed.
+The separate `RecordingStatsDbContext` owns its generated initial migration, designer,
+model snapshot and `__EFMigrationsHistory` under `api/RecordingStats/Migrations`.
+The owner chose a fresh database for this new feature: experimental pre-EF files are
+rejected, not adopted or automatically deleted. There is no `user_version` runner.
+A context-level target guard refuses primary/foreign files before tuning or DDL,
+including EF CLI connection overrides. Primary tables and primary migrations remain
+untouched. Runtime initialization uses `Database.MigrateAsync`; ordinary CRUD uses EF,
+while indexed public SQL and bounded JSON projections retain their existing budgets.
+Steady-state reads skip Migrate and its writer lock. See [the exact EF commands and
+one-time, side-file-only operator reset policy](EFCORE.md).
+
+The mapped observation schema retains these exact query semantics (column order is
+provider-generated, not an API):
 
 ```sql
 CREATE TABLE Observations (
@@ -300,14 +308,10 @@ compatible; unknown legacy kind strings stay unchanged in JSON and project to `T
 | `TallyConflict` | `tally-conflict` | legacy only |
 | `RoundTally` | `round-tally` | legacy only |
 
-Upgrade backfills scalars from retained allowlisted observation JSON without modifying it,
-including legacy explicitly attributed shot weapons inside `EvidenceJson`. Malformed JSON,
-unknown kinds and missing values survive without inventing fields. Round IDs come only from
-`matched-inferred` receipt metadata. Server GUIDs come only from receipt identity with recognized
-`exact-server-name`/`matched-round` provenance. Old receipts lacking provable GUIDs stay null:
-the side-store migration does **not** infer one from the recording or contact primary storage.
-Backfill batches observation detail (256 rows) and reads each contiguous import's receipt once,
-not once per row with a potentially large duplicated receipt in memory.
+New imports project allowlisted scalars in their atomic EF transaction. Unknown kind
+strings remain unchanged in JSON and project to `Type='unknown'`; no migration reads
+recording files or infers canonical identities. Manual backfill is a separate explicit
+job, not a schema upgrade.
 
 A later authenticated reimport repeats current primary lookup. It may fill a previously null GUID
 on the same receipt/rows transactionally, keeping its ID, import timestamp, original event JSON,
@@ -316,8 +320,7 @@ round before enrichment; conflicting or previously resolved identities are not o
 If reimport of the exact same bytes now detects conflicting raw server names, it atomically clears
 any earlier last-name-only GUID/round association in the receipt and rows, preserves the receipt
 ID/time, original event JSON and retention version, and returns the explicit conflict reason.
-This is correction of that exact recording's unsafe attribution, not a GUID-merge redirect. No old
-observations are deleted/reduced by migration or reimport. New receipts carry `retentionVersion: 2`;
+This is correction of that exact recording's unsafe attribution, not a GUID-merge redirect. Ordinary reimport does not delete/reduce existing observations. New receipts carry `retentionVersion: 2`;
 legacy receipts without the field deserialize as 0. A later primary server merge may require an
 explicit side-store reconciliation; no permanent GUID redirects or automatic merge job are invented.
 
@@ -401,7 +404,7 @@ also caps nonblank records plus visited roster/tally entries at 1,000,000 proces
 (`MaxProcessedEvents` may lower it). Retained combat events plus transient weapon groups share the
 50,000 observation bound; distinct group/template-ID associations are also capped at 50,000.
 Thus filtering packets no longer bypasses memory/work bounds. Store admission remains one
-transaction; schema upgrade is a separate atomic transaction on first access.
+transaction; EF migration is a separate provider-managed transaction on first access.
 Multipart file spooling is exclusive, random-named and delete-on-close; no raw replay is retained.
 
 SQLite uses private cache, no connection pool, 2 MiB per-connection page cache, no mmap and a
@@ -418,24 +421,17 @@ schema opening, transaction admission, queries and commit. Read controllers pres
 rather than allowing a translated rejection to become 500. Transaction disposal rolls back any
 receipt/observation writes if commit cannot obtain its lock.
 
-Migration capacity is bounded, not automatically relaxed: before DDL/backfill an old-schema
-opener requires at least **64 KiB** of free/reusable pages plus unused page allowance within the
-configured ceiling. This is a minimum preflight, not a guarantee that all projections/indexes fit;
-later SQLite FULL also returns 507 and rolls back schema, version and data. Page allowance uses
-the actual SQLite page size. No request increases the configured quota, runs VACUUM or silently
-deletes another uploader's data. Lowering a configured limit does not shrink an already larger
-file; SQLite cannot set its page ceiling below its existing page count. Journal/filesystem space
-is still required independently of the database-page quota.
+Migration and store capacity stay within the configured page ceiling. SQLite FULL returns
+507; transactional DDL/data writes roll back. No request raises the quota, runs VACUUM,
+repairs a foreign schema or silently deletes another uploader's data. Lowering a limit
+does not shrink an already larger file; journal/filesystem space is required separately.
 
-**Account erasure never requires observation-schema expansion.** It opens the existing store without any
-column/index/backfill migration, obtains a non-deferred transaction, deletes that uploader's
-observations/imports using legacy columns, then creates/inserts its durable tombstone using freed
-pages and commits everything atomically. It works with a missing legacy tombstone table and does
-not change `user_version`. A failed tombstone write rolls the deletes back, so callers must not
-delete the primary account if erasure fails. Physical I/O failures remain explicit failures, not
-success claims. Saves check an existing legacy tombstone under the migration writer lock before
-capacity preflight or schema writes, returning 410 rather than attempting repopulation or failing
-first on migration quota. The usual post-migration transaction rechecks the tombstone as well.
+Account erasure uses EF bulk deletes followed by a durable tombstone inside one
+non-deferred transaction. Deleted pages can fund the tombstone at the quota ceiling;
+a failed tombstone rolls the deletions back. Saves check the tombstone before duplicate
+and quota reads under the same writer lock, so erased uploaders cannot resurrect rows.
+There is no legacy-schema emergency migration path because experimental manual databases
+are deliberately unsupported and must be explicitly reset offline.
 
 Receipts/observations remain until account erasure; there is no automatic raw-file retention or
 silent quota eviction. Deleted pages are reusable; no request runs VACUUM/ANALYZE. Quotas are keyed
@@ -443,6 +439,10 @@ by account, not token, so token rotation/re-sign-in does not evade them. A raw p
 uploader's retained observation is not an account-ownership assertion.
 
 ## Verification
+
+The following retention/backfill reports are historical. Current EF conversion proof
+and commands are in [EFCORE.md](EFCORE.md); earlier manual-schema adoption/upgrade
+claims below describe the superseded implementation, not current supported behavior.
 
 ```sh
 DOTNET_ROLL_FORWARD=Major dotnet test tests/api/api.tests.csproj \
@@ -527,7 +527,7 @@ browser traces and failed Docker reports are in ignored
 ### Historical verification (retention v1)
 
 The following runs predate retention v2. Their ticket/identity/tally-packet counts are not the
-current new-import shape; migration preserves their existing rows rather than deleting them.
+current new-import shape. These reports predate the explicit fresh-EF-data reset decision.
 
 Verified locally: the recordings + enrichment test selection returned **367 passed, 1 environment-
 gated skip**. The actual-file test was then enabled explicitly and passed separately for both

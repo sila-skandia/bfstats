@@ -138,48 +138,6 @@ public sealed class RecordingStatsQueryableTests(ITestOutputHelper output) : IDi
     }
 
     [Fact]
-    public async Task Old_schema_upgrade_is_idempotent_preserves_bad_rows_and_backfills_only_known_receipt_identity()
-    {
-        await SeedLegacyAsync();
-        await Store.ListAsync(99, 1, default);
-        await new RecordingStatsStore(Settings).ListAsync(99, 1, default);
-        await using var db = await OpenAsync();
-        Assert.Equal(1L, await Sql(db, "PRAGMA user_version"));
-        Assert.Equal(5L, await Sql(db, "SELECT COUNT(*) FROM Observations"));
-        Assert.Equal("{bad", await Sql(db, "SELECT Json FROM Observations WHERE Sequence=1"));
-        Assert.Equal("skandia", await Sql(db, "SELECT PlayerName FROM Observations WHERE Sequence=0"));
-        Assert.Equal(" Other ", await Sql(db, "SELECT VictimName FROM Observations WHERE Sequence=0"));
-        Assert.Equal("Mp40", await Sql(db, "SELECT Weapon FROM Observations WHERE Sequence=0"));
-        Assert.Equal("kill", await Sql(db, "SELECT Type FROM Observations WHERE Sequence=0"));
-        Assert.Equal(1.5, await Sql(db, "SELECT TimeSeconds FROM Observations WHERE Sequence=0"));
-        Assert.Equal("round-old", await Sql(db, "SELECT RoundId FROM Observations WHERE Sequence=0"));
-        Assert.Equal(3L, await Sql(db, "SELECT COUNT(*) FROM Observations WHERE TimeSeconds IS NULL AND Type='unknown'"));
-        Assert.Equal(5L, await Sql(db, "SELECT COUNT(*) FROM Observations WHERE ServerGuid IS NULL"));
-        Assert.Equal(" StG44 ", await Sql(db, "SELECT Weapon FROM Observations WHERE Sequence=4"));
-        Assert.Equal(1L, await Sql(db, "SELECT COUNT(*) FROM DeletedUploaders WHERE UserId=88"));
-    }
-
-    [Fact]
-    public async Task Failed_migration_rolls_back_DDL_backfill_and_version_then_retries_on_new_connection()
-    {
-        await SeedLegacyAsync();
-        await using (var db = await OpenAsync())
-            await Sql(db, "CREATE TRIGGER fail_upgrade BEFORE UPDATE ON Observations WHEN OLD.Sequence=2 BEGIN SELECT RAISE(ABORT,'injected backfill failure'); END");
-        await Assert.ThrowsAsync<SqliteException>(() => Store.ListAsync(99, 1, default));
-        await using (var db = await OpenAsync())
-        {
-            Assert.Equal(0L, await Sql(db, "PRAGMA user_version"));
-            Assert.Equal(3L, await Sql(db, "SELECT COUNT(*) FROM pragma_table_info('Observations')"));
-            Assert.Equal(5L, await Sql(db, "SELECT COUNT(*) FROM Observations"));
-            Assert.Equal(0L, await Sql(db, "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'IX_Observations_%'"));
-            await Sql(db, "DROP TRIGGER fail_upgrade");
-        }
-        await Store.ListAsync(99, 1, default);
-        await using var check = await OpenAsync();
-        Assert.Equal(1L, await Sql(check, "PRAGMA user_version"));
-    }
-
-    [Fact]
     public async Task Reimport_can_fill_previously_unknown_server_but_does_not_retarget_a_different_matched_round()
     {
         var parsed = await RecordingStatsParser.ParseAsync(RecordingStatsParserTests.Stream(RecordingStatsParserTests.Sample), new(), default);
@@ -198,17 +156,6 @@ public sealed class RecordingStatsQueryableTests(ITestOutputHelper output) : IDi
         await using var db = await OpenAsync();
         Assert.Equal((long)parsed.Observations.Count, await Sql(db, "SELECT COUNT(*) FROM Observations WHERE ServerGuid='canonical' AND RoundId='old-round'"));
         Assert.Equal(1L, await Sql(db, "SELECT COUNT(*) FROM Imports"));
-    }
-
-    [Fact]
-    public async Task Concurrent_independent_connections_upgrade_legacy_schema_once()
-    {
-        await SeedLegacyAsync();
-        await Task.WhenAll(Task.Run(() => Store.ListAsync(99, 1, default)), Task.Run(() => new RecordingStatsStore(Settings).ListAsync(99, 1, default)));
-        await using var db = await OpenAsync();
-        Assert.Equal(1L, await Sql(db, "PRAGMA user_version"));
-        Assert.Equal(5L, await Sql(db, "SELECT COUNT(*) FROM Observations"));
-        Assert.Equal(4L, await Sql(db, "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'IX_Observations_%'"));
     }
 
     [Theory]
@@ -249,61 +196,4 @@ public sealed class RecordingStatsQueryableTests(ITestOutputHelper output) : IDi
         Assert.Equal(tied ? DBNull.Value : "first-guid-round", await Sql(db, "SELECT RoundId FROM Observations LIMIT 1"));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Legacy_receipts_backfill_only_provable_GUID_and_canonical_round(bool known)
-    {
-        await SeedLegacyAsync();
-        await using (var db = await OpenAsync())
-        {
-            using var receipt = db.CreateCommand();
-            receipt.CommandText = "UPDATE Imports SET Receipt=$receipt";
-            receipt.Parameters.AddWithValue("$receipt", JsonSerializer.Serialize(new { RoundMatch = new {
-                Status = known ? "matched-inferred" : "ambiguous", RoundId = "legacy-claimed-round",
-                ServerGuid = "canonical", ServerResolution = known ? "matched-round" : "unrecognized-legacy-claim" } }));
-            await receipt.ExecuteNonQueryAsync();
-        }
-        await Store.ListAsync(99, 1, default);
-        await using var check = await OpenAsync();
-        Assert.Equal(known ? "canonical" : DBNull.Value, await Sql(check, "SELECT ServerGuid FROM Observations LIMIT 1"));
-        Assert.Equal(known ? "legacy-claimed-round" : DBNull.Value, await Sql(check, "SELECT RoundId FROM Observations LIMIT 1"));
-    }
-
-    [Fact]
-    public async Task Backfill_crosses_batch_boundaries_and_preserves_orphan_and_malformed_receipt_rows()
-    {
-        await SeedLegacyAsync();
-        await using (var db = await OpenAsync())
-            await Sql(db, """
-                WITH RECURSIVE n(v) AS (VALUES(5) UNION ALL SELECT v+1 FROM n WHERE v<605)
-                INSERT INTO Observations SELECT 'old',v,'{"Kind":"kill","PlayerName":" raw ","Weapon":" Raw "}' FROM n;
-                INSERT INTO Imports VALUES('malformed',8,'bad-hash','{bad');
-                INSERT INTO Observations VALUES('malformed',0,'{"Kind":"capture","TimeSeconds":4}');
-                INSERT INTO Observations VALUES('orphan',0,'{"Kind":"kill","TimeSeconds":5}');
-                """);
-        await Store.ListAsync(99, 1, default);
-        await using var check = await OpenAsync();
-        Assert.Equal(608L, await Sql(check, "SELECT COUNT(*) FROM Observations"));
-        Assert.Equal(601L, await Sql(check, "SELECT COUNT(*) FROM Observations WHERE PlayerName=' raw ' AND Weapon=' Raw ' AND Type='kill' AND TimeSeconds IS NULL AND RoundId='round-old'"));
-        Assert.Equal(2L, await Sql(check, "SELECT COUNT(*) FROM Observations WHERE ImportId IN ('malformed','orphan') AND RoundId IS NULL AND ServerGuid IS NULL"));
-        Assert.Equal("{bad", await Sql(check, "SELECT Receipt FROM Imports WHERE Id='malformed'"));
-    }
-
-    private async Task SeedLegacyAsync()
-    {
-        await using var db = await OpenAsync();
-        await Sql(db, """
-            CREATE TABLE DeletedUploaders(UserId INTEGER PRIMARY KEY);
-            INSERT INTO DeletedUploaders VALUES(88);
-            CREATE TABLE Imports(Id TEXT PRIMARY KEY,UserId INTEGER NOT NULL,Hash TEXT NOT NULL,Receipt TEXT NOT NULL,UNIQUE(UserId,Hash));
-            INSERT INTO Imports VALUES('old',7,'hash','{"RoundMatch":{"Status":"matched-inferred","RoundId":"round-old"}}');
-            CREATE TABLE Observations(ImportId TEXT NOT NULL,Sequence INTEGER NOT NULL,Json TEXT NOT NULL,PRIMARY KEY(ImportId,Sequence));
-            INSERT INTO Observations VALUES('old',0,'{"Kind":"kill","PlayerName":"skandia","VictimName":" Other ","Weapon":"Mp40","TimeSeconds":1.5}');
-            INSERT INTO Observations VALUES('old',1,'{bad');
-            INSERT INTO Observations VALUES('old',2,'{"Kind":"Kill","TimeSeconds":"bad"}');
-            INSERT INTO Observations VALUES('old',3,'{}');
-            INSERT INTO Observations VALUES('old',4,'{"Kind":"shot","TimeSeconds":4,"EvidenceJson":"{\"weapon\":\" StG44 \"}"}');
-            """);
-    }
 }

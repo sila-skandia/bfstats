@@ -18,6 +18,11 @@ Only retained primary-metadata BF1942 rows with `Visibility == Public`, `FileMis
 
 ## Execution and safety
 
+Persistence is owned by `RecordingStatsDbContext` and its separate [EF migrations](EFCORE.md).
+Backfill/replacement reprocesses recording content; it is not schema migration or a database reset.
+Experimental pre-EF files are rejected and require the explicitly approved offline side-file reset;
+no backfill job changes primary schema, adopts migration history or deletes a database.
+
 - The worker captures the primary maximum recording ID when the run starts, then reads projected metadata in **64-row keyset pages** using `Id > cursor && Id <= upperBound`. Arrivals after that high-water mark wait for the next manual run. It never loads a filesystem listing or an unbounded receipt list.
 - Default limits: **10,000 scanned metadata rows**, **30 minutes per run**, **2 minutes per source**, **250 ms yield between sources**, **3 busy retries** with 1/2/3-second delays. A limited run exposes the last completed cursor; continue using `afterId`. Busy-skipped sources need a later rerun from zero. The feature is not included in any recurring schedule or the existing run-all endpoint.
 - Server-only `RecordingStats:Backfill` settings: `MaxRecordings` (1–50,000), `DelayMilliseconds` (10–10,000), `MaxBusyRetries` (0–5), `RetryMilliseconds` (25–10,000; multiplied by attempt number), `FileTimeoutMilliseconds` (100–120,000), `RunTimeoutMilliseconds` (100–1,800,000). All are clamped; clients cannot alter budgets.
