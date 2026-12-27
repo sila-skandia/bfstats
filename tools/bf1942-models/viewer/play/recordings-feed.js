@@ -56,23 +56,26 @@ export function replayLayoutCookie(layout) {
   return `${LAYOUT_COOKIE}=${layout === 'individual' ? 'individual' : 'grouped'}; Path=/; Max-Age=31536000; SameSite=Lax`;
 }
 
-/** Fold cards from one uploader, in feed order. A stack takes the place of
+/** Fold cards from one uploader within each UTC week, in feed order. A stack takes the place of
  *  its first card (newest or most viewed), even when later pages add to it.
  *  A round shared by several people belongs to no single uploader: keep its
  *  existing merged card intact, as well as cards with no known uploader. */
 export function uploaderStacks(items, grouped = true) {
-  const stacks = new Map();
-  if (grouped) {
-    for (const item of items) {
+  const stacks = [];
+  if (grouped) for (const [week, uploads] of recordingWeeks(items)) {
+    if (week === null) continue;
+    const uploaders = new Map();
+    for (const item of uploads) {
       const names = (item.round?.length ? item.round.map(r => r.uploaderName) : item.roundCard?.uploaders) ?? [item.uploaderName];
       if (!item.uploaderName || !names.length || names.some(name => name !== item.uploaderName)) continue;
-      if (!stacks.has(item.uploaderName)) stacks.set(item.uploaderName, []);
-      stacks.get(item.uploaderName).push(item);
+      if (!uploaders.has(item.uploaderName)) uploaders.set(item.uploaderName, []);
+      uploaders.get(item.uploaderName).push(item);
     }
+    stacks.push(...uploaders.values());
   }
   const folded = new Map();
   const hidden = new Set();
-  for (const members of stacks.values()) {
+  for (const members of stacks) {
     if (members.length < 2) continue;
     folded.set(members[0].slug, members);
     members.slice(1).forEach(item => hidden.add(item.slug));
@@ -315,7 +318,7 @@ const STYLE = `
   font-size: 12px; font-weight: 700; color: var(--rf-muted); }
 .rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px 14px; }
 .rf-card { display: flex; flex-direction: column; min-width: 0; }
-.rf-uploader-link { display: block; min-width: 0; color: inherit; text-decoration: none; border-radius: 6px; }
+.rf-uploader-link { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
 .rf-uploader-link:hover .rf-cover, .rf-uploader-link:focus-visible .rf-cover { border-color: var(--rf-khaki); }
 .rf-uploader-link .rf-cover::after { background: linear-gradient(to top, rgba(0, 0, 0, .88), transparent 76%); }
 .rf-uploader-link .rf-cover-title { display: none; }
@@ -577,6 +580,26 @@ const STYLE = `
 .rf-shade { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 14px; background: rgba(6, 6, 5, .62);
   -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 .rf-shade[hidden] { display: none; }
+.rf-browse-shade { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 14px;
+  background: rgba(6, 6, 5, .68); }
+.rf-browse { width: min(840px, 100%); max-height: 100%; overflow: auto; overscroll-behavior: contain;
+  background: #1c1c18; border: 1px solid var(--rf-edge); border-radius: 8px; box-shadow: 0 18px 48px #0009; }
+.rf-browse-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px;
+  padding: 8px 14px; background: #24241e; border-bottom: 1px solid var(--rf-edge); }
+.rf-browse-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.rf-browse-content { padding: 14px; }
+.rf-group-list { display: grid; gap: 8px; }
+.rf-group-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 12px;
+  min-height: 52px; padding: 9px 12px; border: 1px solid var(--rf-edge); border-radius: 4px;
+  background: var(--rf-card); color: var(--rf-ink); text-decoration: none; }
+.rf-group-row:hover, .rf-group-row:focus-visible { border-color: var(--rf-khaki); }
+.rf-group-row strong { overflow-wrap: anywhere; }
+.rf-group-row small { color: var(--rf-muted); grid-column: 1; }
+.rf-group-row svg { grid-column: 2; grid-row: 1 / span 2; transform: rotate(-90deg); }
+@media (max-width: 560px) {
+  .rf-browse-shade { padding: 6px; }
+  .rf-browse-content { padding: 10px; }
+}
 .rf-dialog { width: min(520px, 100%); max-height: 100%; overflow: auto; background: rgba(28, 28, 24, .98); border: 1px solid var(--rf-edge);
   border-radius: 8px; box-shadow: 0 18px 48px rgba(0, 0, 0, .6); }
 .rf-dialog .rf-head { position: sticky; top: 0; z-index: 1; }
@@ -994,7 +1017,62 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   const body = el('div', 'rf-body');
   const shade = el('div', 'rf-shade');
   shade.hidden = true;
-  panel.append(head, bar, body, shade);
+  const browseShade = el('div', 'rf-browse-shade');
+  browseShade.hidden = true;
+  const browse = el('div', 'rf-browse');
+  browse.setAttribute('role', 'dialog');
+  browse.setAttribute('aria-modal', 'true');
+  browse.setAttribute('aria-labelledby', 'rf-browse-title');
+  const browseHead = el('div', 'rf-browse-head');
+  const browseBack = button('', 'Back', () => leaveBrowse(), 'back');
+  const browseTitle = el('h2', '', 'Recordings');
+  browseTitle.id = 'rf-browse-title';
+  const browseContent = el('div', 'rf-browse-content');
+  browseHead.append(browseBack, browseTitle);
+  browse.append(browseHead, browseContent);
+  browseShade.append(browse);
+  browseShade.addEventListener('pointerdown', e => { if (e.target === browseShade) leaveBrowse(); });
+  panel.append(head, bar, body, browseShade, shade);
+  let groupKey = null;
+  let feedFocus = null;
+  let groupFocus = null;
+  let groupScroll = 0;
+
+  function moveIn(node, x = 0, y = 0) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    node.getAnimations().forEach(animation => animation.cancel());
+    node.animate([{ opacity: .68, transform: `translate(${x}px, ${y}px)` }, { opacity: 1, transform: 'none' }],
+      { duration: 150, easing: 'ease-out' });
+  }
+
+  function showBrowse(title, direction = 0) {
+    const wasHidden = browseShade.hidden;
+    browseTitle.textContent = title;
+    browseShade.hidden = false;
+    for (const node of [head, bar, body]) node.inert = true;
+    browse.scrollTop = 0;
+    if (wasHidden) moveIn(browse, 0, 8);
+    else if (direction) moveIn(browseContent, direction * 8);
+  }
+
+  function hideBrowse({ restoreFocus = true } = {}) {
+    if (browseShade.hidden) return;
+    browseShade.hidden = true;
+    browseContent.replaceChildren();
+    for (const node of [head, bar, body]) node.inert = false;
+    if (restoreFocus) {
+      const previous = feedFocus?.isConnected ? feedFocus : body.querySelector(`[data-feed-key="${CSS.escape(groupKey ?? '')}"] .rf-uploader-link`);
+      previous?.focus({ preventScroll: true });
+    }
+    groupKey = groupFocus = feedFocus = null;
+    groupScroll = 0;
+  }
+
+  function leaveBrowse() {
+    if (history.state?.replayReturn) history.back();
+    else if (state.detail) closeDetail({ push: true });
+    else hideBrowse();
+  }
   rootEl.append(panel);
   document.body.append(rootEl);
 
@@ -1192,6 +1270,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     try { document.cookie = replayLayoutCookie(id) + (location.protocol === 'https:' ? '; Secure' : ''); } catch { /* cookies disabled */ }
     body.scrollTop = 0;
     renderList();
+    moveIn(body, 0, 4);
   }
 
   /** Narrows the feed to `next` (`{ server, uploader }`, '' for all), at an
@@ -1204,6 +1283,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     history.pushState({ tab: 'replay' }, '', feedHref(filter));
     state.detail = null;
     commentsEl = null;
+    hideBrowse({ restoreFocus: false });
     body.scrollTop = 0;
     if (changed || !state.choices) loadChoices();
     if (changed || !state.items.length) return loadList(true);
@@ -1375,7 +1455,6 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
    *  older upload joins a stack above the viewport. Keep the old DOM while
    *  fetching, so neither scroll position nor open controls jump on click. */
   function renderList({ preserveScroll = true } = {}) {
-    if (state.detail) return;
     const scroll = body.scrollTop;
     const viewport = body.getBoundingClientRect();
     const anchor = preserveScroll && scroll > 0 ? [...body.querySelectorAll('[data-feed-key]')].find(node => {
@@ -1623,18 +1702,22 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
 
   const pageHref = slug => `?tab=replay&rec=${encodeURIComponent(slug)}`;
 
-  /** A collection, not a merged round. Opening it uses the existing uploader
-   *  filter, so all matching uploads, including not-yet-paged ones, are reachable. */
+  /** A collection, not a merged round. Open only this week's loaded uploads. */
   function uploaderCard(members, related) {
     const lead = members[0];
     const uploader = decodePlayerName(lead.uploaderName);
     const recordings = members.reduce((n, item) => n + (item.roundCard?.recordings ?? 1), 0);
     const clips = members.reduce((n, item) => n + (related.get(item.slug)?.length ?? 0), 0);
-    const filter = { ...state.filter, uploader: lead.uploaderName };
     const node = el('article', 'rf-card rf-uploader-card');
-    const link = inPlace(el('a', 'rf-uploader-link'), () => applyFilter(filter));
-    link.href = feedHref(filter);
-    link.setAttribute('aria-label', `${uploader}: ${count(recordings, 'recording')} grouped here. Browse all recordings by ${uploader}`);
+    const link = el('button', 'rf-uploader-link');
+    link.type = 'button';
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.setAttribute('aria-label', `${uploader}: ${count(recordings, 'recording')} this week`);
+    link.addEventListener('click', () => {
+      feedFocus = link;
+      history.pushState({ tab: 'replay', replayGroup: lead.slug, replayReturn: true }, '', location.href);
+      openGroup(members);
+    });
     const deck = el('div', `rf-deck${members.length > 2 ? ' more' : ''}`);
     const preview = cover(lead, { round: roundCardOf(lead), preview: true });
     const badge = el('span', 'rf-uploader-count');
@@ -1651,6 +1734,36 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     link.append(deck, info);
     node.append(link);
     return node;
+  }
+
+  function openGroup(members, { returning = false } = {}) {
+    groupKey = members[0].slug;
+    const name = decodePlayerName(members[0].uploaderName);
+    const week = recordingWeeks(members).keys().next().value;
+    const list = el('div', 'rf-group-list');
+    const related = shortsByRecording(members, state.listShorts);
+    let previous;
+    for (const item of members) {
+      const row = inPlace(el('a', 'rf-group-row'), () => {
+        groupFocus = item.slug;
+        groupScroll = browse.scrollTop;
+        openDetail(item.slug, { push: true, summary: item });
+      });
+      row.href = pageHref(item.slug);
+      row.setAttribute('aria-label', item.title);
+      row.append(el('strong', '', item.title), el('small', '', [titled(item.level), item.serverName, clock(item.durationSeconds)].filter(Boolean).join(' · ')));
+      row.insertAdjacentHTML('beforeend', icon('chevron'));
+      list.append(row);
+      if (item.slug === groupFocus) previous = row;
+      const clips = related.get(item.slug);
+      if (clips?.length) list.append(shorts.related(clips, 'Shorts from this recording'));
+    }
+    browseContent.replaceChildren(list);
+    showBrowse(`${name} · Week of ${WEEK_DATE.format(week)}`, returning ? -1 : 0);
+    if (returning && previous) {
+      browse.scrollTop = groupScroll;
+      previous.focus({ preventScroll: true });
+    } else browseBack.focus({ preventScroll: true });
   }
 
   /**
@@ -1898,24 +2011,29 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   // --- one recording's page ------------------------------------------------------
 
   async function openDetail(slug, { push = false, summary = null } = {}) {
-    await start();
-    if (push) history.pushState({ tab: 'replay', rec: slug }, '', `?tab=replay&rec=${encodeURIComponent(slug)}`);
-    state.detail = summary ? { ...summary, players: null, loading: true } : { slug, loading: true, title: '' };
+    if (push) {
+      if (browseShade.hidden && body.contains(document.activeElement)) feedFocus = document.activeElement;
+      history.pushState({ tab: 'replay', rec: slug, replayGroup: groupKey, replayReturn: true }, '', pageHref(slug));
+    }
+    const pending = state.detail = summary ? { ...summary, players: null, loading: true } : { slug, loading: true, title: '' };
     state.comments = [];
     state.commentPage = 0;
     state.commentPages = 1;
     state.commentTotal = summary?.commentCount ?? 0;
     renderDetail();
-    body.scrollTop = 0;
+    showBrowse('Recording', 1);
+    browseBack.focus({ preventScroll: true });
+    await start();
+    if (state.detail !== pending) return;
     const asked = readAs();
     try {
       const detail = await state.api.get(slug);
-      // Another page, or the feed, since.
-      if (state.detail?.slug !== slug) return;
+      // Another page (including a second visit to this slug) may be open now.
+      if (state.detail !== pending) return;
       state.detail = detail;
       state.detailAs = asked;
     } catch (error) {
-      if (state.detail?.slug !== slug) return;
+      if (state.detail !== pending) return;
       state.detail = { slug, error: error.status === 404 ? 'That recording is not shared any more.' : error.message };
       renderDetail();
       return;
@@ -1929,9 +2047,12 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     if (!state.detail) return;
     state.detail = null;
     commentsEl = null;
-    if (push) history.pushState({ tab: 'replay' }, '', feedHref(state.filter));
+    if (push) {
+      if (history.state?.replayReturn) { history.back(); return; }
+      history.replaceState({ tab: 'replay' }, '', feedHref(state.filter));
+    }
+    hideBrowse();
     if (!state.choices) loadChoices();
-    renderList();
     if (!state.items.length) loadList(true);
     else syncViewer();
   }
@@ -1939,17 +2060,13 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   function renderDetail() {
     const recording = state.detail;
     if (!recording) return;
-    bar.hidden = true;
-    jumpShorts.hidden = true;
-    body.replaceChildren();
+    browseContent.replaceChildren();
     const page = el('article', 'rf-detail');
-    const narrowed = state.filter.server || state.filter.uploader || state.filter.source;
-    page.append(button('quiet rf-back', narrowed ? 'Recordings' : 'All recordings', () => closeDetail({ push: true }), 'back'));
     if (recording.error) {
       const note = el('div', 'rf-note');
       note.append(el('p', 'rf-error', recording.error));
       page.append(note);
-      body.append(page);
+      browseContent.append(page);
       return;
     }
     const hero = el('div', 'rf-hero');
@@ -1996,7 +2113,6 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
         const dd = el('dd', 'rf-players', recording.players.join(', '));
         dl.append(dd);
       }
-      facts.append(dl);
       const actions = el('div', 'rf-actions');
       const round = roundOf(recording);
       const watching = round
@@ -2009,18 +2125,24 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
         actions.append(button('', 'Rename', () => rename(recording, title), 'pencil'),
           button('danger', 'Delete', () => openDelete(recording), 'trash'));
       }
-      facts.append(actions);
+      facts.append(actions, dl);
       artFor(recording.mod, recording.level).then(level => {
         if (level.playable) return;
         for (const b of watching) b.disabled = true;
         actions.after(el('p', 'rf-soon-note', SOON_NOTE(level.title)));
       });
     }
-    hero.append(cover(recording, { big: true }), facts);
+    if (recording.loading) {
+      const status = el('p', 'rf-status', 'Loading recording');
+      status.setAttribute('role', 'status');
+      facts.append(status);
+    }
+    if (state.api && (!recording.loading || recording.recordingUrl)) hero.append(cover(recording, { big: true }));
+    hero.append(facts);
     page.append(hero);
     if (!recording.loading && (roundOf(recording) || recording.canEditRound)) page.append(roundSection(recording));
     if (!recording.loading) page.append(commentsSection(recording));
-    body.append(page);
+    browseContent.append(page);
   }
 
   /**
@@ -2308,7 +2430,8 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     loadChoices();
     state.items = state.items.filter(item => item.slug !== slug);
     state.listAs = null;
-    if (state.detail) closeDetail({ push: true });
+    renderList();
+    if (state.detail) leaveBrowse();
     else if (!state.items.length) loadList(true);
     else {
       renderList();
@@ -2974,7 +3097,12 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     shorts.route(params);
     const slug = params.get('rec');
     if (slug) {
-      if (state.detail?.slug !== slug) openDetail(slug);
+      groupKey = history.state?.replayGroup ?? null;
+      if (groupKey) groupFocus = slug;
+      if (state.detail?.slug !== slug) {
+        const summary = state.items.find(item => item.slug === slug);
+        openDetail(slug, { summary });
+      }
       return;
     }
     const filter = feedFilterOf(params);
@@ -2985,8 +3113,22 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       state.items = [];
       body.scrollTop = 0;
     }
+    const requestedGroup = !changed && history.state?.replayGroup;
+    if (requestedGroup) {
+      const members = uploaderStacks(state.items, state.layout === 'grouped' && !state.filter.uploader).folded.get(requestedGroup);
+      if (members) {
+        const returning = Boolean(state.detail) || groupFocus !== null;
+        state.detail = null;
+        commentsEl = null;
+        openGroup(members, { returning });
+        return;
+      }
+    }
     if (state.detail) closeDetail();
-    else if (changed || (!state.items.length && !state.loading)) loadList(true);
+    else {
+      hideBrowse();
+      if (changed || (!state.items.length && !state.loading)) loadList(true);
+    }
   }
 
   window.addEventListener('popstate', e => {
@@ -2996,12 +3138,23 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   });
 
   window.addEventListener('keydown', e => {
-    if (rootEl.hidden || e.key !== 'Escape') return;
+    if (rootEl.hidden || e.defaultPrevented || shorts.isOpen) return;
+    if (e.key === 'Tab' && !browseShade.hidden && shade.hidden) {
+      const tabs = [...browse.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')]
+        .filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length);
+      const edge = e.shiftKey ? tabs[0] : tabs.at(-1);
+      if (document.activeElement === edge || !browse.contains(document.activeElement)) {
+        (e.shiftKey ? tabs.at(-1) : tabs[0])?.focus();
+        e.preventDefault();
+      }
+      return;
+    }
+    if (e.key !== 'Escape') return;
     if (body.querySelector('.rf-manage.open')) { closeMenus({ focus: true }); e.preventDefault(); return; }
     if (support.classList.contains('open')) { closeSupport({ focus: true }); e.preventDefault(); return; }
     if (!shade.hidden) { if (!busy) closeDialog(); e.preventDefault(); return; }
-    if (state.detail && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) {
-      closeDetail({ push: true });
+    if (!browseShade.hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) {
+      leaveBrowse();
       e.preventDefault();
     }
   });

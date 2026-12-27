@@ -413,7 +413,7 @@ const reactions = await imp('comment-reactions.js');
 // uploader round remains its own merged card and the original listing is
 // unchanged when grouping is switched off or an uploader is selected.
 {
-  const mk = (slug, uploaderName, extra = {}) => ({ slug, uploaderName, ...extra });
+  const mk = (slug, uploaderName, extra = {}) => ({ slug, uploaderName, createdAt: '2026-12-21T00:00:00Z', ...extra });
   const first = [mk('m1', 'Miki_03'), mk('other', 'Other'), mk('m2', 'Miki_03'),
     mk('mixed', 'Miki_03', { roundCard: { uploaders: ['Miki_03', 'Other'] },
       round: [{ uploaderName: 'Miki_03' }, { uploaderName: 'Other' }] }),

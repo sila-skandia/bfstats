@@ -16,9 +16,9 @@ catch (error) {
 
 const origin = 'https://recordings-feed.test';
 const recordings = Array.from({ length: 40 }, (_, i) => ({
-  slug: `recording-${i}`, title: `Round ${i + 1}`, uploaderName: i < 5 || i === 26 ? 'Miki_03' : `Player ${i}`,
+  slug: `recording-${i}`, title: `Round ${i + 1}`, uploaderName: i < 5 || i === 25 || i === 26 ? 'Miki_03' : `Player ${i}`,
   level: 'fixture', mod: 'bf1942', gameMode: 'conquest', serverName: 'Fixture server', source: 'client',
-  durationSeconds: 120, createdAt: new Date(Date.UTC(2026, 11, 26, 20, 0, -i)).toISOString(),
+  durationSeconds: 120, createdAt: new Date(Date.UTC(2026, 11, i < 26 ? 26 : 19, 20, 0, -i)).toISOString(),
   viewCount: 40 - i, commentCount: 0, recordingUrl: `/stats/recordings/recording-${i}.ndjson`,
 }));
 const fixture = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -35,6 +35,7 @@ const page = await context.newPage();
 page.on('pageerror', error => errors.push(error.message));
 let holdPage = null;
 let failPage = false;
+let holdDetail = null;
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 await context.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -44,7 +45,7 @@ await context.route('**/*', async route => {
   if (path === '/play/') return route.fulfill({ body: fixture, contentType: 'text/html' });
   if (path === '/stats/auth/refresh') return route.fulfill({ status: 401, body: '' });
   if (path === '/stats/shorts') return json({ items: [], total: 0, page: 1 });
-  if (path === '/stats/recordings/filters') return json({ servers: [{ name: 'Fixture server', count: 40 }], uploaders: [{ name: 'Miki_03', count: 6 }] });
+  if (path === '/stats/recordings/filters') return json({ servers: [{ name: 'Fixture server', count: 40 }], uploaders: [{ name: 'Miki_03', count: 7 }] });
   if (path === '/stats/recordings') {
     const n = Number(url.searchParams.get('page') || 1);
     const uploader = url.searchParams.get('uploader');
@@ -54,6 +55,11 @@ await context.route('**/*', async route => {
     return json({ items: items.slice((n - 1) * 24, n * 24), totalCount: items.length, recordingCount: items.length,
       page: n, totalPages: Math.ceil(items.length / 24), shorts: [], storage: { usedBytes: 20 * 1024 ** 3 + (n - 1) * 8 * 1024 ** 2, quotaBytes: 25 * 1024 ** 3, targetBytes: 20 * 1024 ** 3 } });
   }
+  if (path === '/stats/recordings/recording-0') {
+    if (holdDetail) await holdDetail;
+    return json({ ...recordings[0], players: [] });
+  }
+  if (path === '/stats/recordings/recording-0/comments') return json({ items: [], totalCount: 0, page: 1, totalPages: 1 });
   if (path === '/models/mods.json') return json([]);
   if (path === '/maps/maps.json') return json([{ name: 'fixture', loading: { title: 'Fixture map', background: 'fixture.png' } }]);
   if (/\.png$|\.webp$/.test(path)) return route.fulfill({ body: png, contentType: 'image/png' });
@@ -77,13 +83,31 @@ try {
   assert.equal(await stack.locator('.rf-uploader-count').textContent(), '5 recordings');
   assert.equal(await page.getByRole('button', { name: 'By uploader' }).getAttribute('aria-pressed'), 'true');
   await stack.click();
-  await page.waitForFunction(() => window.feed.state.filter.uploader === 'Miki_03' && !window.feed.state.loading);
-  assert.equal(await tiles.count(), 6);
-  assert.equal(await stack.count(), 0);
-  assert.equal(new URL(page.url()).searchParams.get('uploader'), 'Miki_03');
+  const browserPanel = page.locator('.rf-browse');
+  await browserPanel.waitFor({ timeout: 2000 });
+  assert.equal(new URL(page.url()).searchParams.has('uploader'), false);
+  assert.equal(await browserPanel.locator('.rf-group-row').count(), 5);
+  assert.equal(await tiles.count(), 20);
+  let releaseDetail;
+  holdDetail = new Promise(resolve => { releaseDetail = resolve; });
+  const firstRecording = browserPanel.getByRole('link', { name: /Round 1$/ });
+  await firstRecording.click();
+  await browserPanel.getByRole('heading', { name: 'Round 1' }).waitFor({ timeout: 2000 });
+  assert.equal(new URL(page.url()).searchParams.get('rec'), 'recording-0');
+  assert.equal(await browserPanel.getByRole('status').textContent(), 'Loading recording');
+  assert.equal(await tiles.count(), 20);
+  await browserPanel.getByRole('button', { name: 'Back', exact: true }).click();
+  await firstRecording.waitFor();
+  assert.equal(await firstRecording.evaluate(link => link === document.activeElement), true);
+  releaseDetail();
+  holdDetail = null;
+  await page.goForward();
+  await browserPanel.getByRole('heading', { name: 'Round 1' }).waitFor();
   await page.goBack();
-  await page.waitForFunction(() => !window.feed.state.filter.uploader && !window.feed.state.loading);
-  assert.equal(await stack.locator('.rf-uploader-count').textContent(), '5 recordings');
+  await firstRecording.waitFor();
+  await page.keyboard.press('Escape');
+  await browserPanel.waitFor({ state: 'hidden' });
+  assert.equal(await stack.evaluate(tile => tile === document.activeElement), true);
 
   // Keep the exact position even during a failed request, then retry in place.
   const more = page.getByRole('button', { name: 'Show more' });
@@ -111,9 +135,21 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.closest('[data-feed-key]')?.dataset.feedKey), 'recording-24');
   assert.equal(await tiles.count(), 35);
   assert.equal(await stack.locator('.rf-uploader-count').textContent(), '6 recordings');
+  assert.equal(await page.locator('.rf-week [data-feed-key="recording-26"]').count(), 1);
   assert.ok(Math.abs(await scrollTop() - before) < 5);
 
   // The individual view survives a reload and a fresh page in this context.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const olderLink = page.locator('[data-feed-key="recording-26"] a.rf-name');
+  await olderLink.scrollIntoViewIfNeeded();
+  const olderScroll = await scrollTop();
+  await olderLink.click();
+  await browserPanel.waitFor();
+  assert.equal(await browserPanel.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+  await page.goBack();
+  await browserPanel.waitFor({ state: 'hidden' });
+  assert.equal(await scrollTop(), olderScroll);
+  assert.equal(await olderLink.evaluate(link => link === document.activeElement), true);
   await page.getByRole('button', { name: 'Individual' }).click();
   assert.equal(await tiles.count(), 40);
   assert.equal(await stack.count(), 0);

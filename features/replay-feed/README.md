@@ -38,19 +38,17 @@ rest of the screen.
   shows a level before it loads. The mod's badge, the length, the title, level
   and game type and server, the uploader (with a link to their player page on
   bfstats.io beside the name, when the site has a player by it), views and age.
-- **By uploader** (2026-12-27), the default layout, collapses repeated uploads
-  from the same named player into a stack with a representative cover, uploader
-  name, and the number of recordings represented. A stack occupies its first
-  card's position in the chosen order (and week, on Newest); further loaded
-  pages add to the same stack. A round with multiple uploaders remains its own
-  merged card, and single uploads remain normal replay cards. Clicking a stack
-  opens the uploader-filtered feed, with its individual replay cards, including
-  uploads beyond the pages already loaded and their related Shorts. Server and
-  source filters are retained. **Individual** restores the existing card layout;
-  the `bfstats_replay_layout` first-party cookie remembers either selection for
-  a year. An uploader-filtered list is always individual without changing that
-  preference. The grouped count covers the loaded recordings in that stack,
-  not the uploader's entire history.
+- **By uploader** (2026-12-27), the default layout, collapses repeat uploads
+  by the same named player within the same Monday-to-Sunday UTC week. A stack
+  stays in the position of its first card and grows when later pages add
+  recordings from that week. Multi-uploader rounds and single uploads keep
+  their own cards. Clicking a stack opens just its recordings and related Shorts
+  in a panel over the feed. Recording details open in the same panel. The Back
+  button, browser Back, or Escape return to the previous view without losing
+  the feed's place. Transitions respect reduced motion. **Individual** restores
+  the old card layout; the first-party `bfstats_replay_layout` cookie remembers
+  the choice for a year. The uploader filter still lists that player's recordings
+  across weeks without changing the saved layout.
 - **Show more** leaves the existing cards and scroll position alone during the
   request and displays a spinner in the paging button. New pages preserve the
   visible card's position even when older uploads join stacks above it. Failed
