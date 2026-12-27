@@ -30,6 +30,11 @@ DOTNET_ROLL_FORWARD=Major \
 GameSignIn__VerificationUri=http://localhost:5173/link ./scripts/dev.sh
 ```
 
+- For Admin → Cron testing with the built-in development-bypass account, add
+  `Auth__AdminEmail=admin@bfstats.io` to the local launch environment. This is a
+  per-process development override, not a production setting or a database role edit.
+  [Recording stats backfill](features/recording-stats/backfill.md) supports repeat
+  runs that skip existing imports and confirmed per-recording replacement.
 - UI: http://localhost:5173/; game approval: http://localhost:5173/link.
 - API: http://localhost:9222/stats; readiness: `curl -fsS http://localhost:9222/health`
   and `curl -fsS -o /dev/null http://localhost:5173/`.
@@ -63,6 +68,48 @@ The equivalent manual steps below do not set the private-store path:
    npm run dev
    ```
     The UI will be available at http://localhost:5173/.
+
+### SQLite Browser (snapshot only)
+
+SQLite Browser is opt-in; the normal launcher does not start it. Never mount the
+live API database or its WAL/SHM files into Docker: Linux and macOS do not share
+SQLite's kernel locks, so a Linux reader can unlink sidecars still held by the
+host API. A healthy browser or API health endpoint does not establish DB health.
+
+From the repository root, create a consistent standalone snapshot **on the host**
+(no API restart needed for a healthy source). This reads the source without
+changing its journal settings; `VACUUM INTO` includes committed WAL data and
+produces a snapshot that needs no sidecars. It is not a raw file copy.
+
+```bash
+docker compose -f docker-compose.dev.yml stop sqlite-browser
+python3 - <<'PY'
+from contextlib import closing
+from pathlib import Path
+import os
+import sqlite3
+import tempfile
+
+folder = Path('.local/sqlite-browser').resolve()
+folder.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(dir=folder) as temporary:
+    snapshot = Path(temporary) / 'playertracker.db'
+    source = Path('api/playertracker.db').resolve().as_uri() + '?mode=ro'
+    with closing(sqlite3.connect(source, uri=True)) as database:
+        database.execute('VACUUM INTO ?', (str(snapshot),))
+    os.replace(snapshot, folder / 'playertracker.db')
+PY
+docker compose -f docker-compose.dev.yml --profile sqlite-browser up -d --no-deps --force-recreate sqlite-browser
+```
+
+Browse http://127.0.0.1:8082. Both the bind mount and sqlite-web are read-only;
+missing snapshots fail rather than creating directories or empty databases.
+Repeat the commands to refresh (the single-file mount must be recreated after
+replacement). The snapshot is disposable and can be stale; the private recording
+stats store remains separate. If the API already holds deleted WAL/SHM handles,
+stop the old live-mounted browser and restart the API under the stack owner's
+control before exporting; do not delete sidecars, change permissions or change
+live journal settings to work around it.
 
 ### Configuration
 

@@ -118,9 +118,25 @@ class ComposeHealthcheckTests(unittest.TestCase):
     def setUpClass(cls):
         result = subprocess.run(
             ["docker", "compose", "-f", str(REPO / "docker-compose.dev.yml"),
-             "config", "--format", "json"], cwd=REPO,
+             "--profile", "*", "config", "--format", "json"], cwd=REPO,
             capture_output=True, text=True, check=True)
         cls.services = json.loads(result.stdout)["services"]
+
+    def test_sqlite_browser_is_opt_in_and_reads_only_a_snapshot(self):
+        browser = self.services["sqlite-browser"]
+        self.assertEqual(browser.get("profiles"), ["sqlite-browser"])
+        self.assertEqual(len(browser["volumes"]), 1)
+        mount = browser["volumes"][0]
+        self.assertEqual(mount["type"], "bind")
+        self.assertEqual(Path(mount["source"]), REPO / ".local/sqlite-browser/playertracker.db")
+        self.assertEqual(mount["target"], "/data/playertracker.db")
+        self.assertTrue(mount.get("read_only"))
+        self.assertFalse(mount.get("bind", {}).get("create_host_path", True))
+        self.assertEqual(browser["ports"][0]["host_ip"], "127.0.0.1")
+        command = browser["command"][-1]
+        self.assertIn("sqlite_web /data/playertracker.db", command)
+        self.assertIn("--read-only", command)
+        self.assertNotIn("/data/playertracker.db-wal", command)
 
     def test_sqlite_browser_checks_ipv4_listener_with_get(self):
         self.assertEqual(self.services["sqlite-browser"]["healthcheck"]["test"], [

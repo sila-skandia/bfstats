@@ -68,8 +68,9 @@ services:
   sqlite-browser:
     image: alpine:latest
     container_name: bf1942-sqlite-browser
+    profiles: ["sqlite-browser"]
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     networks:
       - bf1942-dev
     command:
@@ -79,13 +80,15 @@ services:
         # Install Python and sqlite-web
         apk add --no-cache python3 py3-pip sqlite
         pip3 install sqlite-web --break-system-packages
-        # Start the web interface - database at /data/playertracker.db (from mounted api dir)
-        sqlite_web /data/playertracker.db --host 0.0.0.0 --port 8080
+        # Browse a standalone host-created snapshot, never the API's live WAL files.
+        sqlite_web /data/playertracker.db --host 0.0.0.0 --port 8080 --read-only --no-browser
     volumes:
-      # Mount api dir (not the file): bind-mounting a non-existent file makes Docker create
-      # a directory, which causes "mount a directory onto a file" on start. The DB is at
-      # ./api/playertracker.db; run the API first if it doesn't exist yet.
-      - ./api:/data
+      - type: bind
+        source: ./.local/sqlite-browser/playertracker.db
+        target: /data/playertracker.db
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080"]
       interval: 30s
