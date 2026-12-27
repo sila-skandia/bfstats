@@ -93,7 +93,7 @@ const LEVEL_SOURCE = /^(?:[^/]+\/)?levels\/([^/]+)\/(.*)$/;
 
 /**
  * The page's weapon table from a tree's `damage.json`: `Map<lower name, {
- * speed, projectile, radius, category, owner }>`, for `level`.
+ * speed, projectile, radius, category, owner, roundOfFire }>`, for `level`.
  *
  * A level that ships its own copy of a weapon's script (Kasserine Pass's
  * Sherman and Tiger guns) adds a second row of the same name, sourced from
@@ -129,6 +129,7 @@ export function weaponTableFrom(doc, level = null) {
       radius: Number.isFinite(w.radius) ? w.radius : null, category, owner: lower(w.owner),
       // The round's `timeToLive`, seconds: with its speed, how far it flies.
       life: w.timeToLive > 0 ? w.timeToLive : null,
+      roundOfFire: w.roundOfFire > 0 ? w.roundOfFire : null,
     });
   }
   return out;

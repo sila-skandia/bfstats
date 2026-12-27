@@ -20,6 +20,7 @@
 // boots are the bots' own footstep clock.
 
 import * as THREE from 'three';
+import { fireCycle } from './fire-timer.js';
 import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 import {
   aimAt, bodyAt, controlledAt, deathStance, hpAt, lateRiseAt, isReplicated, kitAt, latestIndex, lifeAt, lowerHeldByLod, nameAt, primaryWeaponFor, recordedDeath,
@@ -224,22 +225,21 @@ function hideDrawnWeapon(root) {
 const WARM_AT_ONCE = 10;
 
 /**
- * Stamp each recorded round with `nextIn`, the seconds to the same soldier's
- * next round of the same weapon (Infinity for his last): what lets an
- * automatic weapon's Fire Loop run on through a burst instead of being
- * struck again for every round (`world-fire.js`). Once a file; `fires` is in
- * time order.
+ * Stamp each recorded round with `nextIn` when the next shot from the same
+ * shooter life fires the same weapon. The gap lets the Fire Loop run through
+ * a burst (`world-fire.js`). `fires` is in time order.
  */
 export function linkNextRounds(fires) {
   if (!fires?.length || fires.linkedNext) return;
   const next = new Map();
   for (let i = fires.length - 1; i >= 0; i--) {
     const f = fires[i];
-    if (f.press || !f.weapon) continue;
-    const key = `${f.pid ?? f.nid}|${String(f.weapon).toLowerCase()}`;
+    if (f.press || f.feedOnly || !f.weapon) continue;
+    const key = f.nid == null ? `player:${f.pid}` : f.nid;
+    const weapon = f.weapon.toLowerCase();
     const later = next.get(key);
-    f.nextIn = later === undefined ? Infinity : Math.max(0, later - f.t);
-    next.set(key, f.t);
+    f.nextIn = later?.weapon === weapon ? Math.max(0, later.t - f.t) : Infinity;
+    next.set(key, { weapon, t: f.t });
   }
   Object.defineProperty(fires, 'linkedNext', { value: true });
 }
@@ -1630,7 +1630,7 @@ export class ReplaySoldiers {
    * the round from his weapon's own FireArms, and the report at the shooter.
    * `f` is the recording's shot: `pos` and `dir` in BF1942's frame.
    */
-  fire(pid, f, t) {
+  fire(pid, f, t, { seek = false } = {}) {
     const actor = this.actors.get(pid);
     if (!actor || actor.state.dead) return;
     // A v4 shot names the weapon; v3's names the soldier it came from, and
@@ -1654,7 +1654,15 @@ export class ReplaySoldiers {
       this.bodies?.botFired?.(actor, actor.recordedUpper);
     }
     const s = actor.state.soldier;
-    this.player.ctx.playWorldShot?.(weapon, s.x, s.y + 1.4, s.z, actor, { next: f.nextIn ?? Infinity });
+    const recordedRate = this.player.hud?.weaponTable()?.get(weapon?.toLowerCase())?.roundOfFire;
+    // Compare the gap to the quantized FireArms timer. Allow a small margin
+    // for recorder timestamp jitter.
+    const burstGap = recordedRate > 0 ? fireCycle(recordedRate) + 0.01 : null;
+    this.player.ctx.playWorldShot?.(weapon, s.x, s.y + 1.4, s.z, actor, {
+      next: seek ? Infinity : f.nextIn ?? Infinity,
+      burstGap,
+      rate: seek ? 0 : this.player.feedRate?.() ?? 1,
+    });
     // Watched through his eyes, the round leaves his eye and flashes at the
     // weapon in his hands (replay-viewmodel.js), not at his hidden body's.
     if (this.player.viewmodel?.fire(pid, weapon, f)) return;

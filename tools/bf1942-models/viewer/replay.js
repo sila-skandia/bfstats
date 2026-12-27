@@ -232,6 +232,7 @@ class ReplayPlayer {
     extra('the desertions', () => this.markDesertions());
     // His own HUD in first person: the crosshair, his health and ammo.
     this.hud = new ReplayHud(this);
+    this.hud.weaponTable();
     // Shot lines (the game's drawDebug), on where this browser left them.
     this.shotLines = new ReplayShotLines(this);
     try { if (localStorage.getItem(SHOT_LINES_KEY) === '1') this.shotLines.setOn(true); } catch { /* a private window */ }
@@ -1017,6 +1018,7 @@ class ReplayPlayer {
     this.ctx.quality?.hold?.();
     const guard = this.guard ??= new ReplayGuard();
     guard.run('the seek', () => {
+      this.ctx.playWorldShot?.releaseLoops?.();
       this.ctx.guns?.clear();
       this.shotLines?.clear();
       // A drag along the timeline seeks every frame it moves: its men are
@@ -1041,7 +1043,7 @@ class ReplayPlayer {
         const f = fires[i];
         const age = this.time - f.t;
         if (age < 0) break;
-        if (age <= SEEK_SHOT_WINDOW) guard.run('a recorded round', () => this.fireShot(f));
+        if (age <= SEEK_SHOT_WINDOW) guard.run('a recorded round', () => this.fireShot(f, { seek: true }));
       }
     }
     this.lastFiredTime = this.time;
@@ -1127,7 +1129,7 @@ class ReplayPlayer {
    * soldier's hand weapon. A v4 shot names its root object; a v3 press is the
    * recording player's own, fired from whatever he controlled then.
    */
-  fireShot(f) {
+  fireShot(f, opts) {
     if (f.feedOnly) return;
     const { rec } = this;
     let pid = f.pid ?? null;
@@ -1153,7 +1155,7 @@ class ReplayPlayer {
     if (this.focus) return;
     // On foot: a v3 press of the alternate trigger is the zoom, not a round.
     if (f.press && f.kind === 2) return;
-    if (pid !== null) this.soldiers?.fire(pid, f, f.t);
+    if (pid !== null) this.soldiers?.fire(pid, f, f.t, opts);
   }
 
   /** A recording player's ammo refilled at a depot at `t` (SpecialGameEvent
@@ -1201,7 +1203,11 @@ class ReplayPlayer {
     if (this.ctx.guns) this.ctx.guns.timeScale = rate;
     if (this.ctx.effects) this.ctx.effects.timeScale = rate;
     // The sound slows with the picture below 1x, as tape does (replay-slow-sound.js).
-    guard.run('the sound\'s pitch', () => setReplayRate(rate));
+    guard.run('the sound\'s pitch', () => {
+      setReplayRate(rate);
+      if (!rate && this.lastSoundRate) this.ctx.playWorldShot?.releaseLoops?.();
+      this.lastSoundRate = rate;
+    });
     guard.run('building the hulls', () => this.buildHulls(t, this.ui.scrubbing));
     guard.run('the rounds that struck a hull', () => this.noteRoundHits(t));
     guard.run('the shot lines', () => this.shotLines?.update(t));

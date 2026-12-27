@@ -526,6 +526,7 @@ export class EngineAudio {
     // after the patch it belonged to has been cut -- a level change or a
     // voice steal silencing this patch has to be the end of it, resume or not.
     this.pendingLoops.clear();
+    this.fireHeld = false;
     this.disarmPending();
   }
 
@@ -585,20 +586,26 @@ export class EngineAudio {
    * still owns, which is what makes that safe. The stack stops at the game's
    * `INSTANCES_PER_SAMPLE`, past which the oldest tail goes.
    *
-   * `lead`: seconds from now the patch starts, for a caller that knows when a
-   * sample must begin to follow the last without a gap or an overlap (a
-   * gun's Fire Loop carried across a burst, `world-fire.js`); the patch's
-   * clock counts from that start. `carry`: this start continues a loop the
-   * patch is already running, so its clock is not set back and a layer that
-   * waits on its `Time` gate (the Sten's near layer at one second) keeps the
-   * time it has earned.
+   * `held`: a replayed Fire Loop. Each layer loops at its own sample rate
+   * until the caller releases it, then finishes the cycle already playing.
    *
    * @returns {number} how many layers actually started.
    */
-  trigger(lead = 0, { carry = false } = {}) {
+  trigger({ held = false } = {}) {
     if (this.relatch) return this.#press();
     if (!this.started || this.disposed || this.released) return 0;
-    return this.#fire(lead, carry);
+    this.fireHeld = held;
+    return this.#fire();
+  }
+
+  releaseFireLoop() {
+    this.fireHeld = false;
+    for (const voice of this.voices) {
+      if (!voice.layer.loop && voice.source?.loop) {
+        if (voice.layer.stop === 'finishsample') voice.source.loop = false;
+        else voice.source.stop();
+      }
+    }
   }
 
   /**
@@ -625,10 +632,9 @@ export class EngineAudio {
     return this.voices.some(voice => voice.layer.loop && voice.targetGain > 0);
   }
 
-  #fire(lead = 0, carry = false) {
-    const ahead = lead > 0 ? lead : 0;
-    const now = this.ctx.currentTime + ahead;
-    if (!carry) this.elapsed = ahead > 0 ? -ahead : 0;
+  #fire() {
+    const now = this.ctx.currentTime;
+    this.elapsed = 0;
     // A fresh alternate and a fresh pitch offset per round: `randomStartPitch`
     // is rolled once per *play* in the engine, and a one-shot voice that kept
     // the offset it was built with would give every ricochet in a burst the
@@ -706,6 +712,7 @@ export class EngineAudio {
     // A loop starts at a random point in its own buffer; a one-shot has to
     // start at its beginning or the starter cough loses its transient.
     const offset = source.loop ? Math.random() * voice.buffer.duration : 0;
+    if (this.fireHeld) source.loop = true;
     try {
       source.start(when, offset);
     } catch (_) {
@@ -713,7 +720,7 @@ export class EngineAudio {
     }
     voice.source = source;
     this.live.add(source);
-    if (!source.loop) {
+    if (!voice.layer.loop) {
       // The buffer's instance pool (`sample-instances.js`, ledger SND-38):
       // eight plays of one sample across every patch on the page, and a
       // ninth takes the one that started longest ago, whoever's it is.

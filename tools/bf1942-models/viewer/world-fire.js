@@ -10,12 +10,10 @@
 // So this module plays the patch the way `vehicle-audio.js` plays a tank's
 // coax: `loadEngineAudio` over the `layers` `extract_weapon_sounds` now ships
 // beside the first-person pick, one pooled slot per weapon, spatialised at the
-// shooter. The one twist is `loop: false` on every layer. A Fire Loop patch is
-// authored as a held trigger's continuous rattle; `EngineAudio.trigger` skips
-// loops on purpose (a gun's one-shots belong to a round). A bystander hears
-// rounds, so each layer is forced to one cycle and every `play` is one
-// `trigger` — the near and far samples still hand over on their Distance
-// ramps, which is the whole point of shipping them.
+// shooter. Normally each Fire Loop layer plays one cycle per round. A
+// recorded burst holds its Fire Loop across the rounds and each layer
+// repeats at its own sample length, with the final cycle finishing on
+// release. Both use the distance curves of the authored patch.
 //
 // A manifest from before `layers` existed gets a single-layer patch built from
 // its first-person pick plus a stand-in Distance ramp (see `FALLBACK_RAMP`).
@@ -59,16 +57,11 @@
 import { loadEngineAudio, loadLayerBuffers, WEAPON_HEADROOM, INSTANCES_PER_SAMPLE } from './engine-audio.js';
 import { currentPitch } from './replay-slow-sound.js';
 
-/** A burst's rounds are this close at most (seconds): a Fire Loop carried
- *  across them. A longer pause ends the burst. */
-const BURST_GAP = 0.5;
-/** How far ahead of a loop's end the next cycle is handed to the audio clock:
- *  two 60 Hz frames, so the round that arrives while the cycle plays has been
- *  handled by then and the decision is taken as late as it can be. */
-const CHAIN_LOOKAHEAD = 0.03;
-/** The trigger counts as held at a cycle's end when the next round is due no
- *  more than this long before it: a round a frame late has not arrived yet. */
-const CHAIN_SLACK = 0.05;
+/** Maximum frame uncertainty when a recording has no weapon rate and
+ *  the sample length is the only timing reference. */
+const LOOP_FALLBACK_SLACK = 0.03;
+/** A queued recorded round may arrive a frame late on a busy page. */
+const LOOP_EVENT_SLACK = 0.05;
 
 /**
  * A stand-in `Volume <- Distance` for a manifest with no `layers`.
@@ -125,6 +118,7 @@ class Slot {
   constructor(audio) {
     this.audio = audio;
     this.busyUntil = 0;
+    this.loopUntil = null;
     // Seconds of the patch's own clock since its last trigger, and the
     // length its hold is on that clock (`update`).
     this.age = 0;
@@ -185,7 +179,7 @@ export class WorldFire {
         minDistance: 2,
         priority: 0,
         trigger: null,
-        stop: null,
+        stop: spec.loop ? 'finishsample' : null,
         stereo: false,
         doppler: true,
         randomStartPitch: spec.randomStartPitch ?? null,
@@ -304,8 +298,8 @@ export class WorldFire {
       let cycle = 0;
       let tail = 0;
       let gate = 0;
-      // The shortest a cycle ever plays, for the loop that is carried across
-      // a burst: the shortest layer at its highest start pitch.
+      // Legacy weapon tables may lack a fire rate. For those, the shortest
+      // layer at its highest pitch remains a conservative burst threshold.
       let period = Infinity;
       for (const layer of layers) {
         const down = layer.randomStartPitch?.[1] ?? 0;
@@ -343,30 +337,26 @@ export class WorldFire {
    * weapon is silent and every one after it is not. `prime` ahead of the
    * fight when the shooter's weapon is already known.
    */
-  play(name, position, owner = null, { next = null } = {}) {
+  play(name, position, owner = null, { next = null, burstGap = null, rate = 1 } = {}) {
     if (this.disposed || !name) return false;
     const entry = this.weapons.get(String(name).toLowerCase());
     if (!entry) return false;
     this.shots += 1;
     const now = this.now();
-    // Only the replay knows the seconds to this shooter's next round
-    // (Infinity for none). In slow motion the audio clock and recording run
-    // at different rates, so let the events themselves start each cycle.
-    const replayLoop = entry.loopPatch && entry.period > 0 && next !== null && owner != null;
+    const replayLoop = entry.loopPatch && next !== null && owner != null;
     const pitch = replayLoop ? currentPitch() : 1;
-    // Join adjacent cycles only when the next recorded round falls within
-    // the audio scheduler's lookahead of this cycle ending. Carrying every
-    // gap under half a second played 27 reports for 17 rounds on Berlin:
-    // the 83 ms loop lapped the recording's 133 ms spacing, and separate
-    // taps sounded like a continuous burst. Let short samples play out and
-    // wait for the next event. A close fit (Sten) still plays gaplessly.
-    const hold = replayLoop && pitch === 1 && next <= BURST_GAP && next <= entry.period + CHAIN_LOOKAHEAD;
-    if (replayLoop && pitch === 1) {
-      const going = entry.slots.find(s => s.owner === owner && s.chainEnd !== undefined);
-      if (going && now < going.chainEnd - 1e-3) {
-        if (position) { going._pos.x = position.x; going._pos.y = position.y; going._pos.z = position.z; }
-        if (hold) going.heldUntil = now + next;
-        else going.chainEnd = undefined;
+    const maxGap = burstGap ?? (entry.period ? entry.period + LOOP_FALLBACK_SLACK : 0);
+    const hold = replayLoop && rate > 0 && next <= maxGap;
+    const loopUntil = hold ? now + next / rate + LOOP_EVENT_SLACK : null;
+    if (replayLoop) {
+      const going = entry.slots.find(s => s.owner === owner && s.loopUntil !== null);
+      if (going && now <= going.loopUntil) {
+        if (position) Object.assign(going._pos, position);
+        going.loopUntil = loopUntil;
+        if (!hold) going.audio.releaseFireLoop();
+        going.age = 0;
+        going.holdFor = entry.hold / pitch;
+        going.busyUntil = (loopUntil ?? now) + going.holdFor;
         return true;
       }
     }
@@ -397,7 +387,10 @@ export class WorldFire {
         this.stolen += 1;
       }
     }
-    if (slot.owner !== owner) slot.chainEnd = undefined;
+    if (slot.loopUntil !== null) {
+      slot.audio.silence();
+      slot.loopUntil = null;
+    }
     slot.owner = owner;
     const listener = this.getListener?.();
     if (!listener) return false;
@@ -415,24 +408,16 @@ export class WorldFire {
       listenerForward: this.listenerForward,
       snap: true,
     });
-    const started = slot.audio.trigger();
+    const started = slot.audio.trigger({ held: hold });
     slot.armed = true;
     slot.lastAt = now;
     // Held while the round sounds (the header): a Fire Loop patch for one
     // cycle, so the shooter's next round takes the same slot; anything else
     // for a second, enough to keep a report's tail from being stolen.
     slot.holdFor = (entry.hold ?? ONE_SHOT_HOLD + (entry.delay || 0)) / pitch;
-    slot.busyUntil = now + slot.holdFor;
+    slot.loopUntil = loopUntil;
+    slot.busyUntil = (loopUntil ?? now) + slot.holdFor;
     slot.age = 0;
-    // The loop goes on from where this cycle ends while the trigger is held,
-    // which the next round's arrival (or the caller's word that none comes)
-    // says: `update` hands each next cycle to the audio clock.
-    if (hold) {
-      slot.chainEnd = now + entry.period;
-      slot.heldUntil = now + next;
-    } else {
-      slot.chainEnd = undefined;
-    }
     // Keep one spare for overlapping replay bursts. Waiting for another
     // shooter to need the slot loses that round while the slot is built
     // (Berlin, both players at 3541.695). Live fire still grows on demand.
@@ -442,32 +427,21 @@ export class WorldFire {
     return started > 0 || !!entry.sequence;
   }
 
-  /**
-   * A Fire Loop is one sample played over and over for as long as the trigger
-   * is held (`stop finishsample`: the cycle in flight plays out on release),
-   * whatever the weapon's own rate of fire. A round per cycle, as this played
-   * it, left a gap whenever the rounds were further apart than the sample
-   * (the Sten's 0.111 s loop against rounds 0.133 s apart: 22 ms of silence a
-   * round) and set each cycle's start by the frame the round was handled on.
-   * For rounds close enough to carry (see `play`), the next cycle is handed
-   * to the audio clock to begin exactly as the last ends.
-   */
-  #carry(entry, slot, now) {
-    if (slot.chainEnd === undefined) return;
-    if (now < slot.chainEnd - CHAIN_LOOKAHEAD) return;
-    if (!(slot.heldUntil >= slot.chainEnd - CHAIN_SLACK)) {
-      slot.chainEnd = undefined;
-      return;
+  /** Pause and seek end every held shot in this replay. */
+  releaseReplayLoops() {
+    const now = this.now();
+    for (const entry of this.weapons.values()) {
+      for (const slot of entry.slots) {
+        if (slot.loopUntil !== null) this.#releaseLoop(slot, now);
+      }
     }
-    // A stalled page begins again from now rather than catching up.
-    if (now - slot.chainEnd > entry.period) slot.chainEnd = now;
-    slot.audio.trigger(Math.max(0, slot.chainEnd - now), { carry: true });
-    slot.busyUntil = slot.chainEnd + (entry.hold ?? ONE_SHOT_HOLD);
+  }
+
+  #releaseLoop(slot, now) {
+    slot.audio.releaseFireLoop();
+    slot.loopUntil = null;
     slot.age = 0;
-    slot.holdFor = entry.hold ?? ONE_SHOT_HOLD;
-    slot.lastAt = now;
-    slot.armed = true;
-    slot.chainEnd += entry.period;
+    slot.busyUntil = now + slot.holdFor;
   }
 
   /**
@@ -527,7 +501,7 @@ export class WorldFire {
     const now = this.now();
     for (const entry of this.weapons.values()) {
       for (const slot of entry.slots) {
-        this.#carry(entry, slot, now);
+        if (slot.loopUntil !== null && now > slot.loopUntil) this.#releaseLoop(slot, now);
         slot.age += dt > 0 ? dt : 0;
         // A hold covers its patch's last gate, so a load still armed past it
         // was never heard (the listener stood outside its band: a reload's

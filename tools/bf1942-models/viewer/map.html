@@ -4511,6 +4511,7 @@ replayController = createReplayController({
   packHum: (id, template, at, age) => pageAudio.packHum(id, template, at, age),
   playWorldShot: Object.assign((weapon, x, y, z, owner, opts) => pageAudio.playWorldShot(weapon, x, y, z, owner, opts), {
     prime: (weapon, opts) => pageAudio.playWorldShot.prime?.(weapon, opts) ?? Promise.resolve(null),
+    releaseLoops: () => pageAudio.worldFire?.releaseReplayLoops(),
   }),
   // A replayed soldier's magazine change: his weapon's Reload slot, at him
   // (SND-17), as the page's own bots play it (replay-bodies.js `place`).

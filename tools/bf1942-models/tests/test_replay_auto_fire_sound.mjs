@@ -203,9 +203,9 @@ async function liveBurst() {
   assert.ok(rate > 9 && rate < 11, `the replay's rate of fire is the recording's: ${rate.toFixed(2)} a second`);
 }
 
-// Berlin q8uwcxrjcg, two taps and a sustained burst. The short loop can fit
-// several cycles between taps or lap the recorded rounds within a burst.
-// Count the audible layer's starts through the replay's own fire callback.
+// Berlin q8uwcxrjcg: two separate taps and a sustained MP40 burst.
+// The sustained burst plays on the sound's loop, even though its sample is
+// shorter than the recorded interval. The taps each get one cycle.
 {
   const times = [3254.890, 3255.290, 3383.855, 3383.989, 3384.122, 3384.255, 3384.389];
   const fires = times.map(t => ({ t, pid: 0, weapon: 'Mp40' }));
@@ -226,7 +226,10 @@ async function liveBurst() {
   const playWorldShot = (name, x, y, z, owner, opts) => world.play(name, { x, y, z }, owner, opts);
   playWorldShot.prime = name => world.prime(name);
   const soldiers = {
-    player: { ctx: { playWorldShot }, rec: { fires }, viewmodel: { fire: () => true } },
+    player: {
+      ctx: { playWorldShot }, rec: { fires, sampleHz: 30 }, viewmodel: { fire: () => true },
+      hud: { weaponTable: () => new Map([['mp40', { roundOfFire: 9 }]]) },
+    },
     actors: new Map([[0, actor], [1, { ...actor }]]),
   };
   ReplaySoldiers.prototype.primeReports.call(soldiers);
@@ -238,10 +241,12 @@ async function liveBurst() {
       world.update(1 / 60, { x: 0, y: 0, z: 0 });
     }
   }
-  const starts = ctx.sources.filter(s => s.buffer.file === 'mp40mlp.mp3').map(s => s.when);
-  assert.equal(starts.length, times.length, 'one report per recorded round, none between separate taps');
-  starts.forEach((t, i) => assert.ok(Math.abs(t - times[i]) <= 1 / 60 + 1e-6,
-    `report ${i} follows its recorded round within a frame: ${t} vs ${times[i]}`));
+  const starts = ctx.sources.filter(s => s.buffer.file === 'mp40mlp.mp3');
+  assert.equal(starts.length, 3, 'two reports for the taps and one uninterrupted loop for the burst');
+  assert.deepEqual(starts.map(s => s.looped), [false, false, true]);
+  starts.forEach((source, i) => assert.ok(Math.abs(source.when - times[i]) <= 1 / 60 + 1e-6,
+    `report ${i} follows its initial recorded round within a frame: ${source.when} vs ${times[i]}`));
+  assert.equal(starts.at(-1).loop, false, 'the last recorded round releases the sound to finish its cycle');
 
   // The same two players fired the same weapon at exactly the same moment.
   await settle(2);
@@ -257,6 +262,22 @@ async function liveBurst() {
   world.update(0.1, { x: 0, y: 0, z: 0 });
   assert.equal(world.liveShots(), 0, 'both slots are free once the slowed samples finish');
   setReplayRate(1);
+
+  const at = { x: 20, y: 0, z: 0 };
+  const play = owner => world.play('Mp40', at, owner, { next: 0.133, burstGap: 0.14 });
+  clock.t += 0.1;
+  assert.ok(play(actor), 'a new burst can play');
+  assert.equal(ctx.sources.at(-1).loop, true);
+  world.releaseReplayLoops();
+  assert.equal(ctx.sources.at(-1).loop, false, 'pause and seek release a held loop');
+
+  clock.t += 0.2;
+  assert.ok(play(actor), 'the resumed epoch can start another burst');
+  assert.equal(ctx.sources.at(-1).loop, true);
+  clock.t += 0.25;
+  world.update(0.25, { x: 0, y: 0, z: 0 });
+  assert.equal(ctx.sources.at(-1).loop, false, 'a missing next event releases a held loop');
+
   world.dispose();
 }
 
@@ -306,7 +327,7 @@ async function liveBurst() {
       fire.update(1 / fps, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
       await settle(2);
     }
-    const plays = ctx.sources.filter(s => !s.looped).map(s => ({ from: s.when, to: s.when + STEN_CYCLE }));
+    const plays = ctx.sources.map(s => ({ from: s.when, to: s.when + STEN_CYCLE, looped: s.looped, released: !s.loop }));
     fire.dispose();
     return plays;
   }
@@ -315,26 +336,12 @@ async function liveBurst() {
   const worstStruck = Math.max(...struck.slice(1).map((p, i) => p.from - struck[i].to));
   assert.ok(worstStruck > 0.015, `struck once a round the cycles leave a gap: ${worstStruck.toFixed(3)} s`);
 
-  const carried = await stenBurst(true);
-  for (let i = 1; i < carried.length; i++) {
-    const gap = carried[i].from - carried[i - 1].to;
-    assert.ok(Math.abs(gap) < 1e-6, `cycle ${i} begins as the last ends: ${gap.toFixed(4)} s`);
+  for (const fps of [60, 30]) {
+    const carried = await stenBurst(true, fps);
+    assert.equal(carried.length, 1, `one uninterrupted buffer at ${fps} fps`);
+    assert.equal(carried[0].looped, true, 'begins on the loop');
+    assert.equal(carried[0].released, true, 'last round releases it to finish its cycle');
   }
-  // A slow page (30 frames a second) still leaves no gap longer than a frame.
-  const slow = await stenBurst(true, 30);
-  for (let i = 1; i < slow.length; i++) {
-    const gap = slow[i].from - slow[i - 1].to;
-    assert.ok(gap <= 1 / 30 + 1e-6 && gap > -STEN_CYCLE / 2, `at 30 fps cycle ${i}: ${gap.toFixed(4)} s`);
-  }
-  // The loop does not run on past the trigger: the last round's cycle is the
-  // last, give or take the one that was already scheduled when it arrived.
-  const lastRound = ROUNDS.at(-1);
-  assert.ok(carried.at(-1).from <= lastRound + 1e-3 + STEN_CYCLE,
-    `no cycle starts a cycle after the last round: ${carried.at(-1).from.toFixed(3)} vs ${lastRound.toFixed(3)}`);
-  assert.ok(carried.at(-1).to >= lastRound, 'and the last round is covered');
-  // Its rate is the loop's, as in the game (one cycle each 0.111 s).
-  const span = carried.at(-1).from - carried[0].from;
-  assert.ok(Math.abs(span / (carried.length - 1) - STEN_CYCLE) < 1e-6, 'one cycle a loop length');
 }
 
 console.log('replay automatic fire sound: all assertions passed');
