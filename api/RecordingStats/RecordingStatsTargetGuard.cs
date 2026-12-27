@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
@@ -12,14 +13,23 @@ namespace api.RecordingStats;
 internal sealed class RecordingStatsTargetGuard : DbConnectionInterceptor
 {
     internal static readonly RecordingStatsTargetGuard Instance = new();
-    private static readonly ConditionalWeakTable<DbConnection, object> Validated = new();
+    private static readonly ConditionalWeakTable<DbConnection, ValidationState> ValidationStates = new();
+
+    private sealed class ValidationState
+    {
+        // EF connection interceptors do not observe closes/reopens performed by an external owner.
+        internal ValidationState(DbConnection connection) => connection.StateChange += (_, _) => IsValidated = false;
+        internal bool IsValidated { get; set; }
+    }
 
     internal static void Validate(DbConnection connection, DbContext context, bool reopened = false)
     {
-        if (!reopened && Validated.TryGetValue(connection, out _)) return;
         CheckPath(connection);
+        var state = ValidationStates.GetValue(connection, static c => new ValidationState(c));
+        if (!reopened && state.IsValidated && connection.State == ConnectionState.Open) return;
+        state.IsValidated = false;
         CheckSchema(connection, context);
-        _ = Validated.GetOrCreateValue(connection);
+        state.IsValidated = connection.State == ConnectionState.Open;
     }
 
     public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)

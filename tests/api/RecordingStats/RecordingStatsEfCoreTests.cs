@@ -79,6 +79,78 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
         Assert.Equal(before, await File.ReadAllBytesAsync(Database));
     }
 
+    [Theory]
+    [InlineData("misnamed-primary", false, false)]
+    [InlineData("misnamed-primary", true, false)]
+    [InlineData("primary-name", false, false)]
+    [InlineData("primary-name", true, false)]
+    [InlineData("same-path-replacement", false, false)]
+    [InlineData("same-path-replacement", true, false)]
+    [InlineData("misnamed-primary", false, true)]
+    [InlineData("misnamed-primary", true, true)]
+    [InlineData("primary-name", false, true)]
+    [InlineData("primary-name", true, true)]
+    [InlineData("same-path-replacement", false, true)]
+    [InlineData("same-path-replacement", true, true)]
+    public async Task Retargeted_or_replaced_externally_opened_connection_is_rejected_before_any_write(string target, bool async, bool migrate)
+    {
+        Directory.CreateDirectory(directory);
+        await using var connection = new SqliteConnection($"Data Source={Database};Pooling=False");
+        await connection.OpenAsync();
+        await using (var validated = new RecordingStatsDbContext(new DbContextOptionsBuilder<RecordingStatsDbContext>().UseSqlite(connection).Options))
+        {
+            await validated.Database.MigrateAsync();
+            Assert.Single(await validated.Database.GetAppliedMigrationsAsync());
+            Assert.Same(connection, validated.Database.GetDbConnection());
+            await validated.Database.ExecuteSqlRawAsync("SELECT 1");
+        }
+        Assert.Equal(System.Data.ConnectionState.Open, connection.State);
+
+        // The external owner closes/reopens the same object, outside EF's connection interceptors.
+        await connection.CloseAsync();
+        var path = target switch
+        {
+            "primary-name" => Path.Combine(directory, "playertracker.db"),
+            "same-path-replacement" => Database,
+            _ => Path.Combine(directory, "looks-like-side.db")
+        };
+        if (target == "same-path-replacement") File.Delete(path);
+        await using (var seed = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await seed.OpenAsync();
+            using var command = seed.CreateCommand();
+            // The primary filename is forbidden even when its schema would otherwise be allowed.
+#pragma warning disable CA2100 // Fixed synthetic schemas selected only by inline test data.
+            command.CommandText = target == "primary-name"
+                ? "CREATE TABLE __EFMigrationsHistory(MigrationId TEXT PRIMARY KEY,ProductVersion TEXT NOT NULL)"
+                : "CREATE TABLE Players(Id INTEGER PRIMARY KEY,Name TEXT); INSERT INTO Players VALUES(1,'do-not-touch')";
+#pragma warning restore CA2100
+            await command.ExecuteNonQueryAsync();
+        }
+        var before = await File.ReadAllBytesAsync(path);
+        connection.ConnectionString = $"Data Source={path};Pooling=False";
+        await connection.OpenAsync();
+        await using var context = new RecordingStatsDbContext(new DbContextOptionsBuilder<RecordingStatsDbContext>().UseSqlite(connection).Options);
+        Exception? error;
+#pragma warning disable CA1849 // Exercise both synchronous and asynchronous migration/command interception.
+        if (migrate)
+        {
+            if (async) error = await Record.ExceptionAsync(() => context.Database.MigrateAsync());
+            else error = Record.Exception(() => context.Database.Migrate());
+        }
+        else
+        {
+            if (async) error = await Record.ExceptionAsync(() => context.Database.ExecuteSqlRawAsync("CREATE TABLE must_not_be_created(Id INTEGER)"));
+            else error = Record.Exception(() => context.Database.ExecuteSqlRaw("CREATE TABLE must_not_be_created(Id INTEGER)"));
+        }
+#pragma warning restore CA1849
+        Assert.Equal(before, await File.ReadAllBytesAsync(path));
+        Assert.IsType<InvalidOperationException>(error);
+        Assert.Contains("recording-stats", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(path + "-wal"));
+        Assert.False(File.Exists(path + "-journal"));
+    }
+
     [Fact]
     public async Task Model_has_only_side_entities_no_pending_changes_and_generated_migration_reruns_are_noops()
     {
