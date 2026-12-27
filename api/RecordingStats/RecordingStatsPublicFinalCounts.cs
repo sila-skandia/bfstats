@@ -22,6 +22,14 @@ internal sealed class RecordingPublicFinalAccumulator
         }
     }
 
+    public void InvalidateIdentity()
+    {
+        fired = hit = destroyed = pairedFired = pairedHit = 0;
+        paired = 0;
+        completeFired = completeHit = completeDestroyed = false;
+        missingScope = true;
+    }
+
     public void Add(RecordingPublicFinalAccumulator other)
     {
         checked

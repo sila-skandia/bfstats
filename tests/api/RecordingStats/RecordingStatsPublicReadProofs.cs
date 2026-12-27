@@ -25,7 +25,7 @@ public sealed partial class RecordingStatsPublicReadTests
             Assert.True(disabled.Headers.CacheControl?.NoStore);
         }
         settings.Path = Database;
-        await Save([new(0, "capture", 1, PlayerName: "Raw")]);
+        await Save([Event(0, "capture", 1, PlayerName: "Raw")]);
         await using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Database, Pooling = false }.ToString());
         await db.OpenAsync();
         using var cmd = db.CreateCommand();
@@ -55,7 +55,7 @@ public sealed partial class RecordingStatsPublicReadTests
     [Fact]
     public async Task Public_JSON_is_an_explicit_allowlist_and_identical_public_replacement_preserves_pagination_revision()
     {
-        RecordingObservation[] observations = [new(0, "kill", 1, 1, " Raw ", 2, "Other", " W ",
+        RecordingObservation[] observations = [Event(0, "kill", 1, 1, " Raw ", 2, "Other", " W ",
             "{\"privateReceiptId\":\"secret\",\"rawObservation\":\"hidden\"}"), Tally(1, " Raw ", " W ", 1, 0, 10, 2, 1)];
         var id = await Save(observations, coverage: "round-end-observed-partial-coverage");
         var receipt = await store.GetAsync(id, 7, default);
@@ -160,7 +160,7 @@ public sealed partial class RecordingStatsPublicReadTests
     [Fact]
     public async Task Representative_SQL_plans_use_existing_player_victim_and_import_indexes()
     {
-        await Save([new(0, "kill", 1, PlayerName: "Raw", VictimName: "Other")]);
+        await Save([Event(0, "kill", 1, PlayerName: "Raw", VictimName: "Other")]);
         await using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Database, Pooling = false }.ToString());
         await db.OpenAsync();
         using var cmd = db.CreateCommand();
@@ -172,21 +172,28 @@ public sealed partial class RecordingStatsPublicReadTests
         output.WriteLine(string.Join('\n', details));
         Assert.Contains(details, p => p.Contains("SEARCH Observations USING INDEX IX_Observations_Player_Type_Weapon", StringComparison.Ordinal));
         Assert.Contains(details, p => p.Contains("SEARCH Observations USING INDEX IX_Observations_Victim_Type", StringComparison.Ordinal));
-        Assert.Contains(details, p => p.Contains("SEARCH a USING INDEX sqlite_autoindex_Observations_1 (ImportId=?)", StringComparison.Ordinal));
-        Assert.Contains(details, p => p.Contains("SEARCH i USING INDEX sqlite_autoindex_Imports_1 (Id=?)", StringComparison.Ordinal));
+        Assert.DoesNotContain(details, p => p.Contains("GROUP BY", StringComparison.Ordinal) || p.Contains("ORDER BY", StringComparison.Ordinal));
         await plan.DisposeAsync();
-        foreach (var sql in new[] { RecordingStatsPublicReader.EventSql, RecordingStatsPublicReader.FinalSql })
+        foreach (var sql in new[] { RecordingStatsPublicReader.ReceiptSql, RecordingStatsPublicReader.ValidationSql,
+            RecordingStatsPublicReader.EventSql, RecordingStatsPublicReader.FinalSql })
         {
 #pragma warning disable CA2100 // Actual constant production SQL, never user input.
             cmd.CommandText = "EXPLAIN QUERY PLAN " + sql;
 #pragma warning restore CA2100
             cmd.Parameters.Clear();
-            cmd.Parameters.AddWithValue("$player", "Raw"); cmd.Parameters.AddWithValue("$id", "selected-source");
+            cmd.Parameters.AddWithValue("$id", "selected-source");
+            if (sql != RecordingStatsPublicReader.ReceiptSql) cmd.Parameters.AddWithValue("$player", "Raw");
+            if (sql == RecordingStatsPublicReader.ValidationSql)
+            {
+                cmd.Parameters.AddWithValue("$round", "round-1"); cmd.Parameters.AddWithValue("$server", "canonical");
+            }
             using var selectedPlan = await cmd.ExecuteReaderAsync();
             var selectedDetails = new List<string>();
             while (await selectedPlan.ReadAsync()) selectedDetails.Add(selectedPlan.GetString(3));
             output.WriteLine(string.Join('\n', selectedDetails));
-            Assert.Contains(selectedDetails, p => p.Contains("SEARCH Observations USING INDEX sqlite_autoindex_Observations_1 (ImportId=?)", StringComparison.Ordinal));
+            var index = sql == RecordingStatsPublicReader.ReceiptSql ? "sqlite_autoindex_Imports_1 (Id=?)"
+                : "sqlite_autoindex_Observations_1 (ImportId=?)";
+            Assert.Contains(selectedDetails, p => p.Contains("SEARCH", StringComparison.Ordinal) && p.Contains(index, StringComparison.Ordinal));
         }
     }
 }

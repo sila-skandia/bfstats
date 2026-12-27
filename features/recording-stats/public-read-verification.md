@@ -4,24 +4,32 @@ Owned worktree: `hermes/recording-stats-player-reads`, based on `bc2f0a45f`. Onl
 
 ## Executed checks
 
-The target remains .NET 10; the installed runtime is .NET 11.0.0, intentionally selected with `DOTNET_ROLL_FORWARD=Major`. Outputs are isolated under this worktree's local `.artifacts/public-reads` (generated results are not committed).
+The target remains .NET 10; the installed runtime is .NET 11.0.0, intentionally selected with `DOTNET_ROLL_FORWARD=Major`. Outputs are isolated under this worktree's local `.artifacts/public-reads` (generated results are not committed). Set `UNREAL` to the sibling Unreal checkout containing the retained recording.
 
 ```sh
 DOTNET_ROLL_FORWARD=Major \
-BFSTATS_RECORDING_STATS_SAMPLE=/Users/dylan/projects/skandia/bfstats-unreal/unreal/Saved/Replays/replay_20261224-004143_bocage.ndjson \
+BFSTATS_RECORDING_STATS_SAMPLE="$UNREAL/unreal/Saved/Replays/replay_20261224-004143_bocage.ndjson" \
 dotnet test tests/api/api.tests.csproj \
   --artifacts-path .artifacts/public-reads \
   --filter FullyQualifiedName~api.tests.RecordingStats \
   --no-restore --logger 'console;verbosity=minimal' \
-  --logger 'trx;LogFileName=recording-stats.trx' \
+  --logger 'trx;LogFileName=recording-stats-corrected.trx' \
   --results-directory .artifacts/public-reads/results
 ```
 
-Result: **117 passed, 0 failed, 0 skipped**, including **49 public-read tests**. The local TRX contains both real-file tests and production-query-plan output. Standard analyzers run with warnings-as-errors; the only build warnings are existing Six Labors Debug-build licensing warnings. No baseline full-repository run was measured here; parent owns final full verification/integration.
+Corrected checkpoint result: **146 passed, 0 failed, 0 skipped**, including **78 public-read tests**. The public-read-only command was independently re-executed with `--filter FullyQualifiedName~RecordingStatsPublicReadTests --no-build --no-restore` and also returned **78 passed, 0 failed, 0 skipped**. This supersedes the initial f0ec52 checkpoint's 117/49 counts and incomplete validation/identity/work-bound assumptions. The local corrected TRX contains both real-file tests and production-query-plan output. Standard analyzers run with warnings-as-errors; the only build warnings are existing Six Labors Debug-build licensing warnings. No baseline full-repository run was measured here; parent owns final full verification/integration.
 
 Tracer RED/GREEN slices were actually executed: absent public route (404→200), cross-round representative reduction (0→expected counts), pagination revision (empty→public digest plus stale rejection), paired accuracy (unavailable→correct complete-pair aggregation), conflicting import-wide identity (incorrect winner→safe fallback), candidate bound before round filtering (200→422), malformed legacy scalar safety (including overflow/500→unavailable), opaque names (whitespace/encoded slash failures→exact round-trip), row bounds including unattributed events (200→422), explicit self-target/same-name roles, and empty revision validation. Subsequent regression matrices cover ranking/ties/erasure, cross-account/hash-different overlap, final-tally conflicts/PID generations/early exits, privacy allowlists, cancellation, disabled/busy reads, and anonymous middleware behavior while private GET/POST routes still require authentication.
 
 The HTTP tests start actual Kestrel on isolated loopback ephemeral ports, use the real MVC/auth middleware and `AddRecordingStats`, and use fresh real side-store SQLite files. Even an authenticated fallback policy does not close the explicitly anonymous reads. They do not start the full production Program.cs service graph; parent owns that integration check.
+
+## Review corrections: actual RED/GREEN proof
+
+* R1: the scalar-only/JSON-only actor, victim, weapon and timestamp mutations, historical flag, missing/invalid/self PIDs, capture fields, tally projection disagreements, and impossible named nullable-teamkill victim were first observed failing. They now produce unavailable/excluded evidence and round 404. Positive fixtures now explicitly construct valid recorder PIDs/victims; `Save` does not repair evidence. Bulk fixtures keep their JSON sequences/weapons consistent rather than bypassing validation.
+* R2: missing second-participant tallies, two complete tallies, PID-generation reuse, and different-weapon participant scopes first returned invented name-level accuracy. All four regressions now keep combat counts but return null standalone counts/ratio, zero paired contributions and partial coverage at weapon/player/summary levels. Unambiguous single-participant control data still returns fired 10, hit 2 and ratio 0.2. A separate unambiguous round remains additive; ambiguous groups never enter its numerator/denominator.
+* R3: dense 20,001-row exact-name queries first ignored each configured row/byte/VM/deadline limit (200), and discovery initially had receipt/JSON/group/order work ahead of the cap. They now return 422 for each real work limit. Candidate-overflow tests and exact production SQL plans verify separate bounded discovery before receipt validation. Oversized legacy private IDs first returned 200 and now return 422 without materializing the oversized ID. Two individually readable rounds exceed a shared cumulative row budget when combined. Native SDK tests execute long real recursive SQLite statements and observe **SQLITE_INTERRUPT (9)** for both VM and 1 ms deadline limits, translate to 422, dispose the progress hook, and successfully execute a fresh `SELECT 1` on that connection. There is no detached/background native query.
+
+The installed Microsoft.Data.Sqlite exposes `Handle`; installed SQLitePCLRaw exposes `sqlite3_progress_handler`. The code uses that established provider API, with no new package or native P/Invoke. Its callback never throws across the native boundary and is unregistered before the nonpooled connection is disposed.
 
 ## Actual Bocage evidence (not fabricated counts)
 
@@ -35,7 +43,7 @@ The HTTP tests start actual Kestrel on isolated loopback ephemeral ports, use th
 
 ## Actual production SQL plans
 
-The tests run `EXPLAIN QUERY PLAN` against the exact production constants, not a similar query. Candidate discovery searches `IX_Observations_Player_Type_Weapon (PlayerName=?)` and `IX_Observations_Victim_Type (VictimName=?)`; normalized row lookup searches `sqlite_autoindex_Observations_1 (ImportId=? AND Sequence=?)`; import lookup searches `sqlite_autoindex_Imports_1 (Id=?)`; import-wide consistency and selected-source events/tallies search `sqlite_autoindex_Observations_1 (ImportId=?)`. SQLite uses bounded-query temporary B-trees for UNION/grouping/ordering. No new schema/index migration was needed.
+The tests run `EXPLAIN QUERY PLAN` against all five exact production query constants, not similar queries. The corrected streaming DISTINCT candidate discovery searches `IX_Observations_Player_Type_Weapon (PlayerName=?)` and `IX_Observations_Victim_Type (VictimName=?)`, with no receipt join, GROUP BY or ORDER BY ahead of the cap. A bounded distinct-set temporary B-tree is permitted; dense duplicate scans are bounded by the native VM/deadline budget. Separate import metadata lookup searches `sqlite_autoindex_Imports_1 (Id=?)`; bounded import-wide validation and selected-source events/tallies search `sqlite_autoindex_Observations_1 (ImportId=?)`. No new schema/index migration was needed.
 
 ## Integration boundaries
 

@@ -64,6 +64,18 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     private static string Player(string name) => "/stats/recording-stats/players/" + Uri.EscapeDataString(name);
     private static string Round(string name, string round = "round-1") => "/stats/recording-stats/rounds/" + Uri.EscapeDataString(round) + "/players/" + Uri.EscapeDataString(name);
 
+    // Explicit parser-valid fixture builder; Save never repairs evidence. Null names still have real recorder PIDs.
+    private static RecordingObservation Event(int sequence, string kind, double time, int? Pid = null,
+        string? PlayerName = null, int? VictimPid = null, string? VictimName = null, string? Weapon = null,
+        string EvidenceJson = "{}", int Generation = 0)
+    {
+        static int Identity(string? name) => name is "Other" or "Another" ? 2 : name == "Third" ? 3 : 1;
+        var actor = Pid ?? (PlayerName is null && VictimName is not null ? 2 : Identity(PlayerName));
+        var victim = VictimPid ?? (kind == "kill" || VictimName is not null
+            ? VictimName is null ? actor == 1 ? 2 : 1 : Identity(VictimName) : null);
+        return new(sequence, kind, time, actor, PlayerName, victim, VictimName, Weapon, EvidenceJson, Generation: Generation);
+    }
+
     private async Task<string> Save(RecordingObservation[] rows, string round = "round-1", int user = 7,
         double duration = 100, string coverage = "closed-file-partial-round", int seconds = 0)
     {
@@ -78,15 +90,15 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     [Fact]
     public async Task Distinct_rounds_add_but_overlap_cross_account_and_hash_different_sources_use_one_entire_representative()
     {
-        RecordingObservation[] original = [new(0, "kill", 1, PlayerName: " Raw ", VictimName: "Other", Weapon: "Mp40"),
-            new(1, "kill", 2, PlayerName: "Other", VictimName: " Raw ", Weapon: "Rifle"),
-            new(2, "teamkill", 3, PlayerName: " Raw ", Weapon: null),
-            new(3, "teamkill", 4, PlayerName: "Other", VictimName: " Raw ", Weapon: "Rifle"),
-            new(4, "capture", 5, PlayerName: " Raw ")];
+        RecordingObservation[] original = [Event(0, "kill", 1, PlayerName: " Raw ", VictimName: "Other", Weapon: "Mp40"),
+            Event(1, "kill", 2, PlayerName: "Other", VictimName: " Raw ", Weapon: "Rifle"),
+            Event(2, "teamkill", 3, PlayerName: " Raw ", Weapon: null),
+            Event(3, "teamkill", 4, PlayerName: "Other", VictimName: " Raw ", Weapon: "Rifle"),
+            Event(4, "capture", 5, PlayerName: " Raw ")];
         await Save(original);
         await Save(original, user: 8, seconds: 1);
-        await Save([new(0, "kill", 1, PlayerName: " Raw ", VictimName: "Third")], duration: 10);
-        await Save([new(0, "kill", 1, PlayerName: " Raw ", VictimName: null, Weapon: null)], "round-2");
+        await Save([Event(0, "kill", 1, PlayerName: " Raw ", VictimName: "Third")], duration: 10);
+        await Save([Event(0, "kill", 1, PlayerName: " Raw ", VictimName: null, Weapon: null)], "round-2");
         var result = await Get(Player(" Raw "));
         Assert.Equal(2, result.GetProperty("roundCount").GetInt32());
         var metrics = result.GetProperty("metrics");
@@ -110,9 +122,9 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     [Fact]
     public async Task Pagination_is_bounded_deterministic_and_rejects_missing_or_stale_public_projection_revision()
     {
-        await Save([new(2, "kill", 1, PlayerName: "Raw", VictimName: "Other"),
-            new(5, "kill", 2, PlayerName: "Raw", VictimName: "Other"),
-            new(9, "capture", 3, PlayerName: "Raw")]);
+        await Save([Event(2, "kill", 1, PlayerName: "Raw", VictimName: "Other"),
+            Event(5, "kill", 2, PlayerName: "Raw", VictimName: "Other"),
+            Event(9, "capture", 3, PlayerName: "Raw")]);
         var first = await Get(Round("Raw") + "?take=1");
         var revision = first.GetProperty("revision").GetString();
         Assert.Matches("^[0-9a-f]{64}$", revision!);
@@ -124,7 +136,7 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
         Assert.Equal(JsonValueKind.Null, second.GetProperty("nextAfter").ValueKind);
         using var missing = await client.GetAsync(Round("Raw") + "?after=2");
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
-        await Save([new(0, "capture", 1, PlayerName: "Raw")], user: 8, duration: 200);
+        await Save([Event(0, "capture", 1, PlayerName: "Raw")], user: 8, duration: 200);
         using var stale = await client.GetAsync(Round("Raw") + "?after=2&revision=" + revision);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         Assert.NotEqual(revision, (await Get(Round("Raw"))).GetProperty("revision").GetString());
@@ -144,7 +156,7 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
 
     private static RecordingObservation Tally(int sequence, string player, string weapon, int pid, int generation,
         int? fired, int? hit, int? destroyed = null, bool conflicting = false, string scope = "round-end") =>
-        new(sequence, "weapon-totals", 90, pid, player, Weapon: weapon, Generation: generation,
+        Event(sequence, "weapon-totals", 90, pid, player, Weapon: weapon, Generation: generation,
             EvidenceJson: JsonSerializer.Serialize(new { TemplateId = 1, TemplateIds = new[] { 1 }, Fired = fired,
                 Hit = hit, DestroyedVehicles = destroyed, Conflicting = conflicting, Scope = scope,
                 ConflictingCounts = new Dictionary<string, int>(), Provenance = "client-roundStats", RoundSegment = 0 }));
@@ -157,8 +169,8 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
         var round = await Get(Round("Raw"));
         var final = round.GetProperty("metrics").GetProperty("finalCounts");
         Assert.Equal(3, final.GetProperty("evidenceCount").GetInt32());
-        Assert.Equal(1, final.GetProperty("pairedEvidenceCount").GetInt32());
-        Assert.Equal(0.2, final.GetProperty("hitRatio").GetDouble());
+        Assert.Equal(0, final.GetProperty("pairedEvidenceCount").GetInt32());
+        Assert.Equal(JsonValueKind.Null, final.GetProperty("hitRatio").ValueKind);
         Assert.True(final.GetProperty("partial").GetBoolean());
         Assert.Equal(JsonValueKind.Null, final.GetProperty("fired").ValueKind);
         Assert.Equal(JsonValueKind.Null, final.GetProperty("hit").ValueKind);
@@ -166,10 +178,10 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
         Assert.Equal(JsonValueKind.Null, weapon.GetProperty("metrics").GetProperty("finalCounts").GetProperty("hitRatio").ValueKind);
         await Save([Tally(0, "Raw", " W ", 1, 0, 20, 10)], "round-2", coverage: "round-end-observed-partial-coverage");
         var summary = (await Get(Player("Raw"))).GetProperty("metrics").GetProperty("finalCounts");
-        Assert.Equal(30, summary.GetProperty("pairedFired").GetInt64());
-        Assert.Equal(12, summary.GetProperty("pairedHit").GetInt64());
-        Assert.Equal(0.4, summary.GetProperty("hitRatio").GetDouble());
-        Assert.Equal(2, summary.GetProperty("pairedEvidenceCount").GetInt32());
+        Assert.Equal(20, summary.GetProperty("pairedFired").GetInt64());
+        Assert.Equal(10, summary.GetProperty("pairedHit").GetInt64());
+        Assert.Equal(0.5, summary.GetProperty("hitRatio").GetDouble());
+        Assert.Equal(1, summary.GetProperty("pairedEvidenceCount").GetInt32());
         Assert.True(summary.GetProperty("partial").GetBoolean());
     }
 
@@ -188,9 +200,9 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     [Fact]
     public async Task Conflicting_round_projection_anywhere_in_a_recording_excludes_it_and_reselects_safe_evidence()
     {
-        await Save([new(0, "capture", 1, PlayerName: "Raw")], duration: 10);
-        var corrupt = await Save([new(0, "kill", 1, PlayerName: "Raw", VictimName: "Other"),
-            new(1, "kill", 2, PlayerName: "Unrelated", VictimName: "Another")], duration: 1000);
+        await Save([Event(0, "capture", 1, PlayerName: "Raw")], duration: 10);
+        var corrupt = await Save([Event(0, "kill", 1, PlayerName: "Raw", VictimName: "Other"),
+            Event(1, "kill", 2, PlayerName: "Unrelated", VictimName: "Another")], duration: 1000);
         await Sql("UPDATE Observations SET RoundId='conflicting-round' WHERE ImportId=$id AND Sequence=1", corrupt);
         var round = await Get(Round("Raw"));
         Assert.Equal(0, round.GetProperty("metrics").GetProperty("kills").GetInt64());
@@ -206,12 +218,12 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     [InlineData("stable")]
     public async Task Representative_coverage_order_is_deterministic_and_erasure_immediately_reselects(string tie)
     {
-        var first = await Save([new(0, "capture", 1, PlayerName: "Raw")], user: 7,
+        var first = await Save([Event(0, "capture", 1, PlayerName: "Raw")], user: 7,
             duration: tie == "duration" ? 200 : 100,
             coverage: "closed-file-partial-round", seconds: tie == "earliest" ? 0 : 1);
         RecordingObservation[] other = tie == "evidence"
-            ? [new(0, "kill", 1, PlayerName: "Raw", VictimName: "Other"), new(1, "kill", 2, PlayerName: "Raw", VictimName: "Other")]
-            : [new(0, "kill", 1, PlayerName: "Raw", VictimName: "Other")];
+            ? [Event(0, "kill", 1, PlayerName: "Raw", VictimName: "Other"), Event(1, "kill", 2, PlayerName: "Raw", VictimName: "Other")]
+            : [Event(0, "kill", 1, PlayerName: "Raw", VictimName: "Other")];
         var second = await Save(other, user: 8, duration: 100,
             coverage: tie is "end" or "duration" ? "round-end-observed-partial-coverage" : "closed-file-partial-round",
             seconds: tie == "earliest" ? 2 : 1);
@@ -246,7 +258,7 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     [InlineData("oversized-weapon")]
     public async Task Excluded_legacy_or_quarantined_evidence_is_unavailable_without_private_output(string reason)
     {
-        var id = await Save([new(0, "kill", 1, PlayerName: "Raw", VictimName: "Other")]);
+        var id = await Save([Event(0, "kill", 1, PlayerName: "Raw", VictimName: "Other")]);
         switch (reason)
         {
             case "malformed-receipt": await Sql("UPDATE Imports SET Receipt='{bad' WHERE Id=$id", id); break;
@@ -303,6 +315,13 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
             case "invalid-pair": await Sql("UPDATE Observations SET Json=json_set(Json,'$.EvidenceJson',json_set(json_extract(Json,'$.EvidenceJson'),'$.Hit',11)) WHERE ImportId=$id", id); break;
             case "unknown-weapon": await Sql("UPDATE Observations SET Weapon=NULL WHERE ImportId=$id", id); break;
         }
+        if (variant is "missing-generation" or "unknown-weapon")
+        {
+            Assert.Equal(0, (await Get(Player("Raw"))).GetProperty("roundCount").GetInt32());
+            using var unavailable = await client.GetAsync(Round("Raw"));
+            Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
+            return;
+        }
         var round = await Get(Round("Raw"));
         var final = round.GetProperty("metrics").GetProperty("finalCounts");
         Assert.Equal(1, final.GetProperty("evidenceCount").GetInt32());
@@ -315,8 +334,8 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     public async Task Selected_early_source_does_not_borrow_shorter_recordings_final_counts_and_unknown_killers_do_not_make_deaths()
     {
         await Save([Tally(0, "Raw", "W", 1, 0, 10, 2)], duration: 10, coverage: "round-end-observed-partial-coverage");
-        await Save([new(0, "kill", 1, PlayerName: "Raw", VictimName: null),
-            new(1, "kill", 2, VictimName: "Raw"), new(2, "teamkill", 3, VictimName: "Raw")], duration: 100);
+        await Save([Event(0, "kill", 1, PlayerName: "Raw", VictimName: null),
+            Event(1, "kill", 2, VictimName: "Raw"), Event(2, "teamkill", 3, VictimName: "Raw")], duration: 100);
         var round = await Get(Round("Raw"));
         var metrics = round.GetProperty("metrics");
         Assert.Equal(1, metrics.GetProperty("kills").GetInt64());
@@ -338,8 +357,8 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     public async Task Resource_bounds_return_422_instead_of_silent_truncated_totals(string bound)
     {
         var id = await Save(bound == "tallies" ? [Tally(0, "Raw", "W", 1, 0, 10, 2)]
-            : bound == "events-unattributed" ? [new(0, "kill", 1, VictimName: "Raw")]
-            : [new(0, "kill", 1, PlayerName: "Raw", VictimName: "Other", Weapon: "W")]);
+            : bound == "events-unattributed" ? [Event(0, "kill", 1, VictimName: "Raw")]
+            : [Event(0, "kill", 1, PlayerName: "Raw", VictimName: "Other", Weapon: "W")]);
         if (bound is "candidates" or "round-candidates" or "rounds")
         {
             var count = bound == "rounds" ? 1001 : 10000;
@@ -366,7 +385,9 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
             using var cmd = db.CreateCommand();
             cmd.CommandText = """
                 WITH RECURSIVE n(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM n WHERE v<$count)
-                INSERT INTO Observations SELECT o.ImportId,v,o.Json,o.PlayerName,o.VictimName,
+                INSERT INTO Observations SELECT o.ImportId,v,
+                    json_set(o.Json,'$.Sequence',v,'$.Weapon',CASE WHEN $weapons=1 THEN 'W'||v ELSE o.Weapon END),
+                    o.PlayerName,o.VictimName,
                     CASE WHEN $weapons=1 THEN 'W'||v ELSE o.Weapon END,o.Type,o.ServerGuid,o.RoundId,o.TimeSeconds
                 FROM n CROSS JOIN Observations o WHERE o.ImportId=$id AND o.Sequence=0;
                 """;
@@ -386,7 +407,7 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     [InlineData("literal/name")]
     public async Task URL_decoding_preserves_opaque_name_whitespace_and_reserved_characters_exactly_once(string name)
     {
-        await Save([new(0, "capture", 1, PlayerName: name)], round: " round+/%2F ");
+        await Save([Event(0, "capture", 1, PlayerName: name)], round: " round+/%2F ");
         var summary = await Get(Player(name));
         Assert.Equal(name, summary.GetProperty("playerName").GetString());
         Assert.Equal(1, summary.GetProperty("metrics").GetProperty("captures").GetInt64());
@@ -398,10 +419,10 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
     [Fact]
     public async Task Explicit_self_targets_do_not_count_but_distinct_players_with_the_same_raw_name_contribute_both_roles()
     {
-        await Save([new(0, "kill", 1, 1, "Raw", 1, "Raw", "W"),
-            new(1, "teamkill", 2, 1, "Raw", 1, "Raw", "W"),
-            new(2, "kill", 3, 1, "Raw", 2, "Raw", "W"),
-            new(3, "teamkill", 4, 1, "Raw", 2, "Raw", "W")]);
+        await Save([Event(0, "kill", 1, 1, "Raw", 1, "Raw", "W"),
+            Event(1, "teamkill", 2, 1, "Raw", 1, "Raw", "W")], duration: 200);
+        await Save([Event(0, "kill", 3, 1, "Raw", 2, "Raw", "W"),
+            Event(1, "teamkill", 4, 1, "Raw", 2, "Raw", "W")]);
         var round = await Get(Round("Raw"));
         var metrics = round.GetProperty("metrics");
         Assert.Equal(1, metrics.GetProperty("kills").GetInt64());

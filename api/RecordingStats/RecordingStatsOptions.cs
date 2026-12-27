@@ -11,6 +11,10 @@ public sealed class RecordingStatsOptions
     public long MaxDatabaseBytes { get; set; } = 512L * 1024 * 1024;
     public int MaxImportsPerAccount { get; set; } = 1000;
     public int MaxTotalObservations { get; set; } = 1_000_000;
+    public int PublicReadMaxInspectedRows { get; set; } = 100_000;
+    public int PublicReadMaxInspectedBytes { get; set; } = 64 * 1024 * 1024;
+    public int PublicReadMaxVmSteps { get; set; } = 20_000_000;
+    public int PublicReadTimeoutMilliseconds { get; set; } = 2000;
     internal long UploadLimit => Math.Clamp(MaxUploadBytes, 1024, 64L * 1024 * 1024);
     internal long RawLimit => Math.Clamp(MaxRawBytes, 1024, 256L * 1024 * 1024);
     internal int ProcessedEventLimit => Math.Clamp(MaxProcessedEvents, 1, 1_000_000);
