@@ -282,16 +282,27 @@ export function createBotVisuals(page) {
         [...clipsByName.values()].filter(c => mayPlay(c.name)), base, state),
     });
     anim.firstPerson = firstPerson;
+    let deathFromDrawn = false;
+
+    function dieFromDrawn({ lower, upper }, clearOverlays) {
+      // Save the pose that was visible, including any gait blend, strafe
+      // lean and aim bend, before restoring the mixer's unposed inputs.
+      halves.lower.blend.capture();
+      halves.upper.blend.capture();
+      clearOverlays();
+      anim.die(lower, upper);
+      deathFromDrawn = true;
+    }
 
     /** Switch a half to `name`: the old action out, the new one from its
      *  first frame (or `time`) at the weapon's rate -- backwards for a gait
      *  turned round (`reverse`) -- the morph started from the bones as they
      *  stand. */
-    function enter(halfName, name, morph, reverse = false, time = null) {
+    function enter(halfName, name, morph, reverse = false, time = null, sourceCaptured = false) {
       const half = halves[halfName];
       const next = actions.get(name);
       if (!next) return;
-      half.blend.enter(morph);
+      half.blend.enter(morph, sourceCaptured);
       if (half.action && half.action !== next) {
         half.action.setEffectiveWeight(0);
         half.action.paused = true;
@@ -314,8 +325,12 @@ export function createBotVisuals(page) {
       // A state entered part-way in (`e.at`, a replay's late body) starts its
       // clip there: the machine's seconds times the clip's rate.
       for (const e of anim.update(input, dt)) {
-        enter(e.half, e.name, e.morph, e.reverse, e.at > 0 ? e.at * timeScale(e.name) : null);
+        // The killing blow takes precedence over any action queued on
+        // this frame before it (e.g. a fire, flinch or stance change).
+        if (deathFromDrawn && e.name !== anim[e.half].name) continue;
+        enter(e.half, e.name, e.morph, e.reverse, e.at > 0 ? e.at * timeScale(e.name) : null, deathFromDrawn);
       }
+      deathFromDrawn = false;
       mixer.update(dt);
       halves.lower.blend.update(dt);
       halves.upper.blend.update(dt);
@@ -404,7 +419,7 @@ export function createBotVisuals(page) {
     }
 
     return {
-      kind: 'halves', scene, mixer, actions, halves, anim, step, adopt, weapon, sign, face,
+      kind: 'halves', scene, mixer, actions, halves, anim, step, adopt, dieFromDrawn, weapon, sign, face,
       families: Object.fromEntries(Object.entries(FAMILY_HALVES)
         .filter(([, h]) => actions.has(h.lower) && actions.has(h.upper))
         .map(([family, h]) => [family, [actions.get(h.lower), actions.get(h.upper)]])),
@@ -1114,8 +1129,12 @@ export function createBotVisuals(page) {
     // The half-body rig carries the fall in from wherever the bones stood
     // (`setMorphFactor 20` on the die states), the still rig cuts to it.
     const { group, rig } = vis;
-    if (rig.anim) rig.anim.die(CORPSE_CLIPS[played].lower, CORPSE_CLIPS[played].upper);
-    else playFamily(rig, played);
+    if (rig.anim) {
+      rig.dieFromDrawn(CORPSE_CLIPS[played], () => {
+        if (vis.aimBend) unbendTorso(vis.aimBend.bone, vis.aimBend);
+        if (vis.strafeLean) unleanBody(vis.strafeLean);
+      });
+    } else playFamily(rig, played);
     if (rig.weaponNode) rig.weaponNode.visible = false;   // `c_AsmHideWeapon`
     vis.group.visible = true;
     rig.scene.visible = true;   // a body culled out of the last frame's view falls in view

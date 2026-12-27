@@ -1202,12 +1202,12 @@ export class MorphBlend {
     });
   }
 
-  /** A state was entered: remember the pose on screen -- the morph's own when
-   *  one is under way, else the bones -- before the mixer poses them from the
-   *  new clip. */
-  enter(morph) {
+  /** A state was entered: keep the active morph's source or capture the
+   *  bones. A death passes `sourceCaptured` after saving the drawn pose
+   *  before the mixer and procedural overlays were restored. */
+  enter(morph, sourceCaptured = false) {
     if (!(morph < MORPH_CUT)) { this.w = 1; this.fresh = false; this.held = false; return; }
-    if (!this.held) this.capture();
+    if (!sourceCaptured && !this.held) this.capture();
     this.w = 0;
     this.rate = morph;
     this.fresh = true;
