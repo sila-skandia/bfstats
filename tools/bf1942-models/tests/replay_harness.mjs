@@ -2392,6 +2392,10 @@ const read = scene => {
       kind: 'halves', scene: new THREE.Group(), families: { stand: true, walk: true, run: true },
       actions: new Map([...BOUND].map(name => [name, {}])), anim, weaponNode: new THREE.Object3D(),
       mixer: { stopAllAction() {} }, hasDeath: family => family in deaths,
+      dieFromDrawn: ({ lower, upper }, clearOverlays) => {
+        clearOverlays();
+        anim.die(lower, upper);
+      },
       step: (input, dt) => {
         log.held = input?.held ?? null;
         for (const e of anim.update(input, dt)) {
