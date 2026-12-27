@@ -76,7 +76,7 @@ await context.route('**/*', async route => {
       assert.equal(route.request().headers().authorization, 'Bearer fixture');
       const update = route.request().postDataJSON();
       patches.push(update);
-      Object.assign(recordings[0], update);
+      if (patches.length > 1) Object.assign(recordings[0], update);
     }
     return json({ ...recordings[0], canManage: signIn, players: [] });
   }
@@ -268,8 +268,11 @@ try {
   assert.deepEqual(patches, []);
   await modField.fill('Infantry');
   await saveMod.click();
+  await modDialog.getByText('The mod could not be saved. Try again.').waitFor();
+  assert.equal(await modField.isEnabled(), true);
+  await saveMod.click();
   await modDialog.waitFor({ state: 'hidden' });
-  assert.deepEqual(patches, [{ mod: 'infantry' }]);
+  assert.deepEqual(patches, [{ mod: 'infantry' }, { mod: 'infantry' }]);
   const watchLink = browserPanel.locator('.rf-hero a.rf-cover');
   const watchUrl = new URL(await watchLink.getAttribute('href'), origin);
   assert.equal(watchUrl.searchParams.get('mod'), 'infantry');
@@ -283,7 +286,7 @@ try {
   await page.getByRole('menuitem', { name: 'Change mod' }).click();
   assert.equal(await modField.inputValue(), 'infantry');
   await modDialog.getByRole('button', { name: 'Cancel' }).click();
-  assert.equal(patches.length, 1);
+  assert.equal(patches.length, 2);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true }));
 } finally { await browser.close(); }

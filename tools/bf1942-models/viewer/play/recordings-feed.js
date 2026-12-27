@@ -2444,7 +2444,9 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       input.disabled = true;
       status.textContent = 'Saving';
       try {
-        const updated = await state.api.setMod(recording.slug, uploadModId(input.value));
+        const mod = uploadModId(input.value);
+        const updated = await state.api.setMod(recording.slug, mod);
+        if (uploadModId(updated.mod) !== mod) throw new Error('The mod could not be saved. Try again.');
         busy = false;
         closeDialog();
         if (state.detail?.slug === updated.slug) {
