@@ -319,16 +319,24 @@ const STYLE = `
 .rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px 14px; }
 .rf-card { display: flex; flex-direction: column; min-width: 0; }
 .rf-uploader-link { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
-.rf-uploader-link:hover .rf-cover, .rf-uploader-link:focus-visible .rf-cover { border-color: var(--rf-khaki); }
-.rf-uploader-link .rf-cover::after { background: linear-gradient(to top, rgba(0, 0, 0, .88), transparent 76%); }
+/* Same footprint as a single cover. Only the two nearest covers peek out. */
+.rf-fan { position: relative; aspect-ratio: 16 / 9; isolation: isolate; --step: 10%; --width: calc(100% - var(--step)); }
+.rf-fan.three { --width: calc(100% - 2 * var(--step)); }
+.rf-fan > .rf-cover { position: absolute; inset: 0 auto 0 calc(var(--i) * var(--step)); width: var(--width);
+  aspect-ratio: auto; transform: scaleY(calc(1 - var(--i) * .1)); filter: brightness(.8); pointer-events: none;
+  box-shadow: 0 0 0 2px #131310, 3px 0 6px #0007; }
+.rf-fan.reverse.three > .rf-cover:nth-child(2) { z-index: 1; }
+.rf-fan > .rf-cover.active { z-index: 2; transform: none; filter: none; }
+.rf-uploader-link:is(:hover,:focus-visible) .rf-fan { --step: 14%; }
+.rf-uploader-link:is(:hover,:focus-visible) .rf-cover.active { border-color: var(--rf-khaki); }
+@media (prefers-reduced-motion: no-preference) {
+  .rf-fan > .rf-cover { transition: left .18s ease-out, width .18s ease-out, transform .16s ease-out, filter .16s ease-out; }
+}
+.rf-uploader-link .rf-name { min-height: 2lh; }
 .rf-uploader-link .rf-cover-title { display: none; }
-.rf-uploader-count { position: absolute; bottom: 8px; left: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 6px;
-  border: 1px solid var(--rf-edge-strong); border-radius: 4px; padding: 5px 9px; background: rgba(17, 17, 13, .88);
-  color: var(--rf-ink); font-size: 12px; font-weight: 700; }
-.rf-uploader-count svg { color: var(--rf-khaki); }
-.rf-uploader-cta { display: flex; align-items: center; gap: 6px; color: var(--rf-muted); font-size: 12px; margin-top: 3px; }
-.rf-uploader-cta svg { transform: rotate(-90deg); margin-left: auto; }
-.rf-uploader-link:hover .rf-uploader-cta, .rf-uploader-link:focus-visible .rf-uploader-cta { color: var(--rf-ink); }
+.rf-uploader-count { position: absolute; bottom: 7px; left: 7px; z-index: 3; display: inline-flex; align-items: center; gap: 5px;
+  border-radius: 4px; padding: 4px 7px; background: rgba(0, 0, 0, .80); color: var(--rf-ink); font-size: 12px; font-weight: 700; }
+.rf-uploader-count svg, .rf-uploader-link .rf-line strong { color: var(--rf-khaki); }
 @media (min-width: 561px) {
   @supports (grid-template-rows: subgrid) {
     .rf-grid:has(.rs-related) { row-gap: 0; }
@@ -1697,19 +1705,48 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       history.pushState({ tab: 'replay', replayGroup: lead.slug, replayReturn: true }, '', location.href);
       openGroup(members);
     });
-    const deck = el('div', `rf-deck${members.length > 2 ? ' more' : ''}`);
-    const preview = cover(lead, { round: roundCardOf(lead), preview: true });
+    const deck = el('div', `rf-fan${members.length > 2 ? ' three' : ''}`);
+    deck.setAttribute('aria-hidden', 'true');
+    const previews = members.slice(0, 3).map((item, index) => {
+      const frame = cover(item, { round: roundCardOf(item), preview: true });
+      frame.dataset.preview = String(index);
+      frame.style.setProperty('--i', index);
+      deck.prepend(frame);
+      return frame;
+    });
     const badge = el('span', 'rf-uploader-count');
     badge.innerHTML = `${icon('round')}<span></span>`;
     badge.querySelector('span').textContent = count(recordings, 'recording');
-    preview.append(badge);
-    deck.append(preview);
+    deck.append(badge);
     const info = el('div', 'rf-info');
-    const name = el('div', 'rf-name', uploader);
-    const cta = el('div', 'rf-uploader-cta');
-    cta.textContent = clips ? `View uploads · ${count(clips, 'Short')}` : 'View uploads';
-    cta.insertAdjacentHTML('beforeend', icon('chevron'));
-    info.append(name, cta);
+    const name = el('div', 'rf-name', lead.title);
+    const levels = [...new Set(members.map(item => titled(item.level)).filter(Boolean))];
+    const where = el('div', 'rf-line', levels.join(' · '));
+    where.title = where.textContent;
+    const stats = el('div', 'rf-line');
+    const age = el('span', '', ago(lead.createdAt));
+    stats.append(el('strong', '', uploader), el('span', 'rf-dot'), age);
+    // Use the fixed deck bounds, not the moving covers, to avoid hover flicker.
+    let active = 0;
+    previews[0].classList.add('active');
+    function reveal(index) {
+      if (active === index) return;
+      previews[active].classList.remove('active');
+      active = index;
+      previews[active].classList.add('active');
+      deck.classList.toggle('reverse', active === previews.length - 1);
+      name.textContent = members[active].title;
+      age.textContent = ago(members[active].createdAt);
+    }
+    deck.addEventListener('pointermove', event => {
+      if (event.pointerType !== 'mouse') return;
+      const { left, width } = deck.getBoundingClientRect();
+      const index = Math.floor((event.clientX - left) / width * previews.length);
+      if (previews[index]) reveal(index);
+    });
+    deck.addEventListener('pointerleave', () => reveal(0));
+    if (clips) stats.append(el('span', 'rf-dot'), count(clips, 'Short'));
+    info.append(name, where, stats);
     link.append(deck, info);
     node.append(link);
     return node;

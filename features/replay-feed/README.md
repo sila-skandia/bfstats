@@ -42,7 +42,10 @@ rest of the screen.
   by the same named player within the same Monday-to-Sunday UTC week. A stack
   stays in the position of its first card and grows when later pages add
   recordings from that week. Multi-uploader rounds and single uploads keep
-  their own cards. Clicking a stack shows just that week's uploads in the same
+  their own cards. Each stack uses one normal grid slot. Up to two more covers
+  peek out behind the first thumbnail and fan out on hover or keyboard focus.
+  Moving across the stack previews each of those covers and its title.
+  Clicking a stack shows just that week's uploads in the same
   full-width thumbnail grid, including related Shorts. Covers play the recording;
   titles open the details. Neither view uses a modal. The Back
   button, browser Back, or Escape return to the previous view without losing

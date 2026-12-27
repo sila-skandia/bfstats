@@ -82,6 +82,21 @@ try {
   assert.equal(await tiles.count(), 20);
   assert.equal(await stack.locator('.rf-uploader-count').textContent(), '5 recordings');
   assert.equal(await page.getByRole('button', { name: 'By uploader' }).getAttribute('aria-pressed'), 'true');
+  const fan = stack.locator('.rf-fan');
+  assert.equal(await fan.locator('.rf-cover').count(), 3);
+  assert.equal(await stack.locator('.rf-name').textContent(), 'Round 1');
+  const size = await fan.boundingBox();
+  const single = await page.locator('.rf-grid a.rf-cover').first().boundingBox();
+  assert.ok(Math.abs(size.height - single.height) < 1 && Math.abs(size.width - single.width) < 1);
+  const edges = await fan.locator('.rf-cover').evaluateAll(cards => cards.map(c => c.getBoundingClientRect().right));
+  assert.ok(edges[0] > edges[1] && edges[1] > edges[2]);
+  for (const index of [0, 1, 2]) {
+    await fan.hover({ position: { x: size.width * (index + .5) / 3, y: size.height / 2 } });
+    assert.equal(await fan.locator('.rf-cover.active').getAttribute('data-preview'), String(index));
+    assert.equal(await stack.locator('.rf-name').textContent(), `Round ${index + 1}`);
+  }
+  await page.mouse.move(0, 0);
+  assert.equal(await stack.locator('.rf-name').textContent(), 'Round 1');
   await stack.click();
   const browserPanel = page.locator('.rf-browse');
   await browserPanel.waitFor({ timeout: 2000 });
