@@ -37,7 +37,10 @@ public sealed class RecordingCombatStatsTests
             {"k":"e","t":17,"e":"score","kind":3,"pid":2,"victim":1,"weaponName":"MP40"}
             {"k":"end","t":18}
             """;
-        var upload = await fixture.UploadAsync(text);
+        // The fixture's server variant has no join metadata, so the uploader
+        // confirms its mod before combat stats are stored.
+        var upload = await fixture.UploadAsync(text, new RecordingUploadMeta(
+            null, null, null, "bf1942", null, null, null, null, null, null));
         var detail = Assert.IsType<RecordingDetailDto>(await fixture.Service.GetAsync(upload.Slug, actor: null, default));
         Assert.Equal(engine, detail.Engine);
         foreach (var response in (RecordingDetailDto[])[upload, detail])
