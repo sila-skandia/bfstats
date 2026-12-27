@@ -66,8 +66,12 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
         RecordingStatsRoundMatch match, Instant now, CancellationToken ct) =>
         RetryableAsync(() => SaveCoreAsync(parsed, userId, match, now, ct));
 
+    internal Task<RecordingStatsReceipt> SaveStoredAsync(ParsedRecordingStats parsed, int userId,
+        RecordingStatsRoundMatch match, Instant now, bool replace, CancellationToken ct) =>
+        RetryableAsync(() => SaveCoreAsync(parsed, userId, match, now, ct, replace));
+
     private async Task<RecordingStatsReceipt> SaveCoreAsync(ParsedRecordingStats parsed, int userId,
-        RecordingStatsRoundMatch match, Instant now, CancellationToken ct)
+        RecordingStatsRoundMatch match, Instant now, CancellationToken ct, bool replace = false)
     {
         if (userId <= 0) throw new RecordingRejectedException("Not signed in.", 401);
         if (!await Gate.WaitAsync(0, ct)) throw new RecordingRejectedException("Recording stats storage is busy. Retry later.", 429);
@@ -89,9 +93,11 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                 throw new RecordingRejectedException("This account's recording stats have been erased.", 410);
             lookup.CommandText = "SELECT Receipt FROM Imports WHERE UserId=$user AND Hash=$hash";
             lookup.Parameters.AddWithValue("$hash", parsed.ContentHash);
-            if (await lookup.ExecuteScalarAsync(ct) is string existing)
+            var existingReceipt = await lookup.ExecuteScalarAsync(ct) as string;
+            var replacing = replace && existingReceipt is not null ? JsonSerializer.Deserialize<RecordingStatsReceipt>(existingReceipt, Json)! : null;
+            if (!replace && existingReceipt is not null)
             {
-                var prior = JsonSerializer.Deserialize<RecordingStatsReceipt>(existing, Json)!;
+                var prior = JsonSerializer.Deserialize<RecordingStatsReceipt>(existingReceipt, Json)!;
                 if (parsed.ConflictingServerNames)
                 {
                     // Correct a prior last-name-only association on this exact recording, without changing its events.
@@ -127,13 +133,20 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
             }
             lookup.CommandText = "SELECT COUNT(*) FROM Imports WHERE UserId=$user";
             var count = (long)(await lookup.ExecuteScalarAsync(ct))!;
-            if (count >= Math.Clamp(options.Value.MaxImportsPerAccount, 1, 1000))
+            if (replacing is null && count >= Math.Clamp(options.Value.MaxImportsPerAccount, 1, 1000))
                 throw new RecordingRejectedException("Private recording stats account limit reached.", 507);
             lookup.CommandText = "SELECT COUNT(*) FROM Observations";
             var rows = (long)(await lookup.ExecuteScalarAsync(ct))!;
-            if (rows + parsed.Observations.Count > Math.Clamp(options.Value.MaxTotalObservations, 1, 1_000_000))
+            long oldRows = 0;
+            if (replacing is not null)
+            {
+                lookup.CommandText = "SELECT COUNT(*) FROM Observations WHERE ImportId=$id";
+                lookup.Parameters.AddWithValue("$id", replacing.Id);
+                oldRows = (long)(await lookup.ExecuteScalarAsync(ct))!;
+            }
+            if (rows - oldRows + parsed.Observations.Count > Math.Clamp(options.Value.MaxTotalObservations, 1, 1_000_000))
                 throw new RecordingRejectedException("Recording stats lifetime observation limit reached.", 507);
-            var receipt = new RecordingStatsReceipt(Guid.NewGuid().ToString("N"), false, now, parsed.ContentHash,
+            var receipt = new RecordingStatsReceipt(replacing?.Id ?? Guid.NewGuid().ToString("N"), false, now, parsed.ContentHash,
                 parsed.Level, parsed.ServerName, parsed.DurationSeconds, parsed.Coverage, parsed.Trust, match,
                 parsed.Observations.GroupBy(o => o.Kind).ToDictionary(g => g.Key, g => g.Count()),
                 parsed.MultipleRounds ? [] : parsed.Observations.Where(o => o.Kind == "kill")
@@ -146,6 +159,14 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
             insert.Parameters.AddWithValue("$user", userId);
             insert.Parameters.AddWithValue("$hash", parsed.ContentHash);
             insert.Parameters.AddWithValue("$receipt", JsonSerializer.Serialize(receipt, Json));
+            if (replacing is not null)
+            {
+                // Delete and rebuild only this owner/hash source under the same writer transaction.
+                // Parse/match completed before entry; any error/cancellation rolls all old data back.
+                insert.CommandText = "DELETE FROM Observations WHERE ImportId=$id";
+                await insert.ExecuteNonQueryAsync(ct);
+                insert.CommandText = "UPDATE Imports SET Receipt=$receipt WHERE Id=$id AND UserId=$user AND Hash=$hash";
+            }
             if (await insert.ExecuteNonQueryAsync(ct) != 1)
                 throw new RecordingRejectedException("This account's recording stats have been erased.", 410);
             insert.Parameters.Clear();
@@ -168,7 +189,9 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                 await insert.ExecuteNonQueryAsync(ct);
             }
             await transaction.CommitAsync(ct);
-            return receipt;
+            // Internal replace callers use Duplicate to distinguish replacement from a new source.
+            // The persisted receipt remains a normal non-duplicate receipt.
+            return receipt with { Duplicate = replacing is not null };
         }
         finally { Gate.Release(); }
     }
@@ -213,6 +236,20 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
         }
         finally { Gate.Release(); }
     }
+
+    /// <summary>Manual backfill's bounded owner/hash lookup; erasure wins even over a duplicate.</summary>
+    internal Task<RecordingStatsReceipt?> FindByHashAsync(int userId, string hash, CancellationToken ct) => RetryableAsync(async () =>
+    {
+        await using var db = await OpenAsync(ct);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM DeletedUploaders WHERE UserId=$user";
+        cmd.Parameters.AddWithValue("$user", userId);
+        if (await cmd.ExecuteScalarAsync(ct) is not null)
+            throw new RecordingRejectedException("This account's recording stats have been erased.", 410);
+        cmd.CommandText = "SELECT Receipt FROM Imports WHERE UserId=$user AND Hash=$hash";
+        cmd.Parameters.AddWithValue("$hash", hash);
+        return await cmd.ExecuteScalarAsync(ct) is string json ? JsonSerializer.Deserialize<RecordingStatsReceipt>(json, Json) : null;
+    });
 
     public Task<RecordingStatsReceipt?> GetAsync(string id, int userId, CancellationToken ct) =>
         RetryableAsync(() => GetCoreAsync(id, userId, ct));

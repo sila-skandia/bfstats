@@ -50,9 +50,11 @@ sqlite3 -readonly .local/recording-stats/observations.db \
   'SELECT Type, COUNT(*) FROM Observations GROUP BY Type ORDER BY Type;'
 ```
 
-Use your override path instead when set. The existing Compose SQLite browser targets
-the primary DB, not these private observations; no additional HTTP browser or exposed
-port is needed. Ctrl+C stops only the launcher's API/UI trees and Compose services it
+Use your override path instead when set. The Compose SQLite browser is opt-in and
+reads a standalone, read-only snapshot of the primary DB, never the live WAL files
+or these private observations. See the root README for snapshot export and refresh.
+No additional HTTP browser or exposed port is needed for the side-store.
+Ctrl+C stops only the launcher's API/UI trees and Compose services it
 started, preserving already-running shared Redis and other dependencies. The launcher
 exports the host UID/GID for FileBrowser's bind mount (explicit environment overrides
 are retained), so macOS does not fall back to Linux UID/GID 1000. Do not chown the host
@@ -152,6 +154,22 @@ IDs, tokens, addresses, chat, raw packets or full raw lines are returned or reta
 413 input/observation resource bound; 429 concurrent ingestion/storage busy or upload rate limit;
 503 not configured; 507 storage/account/lifetime quota. Retry 429 with backoff; do not retry 4xx
 format failures indefinitely.
+
+## Manual recording-library backfill
+
+Admin → Cron → **Recording stats backfill** processes existing public BF1942
+recordings in the server's configured library. Normal runs skip owner/content-hash
+imports already present. **Replace existing** requires confirmation and atomically
+rebuilds each eligible recording's derived data; failed rebuilds retain the previous
+stats, and unrelated native/private imports remain unchanged. Replay files are never
+modified. Progress, outcomes and bounded-run continuation are shown in the admin row.
+There is no automatic schedule or startup sweep.
+
+The admin-only route is `POST /stats/admin/jobs/recording-stats-backfill`, with optional
+`{"replace":true}`. GET returns status and DELETE cancels the current run. See
+[scope, limits and replacement safety](backfill.md). This job runs where the existing
+recording library and dedicated observations database are mounted; a local empty
+library cannot backfill the production library.
 
 ## Public recording-derived reads
 

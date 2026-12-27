@@ -21,15 +21,28 @@ public sealed class RecordingStatsService(RecordingStatsStore store, RecordingSt
         finally { ImportGate.Release(); }
     }
 
-    private async Task<RecordingStatsReceipt> ImportCoreAsync(Stream recording, int userId, CancellationToken ct)
+    /// <summary>Admin library-only hook. Expected primary hash is checked on parsed bytes before any store write.</summary>
+    internal async Task<RecordingStatsReceipt> ImportStoredAsync(Stream recording, int userId, string expectedHash,
+        bool replace, Func<CancellationToken, Task> revalidate, CancellationToken ct)
+    {
+        if (!await ImportGate.WaitAsync(0, ct)) throw Busy();
+        try { return await ImportCoreAsync(recording, userId, ct, expectedHash, replace, revalidate); }
+        finally { ImportGate.Release(); }
+    }
+
+    private async Task<RecordingStatsReceipt> ImportCoreAsync(Stream recording, int userId, CancellationToken ct,
+        string? expectedHash = null, bool replace = false, Func<CancellationToken, Task>? revalidate = null)
     {
         if (userId <= 0) throw new RecordingRejectedException("Not signed in.", 401);
         _ = store.DatabasePath; // Refuse disabled feature before parsing.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
         var parsed = await RecordingStatsParser.ParseAsync(recording, options.Value, timeout.Token);
+        if (expectedHash is not null && !string.Equals(expectedHash, parsed.ContentHash, StringComparison.Ordinal))
+            throw new RecordingRejectedException("Stored recording content does not match its metadata.");
         var match = await matcher.MatchAsync(parsed, timeout.Token);
-        return await store.SaveAsync(parsed, userId, match, clock.GetCurrentInstant(), timeout.Token);
+        if (revalidate is not null) await revalidate(timeout.Token);
+        return await store.SaveStoredAsync(parsed, userId, match, clock.GetCurrentInstant(), replace, timeout.Token);
     }
 
     public async Task<RecordingStatsReceipt> UploadAsync(string? contentType, Stream body, long? contentLength,

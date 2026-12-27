@@ -16,6 +16,71 @@
       <div v-if="jobSuccess" class="mm-admin-alert mm-admin-alert--ok">{{ jobSuccess }}</div>
 
       <ul class="mm-admin-cron__list">
+        <li class="mm-admin-cron__item">
+          <div class="mm-admin-cron__body-text">
+            <span class="mm-admin-cron__name">Recording stats backfill</span>
+            <span class="mm-admin-cron__desc">
+              Extract stats from public stored BF1942 recordings. Original files unchanged. Safe to rerun.
+            </span>
+            <div
+              v-if="recordingStatus"
+              role="status"
+              class="mm-admin-cron__desc"
+            >
+              {{ recordingError ? 'Last confirmed: ' : '' }}{{ recordingStateLabel }} · {{ recordingStatus.replace ? 'Replace existing' : 'Skip existing' }}
+              · Scanned {{ recordingStatus.scanned }}
+              · Imported {{ recordingStatus.imported }} · Replaced {{ recordingStatus.replaced }}
+              · Already present {{ recordingStatus.alreadyPresent }}
+              · Missing {{ recordingStatus.missing }} · Rejected {{ recordingStatus.rejected }}
+              · Unmatched {{ recordingStatus.unmatched }} · Ineligible {{ recordingStatus.ineligible }}
+              · Changed {{ recordingStatus.changed }} · Busy skipped {{ recordingStatus.busySkipped }}
+              <span v-if="recordingStatus.stopReason"> · {{ recordingStatus.stopReason }}</span>
+            </div>
+            <div
+              v-if="recordingError"
+              role="alert"
+              class="mm-admin-alert mm-admin-alert--err"
+            >
+              {{ recordingError }}
+            </div>
+            <label class="mm-admin-cron__desc">
+              <input
+                v-model="recordingReplace"
+                type="checkbox"
+                :disabled="recordingChecking || recordingStarting || recordingActive || !!recordingError"
+              >
+              Replace existing
+            </label>
+            <span class="mm-admin-cron__desc">Rebuild stats for stored recordings. Other imports stay unchanged.</span>
+          </div>
+          <button
+            type="button"
+            class="mm-admin-btn mm-admin-btn--ghost mm-admin-btn--sm"
+            :disabled="recordingChecking || recordingStarting || recordingActive || !!recordingError"
+            @click="startRecordingBackfill()"
+          >
+            {{ recordingStarting ? 'Starting…' : recordingChecking ? 'Checking…' : recordingActive ? (recordingError ? 'Status unavailable' : 'Running…') : 'Start' }}
+          </button>
+          <button
+            v-if="recordingStatus?.state === 'limited' && recordingStatus.hasMore"
+            type="button"
+            class="mm-admin-btn mm-admin-btn--ghost mm-admin-btn--sm"
+            :disabled="recordingChecking || recordingStarting || !!recordingError"
+            @click="startRecordingBackfill(true)"
+          >
+            Continue
+          </button>
+          <button
+            v-if="recordingError"
+            type="button"
+            class="mm-admin-btn mm-admin-btn--ghost mm-admin-btn--sm"
+            :disabled="recordingChecking || recordingStarting"
+            @click="checkRecordingStatus"
+          >
+            Retry status
+          </button>
+        </li>
+
         <li class="mm-admin-cron__item mm-admin-cron__item--priority">
           <div class="mm-admin-cron__body-text">
             <span class="mm-admin-cron__name">Daily Aggregate Refresh</span>
@@ -311,8 +376,70 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as adminJobsService from '@/services/adminJobsService'
+
+const recordingStatus = ref<adminJobsService.RecordingStatsBackfillStatus | null>(null)
+const recordingChecking = ref(true)
+const recordingStarting = ref(false)
+const recordingReplace = ref(false)
+const recordingError = ref<string | null>(null)
+const recordingActive = computed(() => ['queued', 'running'].includes(recordingStatus.value?.state ?? ''))
+const recordingStateLabel = computed(() => {
+  const state = recordingStatus.value?.state ?? 'idle'
+  return state.charAt(0).toUpperCase() + state.slice(1)
+})
+let recordingPollTimer: ReturnType<typeof setTimeout> | undefined
+let recordingDisposed = false
+
+onUnmounted(() => {
+  recordingDisposed = true
+  clearTimeout(recordingPollTimer)
+})
+
+function scheduleRecordingPoll() {
+  clearTimeout(recordingPollTimer)
+  if (!recordingDisposed && recordingActive.value) recordingPollTimer = setTimeout(checkRecordingStatus, 2000)
+}
+
+async function checkRecordingStatus() {
+  if (recordingDisposed) return
+  clearTimeout(recordingPollTimer)
+  recordingChecking.value = true
+  try {
+    const status = await adminJobsService.getRecordingStatsBackfillStatus()
+    if (recordingDisposed) return
+    recordingStatus.value = status
+    recordingError.value = null
+    scheduleRecordingPoll()
+  } catch (error) {
+    if (recordingDisposed) return
+    recordingError.value = error instanceof Error ? error.message : 'Could not check recording stats backfill.'
+  } finally {
+    if (!recordingDisposed) recordingChecking.value = false
+  }
+}
+
+async function startRecordingBackfill(continueRun = false) {
+  if (recordingChecking.value || recordingStarting.value || recordingActive.value || recordingError.value) return
+  const replace = continueRun ? recordingStatus.value?.replace ?? false : recordingReplace.value
+  const afterId = continueRun ? recordingStatus.value?.lastRecordingId ?? 0 : 0
+  if (replace && !window.confirm('Replace stats derived from eligible stored recordings? Original files unchanged. Other imports stay unchanged.')) return
+  recordingStarting.value = true
+  try {
+    const status = await adminJobsService.triggerRecordingStatsBackfill(replace, afterId)
+    if (recordingDisposed) return
+    recordingStatus.value = status
+    await checkRecordingStatus()
+  } catch (error) {
+    if (recordingDisposed) return
+    recordingError.value = error instanceof Error ? error.message : 'Could not start recording stats backfill.'
+  } finally {
+    if (!recordingDisposed) recordingStarting.value = false
+  }
+}
+
+onMounted(checkRecordingStatus)
 
 const jobRunning = ref<string | null>(null)
 const jobError = ref<string | null>(null)

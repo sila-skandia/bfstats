@@ -5,12 +5,14 @@
 
 const BASE = '/stats/admin/jobs';
 
-async function request(
+async function request<T = { message?: string; error?: string }>(
   path: string,
-  opts: { method?: string; body?: string } = {}
-): Promise<{ message?: string; error?: string }> {
+  opts: { method?: string; body?: string; cache?: RequestInit['cache']; signal?: RequestInit['signal'] } = {}
+): Promise<T> {
   const { authService } = await import('./authService');
+  opts.signal?.throwIfAborted();
   const ok = await authService.ensureValidToken();
+  opts.signal?.throwIfAborted();
   if (!ok) throw new Error('Authentication required but token is invalid');
 
   const token = localStorage.getItem('authToken');
@@ -21,20 +23,23 @@ async function request(
     method: opts.method ?? 'POST',
     headers,
     body: opts.body,
+    cache: opts.cache,
+    signal: opts.signal,
   });
 
   if (res.status === 401) {
     const refreshed = await authService.refreshToken();
+    opts.signal?.throwIfAborted();
     if (refreshed) {
       const t = localStorage.getItem('authToken');
       if (t) headers['Authorization'] = `Bearer ${t}`;
-      const retry = await fetch(`${BASE}${path}`, { method: opts.method ?? 'POST', headers, body: opts.body });
+      const retry = await fetch(`${BASE}${path}`, { method: opts.method ?? 'POST', headers, body: opts.body, cache: opts.cache, signal: opts.signal });
       if (!retry.ok) {
         const err = await retry.json().catch(() => ({}));
         throw new Error((err as { error?: string; message?: string }).error || (err as { message?: string }).message || `HTTP ${retry.status}`);
       }
       const ct = retry.headers.get('content-type');
-      if (!ct?.includes('application/json') || retry.status === 204) return {} as { message?: string };
+      if (!ct?.includes('application/json') || retry.status === 204) return {} as T;
       return retry.json();
     }
     await authService.logout();
@@ -47,8 +52,72 @@ async function request(
   }
 
   const ct = res.headers.get('content-type');
-  if (!ct?.includes('application/json') || res.status === 204) return {} as { message?: string };
+  if (!ct?.includes('application/json') || res.status === 204) return {} as T;
   return res.json();
+}
+
+export interface RecordingStatsBackfillStatus {
+  runId: string | null;
+  replace: boolean;
+  state: 'idle' | 'queued' | 'running' | 'completed' | 'limited' | 'cancelled' | 'failed';
+  startedAt: string | null;
+  finishedAt: string | null;
+  afterId: number;
+  lastRecordingId: number;
+  upperBoundId: number;
+  scanned: number;
+  imported: number;
+  replaced: number;
+  alreadyPresent: number;
+  missing: number;
+  rejected: number;
+  unmatched: number;
+  ineligible: number;
+  changed: number;
+  busyRetries: number;
+  busySkipped: number;
+  stopReason: string | null;
+  hasMore: boolean;
+}
+
+async function recordingBackfillRequest(path: string, opts: { method?: string; body?: string }): Promise<RecordingStatsBackfillStatus> {
+  const controller = new window.AbortController();
+  const timeoutMessage = 'Recording stats backfill request timed out. Retry status before starting again.';
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timeout = setTimeout(() => {
+      controller.abort();
+      reject(new Error(timeoutMessage));
+    }, 30_000);
+  });
+  try {
+    const status = await Promise.race([
+      request<RecordingStatsBackfillStatus>(path, { ...opts, cache: 'no-store', signal: controller.signal }),
+      deadline,
+    ]);
+    const states = ['idle', 'queued', 'running', 'completed', 'limited', 'cancelled', 'failed'];
+    if (!status || !states.includes(status.state) || typeof status.replace !== 'boolean' || typeof status.hasMore !== 'boolean'
+      || ![status.lastRecordingId, status.scanned, status.imported, status.replaced, status.alreadyPresent,
+        status.missing, status.rejected, status.unmatched, status.ineligible, status.changed, status.busySkipped]
+        .every(count => Number.isSafeInteger(count) && count >= 0)) {
+      throw new Error('Invalid recording stats backfill status. Retry status before starting again.');
+    }
+    return status;
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error(timeoutMessage);
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export function getRecordingStatsBackfillStatus(): Promise<RecordingStatsBackfillStatus> {
+  return recordingBackfillRequest('/recording-stats-backfill', { method: 'GET' });
+}
+
+export function triggerRecordingStatsBackfill(replace = false, afterId = 0): Promise<RecordingStatsBackfillStatus> {
+  const query = afterId > 0 ? `?afterId=${afterId}` : '';
+  return recordingBackfillRequest(`/recording-stats-backfill${query}`, { body: JSON.stringify({ replace }) });
 }
 
 /** Runs to completion. Refreshes ServerHourlyPatterns, HourlyPlayerPredictions, MapGlobalAverages. Run after round delete. */
