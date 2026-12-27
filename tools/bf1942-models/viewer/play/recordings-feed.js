@@ -2451,7 +2451,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
           state.detail = updated;
           renderDetail();
         }
-        // Changing mods can also change which recordings form a round.
+        // Refresh the cards and watch links that use the saved mod.
         if (state.detail) staleList();
         else {
           const openGroupKey = groupKey;
