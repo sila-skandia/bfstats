@@ -49,7 +49,7 @@ import {
   FLYBY_EYE_CLEARANCE, flybyPlant, flybyStep,
 } from './chase-camera.js';
 import {
-  FOOT_CHASE_RADIUS, FOOT_CHASE_SHOULDER, FOOT_WALL_MARGIN, FOOT_WALL_MIN, aimDistance,
+  FOOT_CHASE_RADIUS, FOOT_CHASE_SHOULDER, FOOT_WALL_MARGIN, FOOT_WALL_MIN, aimDistance, stepZoomFov,
 } from './soldier-camera.js';
 import { motionAt } from './replay-kinematics.js';
 import { positionAt } from './replay-recording.js';
@@ -1783,6 +1783,7 @@ export class ReplayCamera {
       cam.position.y += CHARACTER_HEIGHT;
       cam.position.add(_v.set(0, eyeLiftAt(player.rec, life.nid, t), 0).applyQuaternion(view.body));
       const pov = this.pov;
+      const continuing = pov.ready && pov.life === life && this.lens === 'foot';
       pov.yaw = view.yaw;
       pov.pitch = view.pitch;
       pov.ready = true;
@@ -1794,9 +1795,12 @@ export class ReplayCamera {
       // His zoom (replay-recording.js `ZOOM_BIT`): the weapon's own lens.
       const zoom = player.hud?.zoomOf?.(life, t);
       const target = zoom?.zoomed && zoom.fov ? zoom.fov : FOOT_LENS.fov;
-      // At once: `FireArms::setZoom` writes `zoomFov` straight into the render view's field of view
-      // (ledger VIEW-12, client 0x005391b0); only the arms' own FOV factor eases (VIEW-2).
-      this.footFov = target;
+      // Use elapsed recording time so pause and playback rate affect the lens.
+      // A seek or new subject starts at its own lens, never the previous view's.
+      this.footFov = continuing && this.footWeapon === zoom?.weapon && t >= this.footTime
+        ? stepZoomFov(this.footFov, target, t - this.footTime) : target;
+      this.footTime = t;
+      this.footWeapon = zoom?.weapon;
     } else if (life.camera) {
       // His own spectator camera (the recording player on the spawn screen):
       // what he was looking at.

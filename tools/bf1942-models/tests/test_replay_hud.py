@@ -206,10 +206,13 @@ class ReplayFirstPersonTests(unittest.TestCase):
     def test_his_zoom_is_the_recorded_bit_and_the_weapons_own_lens(self) -> None:
         zoom = self.results["zoom"]
         self.assertEqual(zoom["bits"], [False, True, True, False, False], "state bit 0x20, 3 s to 6 s")
-        self.assertEqual(zoom["zoomOf"], {"zoomed": True, "fov": 5.729577951308232}, "a K98 sniper's 0.1 rad")
-        # At once, the first zoomed frame: `FireArms::setZoom` writes `zoomFov` straight into the
-        # render view (ledger VIEW-12); only the arms' FOV factor eases (VIEW-2).
-        self.assertEqual(zoom["fovs"], {"before": 57.3, "first": 5.73, "zoomed": 5.73, "after": 57.3})
+        # VIEW-18. At 5 rad/s the first 60 Hz step moves 4.775 degrees. Repeating
+        # the playhead freezes the lens. A seek uses the destination immediately.
+        self.assertEqual(zoom["fovs"], {
+            "before": 57.3, "first": 52.525, "paused": 52.525, "moving": 23.877,
+            "zoomed": 5.73, "returning": 15.279, "after": 57.3, "seek": 5.73,
+        })
+        self.assertEqual(zoom["zoomOf"], {"weapon": "K98Sniper", "zoomed": True, "fov": 5.729577951308232}, "a K98 sniper's 0.1 rad")
 
     def test_a_scoped_rifle_draws_its_scope_not_the_cross(self) -> None:
         zoom = self.results["zoom"]

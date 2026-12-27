@@ -706,7 +706,7 @@ export class ReplayHud {
   }
 
   /** Whether `life` looked down his weapon's zoom at `t` (`ZOOM_BIT`), and
-   *  the lens it gives, `{ zoomed, fov }`: `fov` the weapon's `zoomFov` in
+   *  the lens it gives, `{ weapon, zoomed, fov }`: `fov` the weapon's `zoomFov` in
    *  degrees (a whole field of view, radians in the data: a Thompson's 0.5 is
    *  28.6, a sniper rifle's 0.1 is 5.7; hand-fire.js). For the first-person
    *  camera, which is placed before this HUD's frame. */
@@ -714,8 +714,8 @@ export class ReplayHud {
     const { rec } = this.player;
     const weapon = heldWeapon(rec, this.player.ctx.loadouts?.() ?? null, life, t);
     const zoom = this.weaponData(weapon)?.zoom;
-    if (!zoom || !bodyAt(rec, life.nid, t)?.zoomed) return { zoomed: false, fov: null };
-    return { zoomed: true, fov: zoom.fov > 0 ? (zoom.fov * 180) / Math.PI : null };
+    if (!zoom || !bodyAt(rec, life.nid, t)?.zoomed) return { weapon, zoomed: false, fov: null };
+    return { weapon, zoomed: true, fov: zoom.fov > 0 ? (zoom.fov * 180) / Math.PI : null };
   }
 
   /** `pid`'s living soldier at `t`, as the seat's HUD shows him: `{ stance,

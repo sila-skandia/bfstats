@@ -365,3 +365,14 @@ export class SoldierView {
     return this.mode;
   }
 }
+
+/** Vertical degrees. The BF1942 v1.61 Windows client frame update at
+ * 0x00539410 advances the world lens at 5 rad/s (0x008d646c) and snaps
+ * within 0.001 rad (0x008eaf38). The arms have their own blend. */
+export function stepZoomFov(current, target, seconds) {
+  if (seconds <= 0) return current;
+  const delta = target - current;
+  const step = seconds * (5 * 180 / Math.PI);
+  return Math.abs(delta) <= Math.max(step, 0.001 * 180 / Math.PI)
+    ? target : current + Math.sign(delta) * step;
+}
