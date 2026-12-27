@@ -449,7 +449,7 @@ const STYLE = `
 .rf-take-more { min-height: 24px; padding-top: 4px; color: var(--rf-faint); font-size: 11.5px; }
 .rf-take-more a { color: inherit; }
 /* A card whose recording this viewer may change (the uploader's own, any
-   for an admin): a menu beside its title, Rename and Delete. A round's lists
+   for an admin): a menu beside its title for recording changes. A round's lists
    each of its recordings the viewer may change, by whose it is. */
 .rf-info { position: relative; }
 .rf-card.managed .rf-name { padding-right: 32px; }
@@ -683,7 +683,7 @@ export const roundOf = recording => (Array.isArray(recording?.round) && recordin
 export const roundCardOf = recording => (recording?.roundCard && roundOf(recording)
   ? { members: roundOf(recording), whole: recording.roundCard } : null);
 
-/** The recordings on a card this viewer may rename or delete, as the API says
+/** The recordings on a card this viewer may manage, as the API says
  *  of each (`canManage`: its uploader, or an admin): a round's, in round order,
  *  else the card's own. */
 export function managedOf(recording) {
@@ -1836,15 +1836,14 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     return node;
   }
 
-  /** A card's menu of what this viewer may do to the recordings on it: Rename
-   *  and Delete, under whose each is when the card is a round. */
+  /** A card's management menu, organised by uploader on a round card. */
   function manageMenu(recording, managed, cardNode) {
     const wrap = el('div', 'rf-manage');
     const btn = el('button', 'rf-manage-btn');
     btn.type = 'button';
     btn.innerHTML = icon('more');
-    btn.title = 'Rename or delete';
-    btn.setAttribute('aria-label', `Rename or delete ${recording.title}`);
+    btn.title = 'Manage recording';
+    btn.setAttribute('aria-label', `Manage ${recording.title}`);
     btn.setAttribute('aria-haspopup', 'menu');
     btn.setAttribute('aria-expanded', 'false');
     const menu = el('div', 'rf-manage-menu');
@@ -1853,6 +1852,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     for (const member of managed) {
       if (round) menu.append(el('div', 'rf-manage-head', `${whose(member)} · ${clock(member.durationSeconds)}`));
       menu.append(menuItem('pencil', 'Rename', () => openRename(member)),
+        menuItem('pencil', 'Change mod', () => openChangeMod(member)),
         menuItem('trash', 'Delete', () => openDelete(member), 'danger'));
     }
     btn.addEventListener('click', e => {
@@ -2135,6 +2135,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       actions.append(button('', 'Copy link', e => copyLink(recording, e.currentTarget), 'link'));
       if (recording.canManage) {
         actions.append(button('', 'Rename', () => rename(recording, title), 'pencil'),
+          button('', 'Change mod', () => openChangeMod(recording), 'pencil'),
           button('danger', 'Delete', () => openDelete(recording), 'trash'));
       }
       facts.append(actions, dl);
@@ -2388,6 +2389,84 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     showDialog(box);
     input.focus();
     input.select();
+  }
+
+  async function openChangeMod(recording) {
+    const { box, inner } = dialogFrame('Change recording mod');
+    const form = el('form', 'rf-dialog-form');
+    const field = el('label', 'rf-field');
+    const input = uploadModField(field, 'rf-edit-mods', 'rf-input');
+    const status = el('div', 'rf-status');
+    status.setAttribute('aria-live', 'polite');
+    const save = button('primary', 'Save', () => form.requestSubmit(), 'pencil');
+    const actions = el('div', 'rf-dialog-actions');
+    actions.append(status, button('quiet', 'Cancel', () => { if (!busy) closeDialog(); }), save);
+    form.append(field, el('p', 'rf-which', recording.title), actions);
+    inner.append(form);
+    save.disabled = true;
+    input.disabled = true;
+    showDialog(box);
+
+    // A member of a grouped round carries no mod in the feed's summary.
+    let original = recording.mod;
+    if (original === undefined) {
+      status.textContent = 'Loading recording';
+      try {
+        original = (await state.api.get(recording.slug)).mod;
+      } catch (error) {
+        status.classList.add('error');
+        status.textContent = error.message;
+        return;
+      }
+    }
+    if (!box.isConnected) return;
+    original = uploadModId(original);
+    status.textContent = '';
+    input.value = original;
+    input.disabled = false;
+    input.focus();
+    input.select();
+    const changed = () => {
+      const mod = uploadModId(input.value);
+      return mod !== '' && mod !== original;
+    };
+    input.addEventListener('input', () => {
+      const invalid = Boolean(input.value.trim()) && !uploadModId(input.value);
+      status.textContent = invalid ? 'Use the mod ID, such as infantry.' : '';
+      status.classList.toggle('error', invalid);
+      save.disabled = busy || !changed();
+    });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (busy || !changed()) return;
+      busy = true;
+      save.disabled = true;
+      input.disabled = true;
+      status.textContent = 'Saving';
+      try {
+        const updated = await state.api.setMod(recording.slug, uploadModId(input.value));
+        busy = false;
+        closeDialog();
+        if (state.detail?.slug === updated.slug) {
+          state.detail = updated;
+          renderDetail();
+        }
+        // Changing mods can also change which recordings form a round.
+        if (state.detail) staleList();
+        else {
+          const openGroupKey = groupKey;
+          await loadList(true);
+          if (openGroupKey && openGroupKey === groupKey && !state.detail) route();
+        }
+        flash('Mod updated');
+      } catch (error) {
+        busy = false;
+        save.disabled = false;
+        input.disabled = false;
+        status.classList.add('error');
+        status.textContent = error.message;
+      }
+    });
   }
 
   function openDelete(recording) {

@@ -38,6 +38,7 @@ let failPage = false;
 let holdDetail = null;
 let signIn = false;
 const submitted = [];
+const patches = [];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 await context.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -66,12 +67,18 @@ await context.route('**/*', async route => {
     const items = uploader ? recordings.filter(r => r.uploaderName === uploader) : recordings;
     if (n === 2 && holdPage) await holdPage;
     if (n === 2 && failPage) return route.fulfill({ status: 503, json: { message: 'Please retry' } });
-    return json({ items: items.slice((n - 1) * 24, n * 24), totalCount: items.length, recordingCount: items.length,
+    return json({ items: items.slice((n - 1) * 24, n * 24).map(r => ({ ...r, canManage: signIn && r.slug === recordings[0].slug })), totalCount: items.length, recordingCount: items.length,
       page: n, totalPages: Math.ceil(items.length / 24), shorts: [], storage: { usedBytes: 20 * 1024 ** 3 + (n - 1) * 8 * 1024 ** 2, quotaBytes: 25 * 1024 ** 3, targetBytes: 20 * 1024 ** 3 } });
   }
   if (path === '/stats/recordings/recording-0') {
     if (holdDetail) await holdDetail;
-    return json({ ...recordings[0], players: [] });
+    if (route.request().method() === 'PATCH') {
+      assert.equal(route.request().headers().authorization, 'Bearer fixture');
+      const update = route.request().postDataJSON();
+      patches.push(update);
+      Object.assign(recordings[0], update);
+    }
+    return json({ ...recordings[0], canManage: signIn, players: [] });
   }
   if (path === '/stats/recordings/recording-0/comments') return json({ items: [], totalCount: 0, page: 1, totalPages: 1 });
   if (path === '/models/mods.json') return json([{ id: 'infantry', name: 'Infantry', paths: { maps: 'maps/mods/infantry' }, counts: { maps: 1 } }]);
@@ -135,6 +142,8 @@ try {
   holdDetail = null;
   await page.goForward();
   await browserPanel.getByRole('heading', { name: 'Round 1' }).waitFor();
+  await browserPanel.getByRole('button', { name: 'Watch', exact: true }).waitFor();
+  assert.equal(await browserPanel.getByRole('button', { name: 'Change mod', exact: true }).count(), 0);
   await page.goBack();
   await firstRecording.waitFor();
   await page.keyboard.press('Escape');
@@ -242,6 +251,39 @@ try {
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(submitted.length, 2);
   assert.equal(submitted[1].mod, 'infantry');
+
+  // The uploader can fix a mod even on an already-shared recording with
+  // an explicit, but wrong, mod in its file. A metadata PATCH leaves its
+  // title and recording URL intact and immediately updates the watch link.
+  const editButton = browserPanel.getByRole('button', { name: 'Change mod', exact: true });
+  await editButton.click({ timeout: 2000 });
+  const modDialog = page.getByRole('dialog', { name: 'Change recording mod' });
+  const modField = modDialog.getByLabel('Mod ID', { exact: true });
+  const saveMod = modDialog.getByRole('button', { name: 'Save' });
+  assert.equal(await modField.inputValue(), 'bf1942');
+  assert.equal(await saveMod.isDisabled(), true);
+  await modField.fill('Infantry 1.3');
+  await modDialog.getByText('Use the mod ID, such as infantry.').waitFor();
+  assert.equal(await saveMod.isDisabled(), true);
+  assert.deepEqual(patches, []);
+  await modField.fill('Infantry');
+  await saveMod.click();
+  await modDialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(patches, [{ mod: 'infantry' }]);
+  const watchLink = browserPanel.locator('.rf-hero a.rf-cover');
+  const watchUrl = new URL(await watchLink.getAttribute('href'), origin);
+  assert.equal(watchUrl.searchParams.get('mod'), 'infantry');
+  assert.equal(watchUrl.searchParams.get('replay'), '/stats/recordings/recording-0.ndjson');
+  assert.equal(await watchLink.getAttribute('aria-label'), 'Watch Round 1');
+
+  // The same authorized action is available from a card menu.
+  await page.goto(origin + '/play/?tab=replay&uploader=Miki_03');
+  await page.waitForFunction(() => window.feed.state.page === 1 && !window.feed.state.loading);
+  await page.getByRole('button', { name: 'Manage Round 1', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Change mod' }).click();
+  assert.equal(await modField.inputValue(), 'infantry');
+  await modDialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(patches.length, 1);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true }));
 } finally { await browser.close(); }
