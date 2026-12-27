@@ -35,8 +35,11 @@ sqlite3 -readonly bfstats-sqlite-latest.db "SELECT MigrationId FROM __EFMigratio
 ls api/Migrations/*.cs | grep -vE 'Designer|Snapshot' | sed 's|.*/||' | sort -r | head -5
 ```
 
-If the repo has migrations the backup does not, run `dotnet ef database update`
-after the swap. If the backup is *ahead* of the repo, you are on a stale branch.
+If the repo has primary-database migrations the backup does not, run
+`dotnet ef database update --context PlayerTrackerDbContext` from `api/` after
+the swap. The recording-stats file has its own context and migration history;
+never apply that context to this primary backup. If the backup is *ahead* of
+the repo, you are on a stale branch.
 
 ---
 

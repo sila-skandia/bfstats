@@ -62,7 +62,7 @@ openssl rand -base64 32
 
 Run the migration to create the new OAuth tables:
 ```bash
-dotnet ef database update
+dotnet ef database update --context PlayerTrackerDbContext
 ```
 
 ## Frontend Changes Required
