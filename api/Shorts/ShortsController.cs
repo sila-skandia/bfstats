@@ -81,7 +81,7 @@ public class ShortsController(
     /// <summary>A Short's share link, <c>replay.bfstats.io/s/&lt;slug&gt;</c>: a page that goes on
     /// to the Short in the REPLAY tab's player, with the video and poster for whatever unfurls
     /// the link (Discord plays it in the chat). A slug retyped in capitals still finds it.</summary>
-    [HttpGet("/replay/s/{slug}")]
+    [AcceptVerbs("GET", "HEAD", Route = "/replay/s/{slug}")]
     public async Task<IActionResult> ShareLink(string slug, CancellationToken ct)
     {
         var found = RecordingStorage.CleanSlug(slug.ToLowerInvariant()) is { } clean
@@ -98,7 +98,8 @@ public class ShortsController(
             return Redirect($"{play}/play/index.html?tab=replay&gone=1");
         }
         Response.Headers.CacheControl = "public, max-age=300";
-        ReplayUsage.Record(HttpContext, ReplayUsage.ShortLink, found.Slug);
+        if (!HttpMethods.IsHead(Request.Method))
+            ReplayUsage.Record(HttpContext, ReplayUsage.ShortLink, found.Slug);
         return Content(
             ShortLink.Page(found, play, recordingOptions.Value.ShortLinkOrigin.TrimEnd('/'),
                 // A Battlefield Vietnam Short plays in bfv.bfstats.io's player, where it is listed.
