@@ -17,7 +17,7 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
     internal string DatabasePath => Enabled ? System.IO.Path.GetFullPath(options.Value.Path)
         : throw new RecordingRejectedException("Recording stats storage is not configured.", 503);
 
-    private static async Task<T> RetryableAsync<T>(Func<Task<T>> operation)
+    internal static async Task<T> RetryableAsync<T>(Func<Task<T>> operation)
     {
         try { return await operation(); }
         catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6)
@@ -31,7 +31,7 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
         }
     }
 
-    private async Task<SqliteConnection> OpenAsync(CancellationToken ct, bool upgrade = true, int? userId = null)
+    internal async Task<SqliteConnection> OpenAsync(CancellationToken ct, bool upgrade = true, int? userId = null)
     {
         var path = DatabasePath;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);

@@ -11,6 +11,7 @@ public static class RecordingStatsRegistration
         services.AddSingleton<RecordingStatsStore>();
         services.AddScoped<RecordingStatsRoundMatcher>();
         services.AddScoped<RecordingStatsService>();
+        services.AddScoped<RecordingStatsPublicReader>();
         return services;
     }
 }
