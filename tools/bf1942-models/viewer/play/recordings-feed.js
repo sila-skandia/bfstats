@@ -312,7 +312,7 @@ const STYLE = `
 .rf-pick { color: inherit; text-decoration: none; }
 .rf-pick:hover { color: var(--rf-ink); text-decoration: underline; text-decoration-color: var(--rf-khaki); text-underline-offset: 3px; }
 .rf-pick:focus-visible { outline: 1px solid var(--rf-gold); outline-offset: 1px; }
-.rf-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px; }
+.rf-body, .rf-browse-content { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px; }
 .rf-week + .rf-week { margin-top: 22px; }
 .rf-week-title { margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--rf-edge);
   font-size: 12px; font-weight: 700; color: var(--rf-muted); }
@@ -580,26 +580,10 @@ const STYLE = `
 .rf-shade { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 14px; background: rgba(6, 6, 5, .62);
   -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 .rf-shade[hidden] { display: none; }
-.rf-browse-shade { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 14px;
-  background: rgba(6, 6, 5, .68); }
-.rf-browse { width: min(840px, 100%); max-height: 100%; overflow: auto; overscroll-behavior: contain;
-  background: #1c1c18; border: 1px solid var(--rf-edge); border-radius: 8px; box-shadow: 0 18px 48px #0009; }
-.rf-browse-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px;
-  padding: 8px 14px; background: #24241e; border-bottom: 1px solid var(--rf-edge); }
+.rf-panel:has(> .rf-browse:not([hidden])) .rf-jump-shorts { display: none; }
+.rf-browse { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.rf-browse-head { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--rf-edge); }
 .rf-browse-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
-.rf-browse-content { padding: 14px; }
-.rf-group-list { display: grid; gap: 8px; }
-.rf-group-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 12px;
-  min-height: 52px; padding: 9px 12px; border: 1px solid var(--rf-edge); border-radius: 4px;
-  background: var(--rf-card); color: var(--rf-ink); text-decoration: none; }
-.rf-group-row:hover, .rf-group-row:focus-visible { border-color: var(--rf-khaki); }
-.rf-group-row strong { overflow-wrap: anywhere; }
-.rf-group-row small { color: var(--rf-muted); grid-column: 1; }
-.rf-group-row svg { grid-column: 2; grid-row: 1 / span 2; transform: rotate(-90deg); }
-@media (max-width: 560px) {
-  .rf-browse-shade { padding: 6px; }
-  .rf-browse-content { padding: 10px; }
-}
 .rf-dialog { width: min(520px, 100%); max-height: 100%; overflow: auto; background: rgba(28, 28, 24, .98); border: 1px solid var(--rf-edge);
   border-radius: 8px; box-shadow: 0 18px 48px rgba(0, 0, 0, .6); }
 .rf-dialog .rf-head { position: sticky; top: 0; z-index: 1; }
@@ -640,7 +624,7 @@ const STYLE = `
   .rf-filter { flex-shrink: 0; }
   .rf-filter-server.on { flex-shrink: 1; }
   .rf-filter-uploader .rf-filter-text { max-width: 110px; }
-  .rf-body { padding: 10px; }
+  .rf-body, .rf-browse-content { padding: 10px; }
   .rf-grid { grid-template-columns: minmax(0, 1fr); }
   .rf-chosen { grid-template-columns: 96px minmax(0, 1fr); }
 }
@@ -1017,11 +1001,8 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   const body = el('div', 'rf-body');
   const shade = el('div', 'rf-shade');
   shade.hidden = true;
-  const browseShade = el('div', 'rf-browse-shade');
-  browseShade.hidden = true;
-  const browse = el('div', 'rf-browse');
-  browse.setAttribute('role', 'dialog');
-  browse.setAttribute('aria-modal', 'true');
+  const browse = el('section', 'rf-browse');
+  browse.hidden = true;
   browse.setAttribute('aria-labelledby', 'rf-browse-title');
   const browseHead = el('div', 'rf-browse-head');
   const browseBack = button('', 'Back', () => leaveBrowse(), 'back');
@@ -1030,9 +1011,8 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
   const browseContent = el('div', 'rf-browse-content');
   browseHead.append(browseBack, browseTitle);
   browse.append(browseHead, browseContent);
-  browseShade.append(browse);
-  browseShade.addEventListener('pointerdown', e => { if (e.target === browseShade) leaveBrowse(); });
-  panel.append(head, bar, body, browseShade, shade);
+  panel.append(head, bar, body, browse, shade);
+  let feedScroll = 0;
   let groupKey = null;
   let feedFocus = null;
   let groupFocus = null;
@@ -1045,21 +1025,22 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       { duration: 150, easing: 'ease-out' });
   }
 
-  function showBrowse(title, direction = 0) {
-    const wasHidden = browseShade.hidden;
+  function showBrowse(title, direction = 1) {
+    if (browse.hidden) feedScroll = body.scrollTop;
     browseTitle.textContent = title;
-    browseShade.hidden = false;
-    for (const node of [head, bar, body]) node.inert = true;
-    browse.scrollTop = 0;
-    if (wasHidden) moveIn(browse, 0, 8);
-    else if (direction) moveIn(browseContent, direction * 8);
+    body.hidden = bar.hidden = true;
+    browse.hidden = false;
+    browseContent.scrollTop = 0;
+    moveIn(browseContent, direction * 12);
   }
 
   function hideBrowse({ restoreFocus = true } = {}) {
-    if (browseShade.hidden) return;
-    browseShade.hidden = true;
+    if (browse.hidden) return;
+    browse.hidden = true;
     browseContent.replaceChildren();
-    for (const node of [head, bar, body]) node.inert = false;
+    body.hidden = bar.hidden = false;
+    body.scrollTop = feedScroll;
+    if (restoreFocus) moveIn(body, -12);
     if (restoreFocus) {
       const previous = feedFocus?.isConnected ? feedFocus : body.querySelector(`[data-feed-key="${CSS.escape(groupKey ?? '')}"] .rf-uploader-link`);
       previous?.focus({ preventScroll: true });
@@ -1092,7 +1073,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
         renderList();
         return;
       }
-      for (const link of body.querySelectorAll(`.rs-related-clip[data-slug="${CSS.escape(slug)}"]`)) {
+      for (const link of panel.querySelectorAll(`.rs-related-clip[data-slug="${CSS.escape(slug)}"]`)) {
         const area = link.closest('.rs-related');
         const remaining = new Set([...area.querySelectorAll('.rs-related-clip')].map(clip => clip.dataset.slug));
         const items = state.listShorts.filter(short => remaining.has(short.slug));
@@ -1268,7 +1249,6 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     if (state.layout === id) return;
     state.layout = id;
     try { document.cookie = replayLayoutCookie(id) + (location.protocol === 'https:' ? '; Secure' : ''); } catch { /* cookies disabled */ }
-    body.scrollTop = 0;
     renderList();
     moveIn(body, 0, 4);
   }
@@ -1468,7 +1448,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     // lists their replays, without changing the visitor's saved preference.
     layoutSeg.hidden = Boolean(state.filter.uploader);
     for (const b of sourceButtons) b.setAttribute('aria-pressed', String(b.dataset.source === state.filter.source));
-    bar.hidden = false;
+    bar.hidden = !browse.hidden;
     renderFilters();
     countEl.textContent = feedCount(state.total, state.recordings);
     const { usedBytes, quotaBytes, targetBytes } = state.storage ?? {};
@@ -1711,7 +1691,6 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     const node = el('article', 'rf-card rf-uploader-card');
     const link = el('button', 'rf-uploader-link');
     link.type = 'button';
-    link.setAttribute('aria-haspopup', 'dialog');
     link.setAttribute('aria-label', `${uploader}: ${count(recordings, 'recording')} this week`);
     link.addEventListener('click', () => {
       feedFocus = link;
@@ -1740,28 +1719,18 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     groupKey = members[0].slug;
     const name = decodePlayerName(members[0].uploaderName);
     const week = recordingWeeks(members).keys().next().value;
-    const list = el('div', 'rf-group-list');
-    const related = shortsByRecording(members, state.listShorts);
+    const grid = el('div', 'rf-grid');
+    const related = shortsByRecording(state.items, state.listShorts);
     let previous;
     for (const item of members) {
-      const row = inPlace(el('a', 'rf-group-row'), () => {
-        groupFocus = item.slug;
-        groupScroll = browse.scrollTop;
-        openDetail(item.slug, { push: true, summary: item });
-      });
-      row.href = pageHref(item.slug);
-      row.setAttribute('aria-label', item.title);
-      row.append(el('strong', '', item.title), el('small', '', [titled(item.level), item.serverName, clock(item.durationSeconds)].filter(Boolean).join(' · ')));
-      row.insertAdjacentHTML('beforeend', icon('chevron'));
-      list.append(row);
-      if (item.slug === groupFocus) previous = row;
-      const clips = related.get(item.slug);
-      if (clips?.length) list.append(shorts.related(clips, 'Shorts from this recording'));
+      const tile = card(item, related.get(item.slug));
+      grid.append(tile);
+      if (item.slug === groupFocus) previous = tile.querySelector('a.rf-name');
     }
-    browseContent.replaceChildren(list);
-    showBrowse(`${name} · Week of ${WEEK_DATE.format(week)}`, returning ? -1 : 0);
+    browseContent.replaceChildren(grid);
+    showBrowse(`${name} · Week of ${WEEK_DATE.format(week)}`, returning ? -1 : 1);
     if (returning && previous) {
-      browse.scrollTop = groupScroll;
+      browseContent.scrollTop = groupScroll;
       previous.focus({ preventScroll: true });
     } else browseBack.focus({ preventScroll: true });
   }
@@ -1884,7 +1853,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
 
   /** Shuts any card's menu; `focus` puts the keyboard back on its button. */
   function closeMenus({ focus = false } = {}) {
-    for (const open of body.querySelectorAll('.rf-manage.open')) {
+    for (const open of panel.querySelectorAll('.rf-manage.open')) {
       open.classList.remove('open');
       open.closest('.rf-card')?.classList.remove('menu-open');
       const btn = open.querySelector('.rf-manage-btn');
@@ -2012,7 +1981,11 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
 
   async function openDetail(slug, { push = false, summary = null } = {}) {
     if (push) {
-      if (browseShade.hidden && body.contains(document.activeElement)) feedFocus = document.activeElement;
+      if (browse.hidden && body.contains(document.activeElement)) feedFocus = document.activeElement;
+      if (groupKey && !state.detail) {
+        groupFocus = slug;
+        groupScroll = browseContent.scrollTop;
+      }
       history.pushState({ tab: 'replay', rec: slug, replayGroup: groupKey, replayReturn: true }, '', pageHref(slug));
     }
     const pending = state.detail = summary ? { ...summary, players: null, loading: true } : { slug, loading: true, title: '' };
@@ -3139,21 +3112,11 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
 
   window.addEventListener('keydown', e => {
     if (rootEl.hidden || e.defaultPrevented || shorts.isOpen) return;
-    if (e.key === 'Tab' && !browseShade.hidden && shade.hidden) {
-      const tabs = [...browse.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')]
-        .filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length);
-      const edge = e.shiftKey ? tabs[0] : tabs.at(-1);
-      if (document.activeElement === edge || !browse.contains(document.activeElement)) {
-        (e.shiftKey ? tabs.at(-1) : tabs[0])?.focus();
-        e.preventDefault();
-      }
-      return;
-    }
     if (e.key !== 'Escape') return;
-    if (body.querySelector('.rf-manage.open')) { closeMenus({ focus: true }); e.preventDefault(); return; }
+    if (panel.querySelector('.rf-manage.open')) { closeMenus({ focus: true }); e.preventDefault(); return; }
     if (support.classList.contains('open')) { closeSupport({ focus: true }); e.preventDefault(); return; }
     if (!shade.hidden) { if (!busy) closeDialog(); e.preventDefault(); return; }
-    if (!browseShade.hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) {
+    if (!browse.hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) {
       leaveBrowse();
       e.preventDefault();
     }

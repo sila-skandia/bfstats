@@ -77,7 +77,7 @@ try {
     await page.waitForFunction(() => window.feed?.state.page === 1 && !window.feed.state.loading);
   };
   await open();
-  const tiles = page.locator('.rf-grid > .rf-card');
+  const tiles = page.locator('.rf-body .rf-grid > .rf-card');
   const stack = page.locator('.rf-uploader-link');
   assert.equal(await tiles.count(), 20);
   assert.equal(await stack.locator('.rf-uploader-count').textContent(), '5 recordings');
@@ -86,11 +86,14 @@ try {
   const browserPanel = page.locator('.rf-browse');
   await browserPanel.waitFor({ timeout: 2000 });
   assert.equal(new URL(page.url()).searchParams.has('uploader'), false);
-  assert.equal(await browserPanel.locator('.rf-group-row').count(), 5);
+  assert.equal(await browserPanel.getAttribute('role'), null);
+  assert.equal(await browserPanel.locator('.rf-grid > .rf-card a.rf-cover').count(), 5);
+  assert.equal(await browserPanel.locator('.rf-grid > .rf-card a.rf-name').count(), 5);
+  assert.equal(await page.locator('.rf-body').isVisible(), false);
   assert.equal(await tiles.count(), 20);
   let releaseDetail;
   holdDetail = new Promise(resolve => { releaseDetail = resolve; });
-  const firstRecording = browserPanel.getByRole('link', { name: /Round 1$/ });
+  const firstRecording = browserPanel.locator('a.rf-name').first();
   await firstRecording.click();
   await browserPanel.getByRole('heading', { name: 'Round 1' }).waitFor({ timeout: 2000 });
   assert.equal(new URL(page.url()).searchParams.get('rec'), 'recording-0');

@@ -42,8 +42,9 @@ rest of the screen.
   by the same named player within the same Monday-to-Sunday UTC week. A stack
   stays in the position of its first card and grows when later pages add
   recordings from that week. Multi-uploader rounds and single uploads keep
-  their own cards. Clicking a stack opens just its recordings and related Shorts
-  in a panel over the feed. Recording details open in the same panel. The Back
+  their own cards. Clicking a stack shows just that week's uploads in the same
+  full-width thumbnail grid, including related Shorts. Covers play the recording;
+  titles open the details. Neither view uses a modal. The Back
   button, browser Back, or Escape return to the previous view without losing
   the feed's place. Transitions respect reduced motion. **Individual** restores
   the old card layout; the first-party `bfstats_replay_layout` cookie remembers
