@@ -76,7 +76,7 @@ public static class RecordingStatsParser
         public HashSet<string> Players { get; } = new(StringComparer.Ordinal);
         public string Server { get; private set; } = "";
         private string? firstServerName;
-        private string? firstMod;
+        private string? firstAuthoritativeMod;
         public bool ConflictingServerNames { get; private set; }
         public string? Utc { get; private set; }
         public bool Closed { get; private set; }
@@ -109,11 +109,12 @@ public static class RecordingStatsParser
                 if (k == "e" && Text(r, "e") == "serverInfo")
                 {
                     var mod = RecordingText.Id(Text(r, "mod", RecordingInspector.MaxLineBytes));
-                    if (mod.Length > 0)
+                    // Inspector resolves provisional campaignEntry fallbacks; only authoritative changes conflict.
+                    if (mod.Length > 0 && Text(r, "modSource") != "campaignEntry")
                     {
-                        if (firstMod is not null && firstMod != mod)
+                        if (firstAuthoritativeMod is not null && firstAuthoritativeMod != mod)
                             throw new RecordingRejectedException("Recording stats require one consistent recorded mod.");
-                        firstMod ??= mod;
+                        firstAuthoritativeMod ??= mod;
                     }
                     return;
                 }
