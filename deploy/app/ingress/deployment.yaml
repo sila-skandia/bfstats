@@ -152,7 +152,13 @@ metadata:
   name: haproxy
   namespace: haproxy
 spec:
-  replicas: 1
+  replicas: 2
+  minReadySeconds: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: haproxy
@@ -166,6 +172,10 @@ spec:
         image: haproxy:3.2-alpine
         ports:
         - containerPort: 8080
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+          periodSeconds: 2
         volumeMounts:
         - name: config
           mountPath: /usr/local/etc/haproxy
@@ -180,6 +190,17 @@ spec:
       - name: config
         configMap:
           name: haproxy-config
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: haproxy
+  namespace: haproxy
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: haproxy
 ---
 apiVersion: v1
 kind: Service
