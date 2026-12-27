@@ -986,16 +986,20 @@ static int rounds_main(void)
     om_ptr = (uint32_t)(uintptr_t)fake_om;
     fake.object_manager_ptr = (uint32_t)(uintptr_t)&om_ptr;
     /* The mod in process is independent of the join and map path. */
-    static uint32_t setup[4], setup_ptr;
+    static uint32_t setup[6], setup_ptr;
     fake_om[0] = (uint32_t)(uintptr_t)map_header;
     setup[1] = (uint32_t)(uintptr_t)"stalingrad";
     setup[2] = 2;
     setup[3] = (uint32_t)(uintptr_t)"Infantry";
+    setup[4] = (uint32_t)(uintptr_t)"Infantry";
+    setup[5] = (uint32_t)(uintptr_t)"1.3";
     setup_ptr = (uint32_t)(uintptr_t)setup;
     fake.setup_ptr = (uint32_t)(uintptr_t)&setup_ptr;
     fake.setup_level_off = 4;
     fake.setup_gpm_off = 8;
     fake.setup_mod_off = 12;
+    fake.setup_campaign_mod_off = 16;
+    fake.setup_mod_version_off = 20;
     recorder_core_init(&fake);
     fake_om[1] = 5000;                    /* the level is loaded: the file opens */
     run_for(300);
@@ -1005,6 +1009,7 @@ static int rounds_main(void)
     run_for(200);
     ev(0, 0x24, 2);                       /* the round ends */
     run_for(200);
+    setup[3] = 0;                         /* only the campaign still names the mod */
     ev(0, 0x24, 3);                       /* the next one's pre-game: the second file */
     ev(0, 0x16, 0);                       /* its rules, in the next file */
     run_for(300);
@@ -1012,6 +1017,7 @@ static int rounds_main(void)
     run_for(200);
     ev(0, 0x24, 1);
     run_for(200);
+    setup[4] = (uint32_t)(uintptr_t)"BF1942"; /* base-map entry is not identity */
     ev(0, 0x24, 3);                       /* a reset with no end: the third file */
     run_for(300);
     ev(0, 0x24, 1);

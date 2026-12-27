@@ -30,7 +30,9 @@ import {
   ago, clock, commentRuns, count, createRecordingsApi, feedCount, playerHref, readableQuery, resolveApi, shortHref, size,
   watchHref, watchRoundHref,
 } from '../recordings-api.js';
-import { describeRecording, isRecording, levelTrees, sortRecordingFiles } from '../recording-inspect.js';
+import {
+  describeRecording, isRecording, levelTrees, needsUploadMod, sortRecordingFiles, uploadModField, uploadModId,
+} from '../recording-inspect.js';
 import { recordedAt, titled } from '../replay-open.js';
 import { loadMods, packWithLevel, servable, VANILLA } from '../mods.js';
 import { artCandidates, firstLoadable, isBlankFrame } from '../level-art.js';
@@ -447,7 +449,7 @@ const STYLE = `
 .rf-take-more { min-height: 24px; padding-top: 4px; color: var(--rf-faint); font-size: 11.5px; }
 .rf-take-more a { color: inherit; }
 /* A card whose recording this viewer may change (the uploader's own, any
-   for an admin): a menu beside its title, Rename and Delete. A round's lists
+   for an admin): a menu beside its title for recording changes. A round's lists
    each of its recordings the viewer may change, by whose it is. */
 .rf-info { position: relative; }
 .rf-card.managed .rf-name { padding-right: 32px; }
@@ -681,7 +683,7 @@ export const roundOf = recording => (Array.isArray(recording?.round) && recordin
 export const roundCardOf = recording => (recording?.roundCard && roundOf(recording)
   ? { members: roundOf(recording), whole: recording.roundCard } : null);
 
-/** The recordings on a card this viewer may rename or delete, as the API says
+/** The recordings on a card this viewer may manage, as the API says
  *  of each (`canManage`: its uploader, or an admin): a round's, in round order,
  *  else the card's own. */
 export function managedOf(recording) {
@@ -1834,15 +1836,14 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     return node;
   }
 
-  /** A card's menu of what this viewer may do to the recordings on it: Rename
-   *  and Delete, under whose each is when the card is a round. */
+  /** A card's management menu, organised by uploader on a round card. */
   function manageMenu(recording, managed, cardNode) {
     const wrap = el('div', 'rf-manage');
     const btn = el('button', 'rf-manage-btn');
     btn.type = 'button';
     btn.innerHTML = icon('more');
-    btn.title = 'Rename or delete';
-    btn.setAttribute('aria-label', `Rename or delete ${recording.title}`);
+    btn.title = 'Manage recording';
+    btn.setAttribute('aria-label', `Manage ${recording.title}`);
     btn.setAttribute('aria-haspopup', 'menu');
     btn.setAttribute('aria-expanded', 'false');
     const menu = el('div', 'rf-manage-menu');
@@ -1851,6 +1852,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     for (const member of managed) {
       if (round) menu.append(el('div', 'rf-manage-head', `${whose(member)} · ${clock(member.durationSeconds)}`));
       menu.append(menuItem('pencil', 'Rename', () => openRename(member)),
+        menuItem('pencil', 'Change mod', () => openChangeMod(member)),
         menuItem('trash', 'Delete', () => openDelete(member), 'danger'));
     }
     btn.addEventListener('click', e => {
@@ -2133,6 +2135,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       actions.append(button('', 'Copy link', e => copyLink(recording, e.currentTarget), 'link'));
       if (recording.canManage) {
         actions.append(button('', 'Rename', () => rename(recording, title), 'pencil'),
+          button('', 'Change mod', () => openChangeMod(recording), 'pencil'),
           button('danger', 'Delete', () => openDelete(recording), 'trash'));
       }
       facts.append(actions, dl);
@@ -2386,6 +2389,86 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     showDialog(box);
     input.focus();
     input.select();
+  }
+
+  async function openChangeMod(recording) {
+    const { box, inner } = dialogFrame('Change recording mod');
+    const form = el('form', 'rf-dialog-form');
+    const field = el('label', 'rf-field');
+    const input = uploadModField(field, 'rf-edit-mods', 'rf-input');
+    const status = el('div', 'rf-status');
+    status.setAttribute('aria-live', 'polite');
+    const save = button('primary', 'Save', () => form.requestSubmit(), 'pencil');
+    const actions = el('div', 'rf-dialog-actions');
+    actions.append(status, button('quiet', 'Cancel', () => { if (!busy) closeDialog(); }), save);
+    form.append(field, el('p', 'rf-which', recording.title), actions);
+    inner.append(form);
+    save.disabled = true;
+    input.disabled = true;
+    showDialog(box);
+
+    // A member of a grouped round carries no mod in the feed's summary.
+    let original = recording.mod;
+    if (original === undefined) {
+      status.textContent = 'Loading recording';
+      try {
+        original = (await state.api.get(recording.slug)).mod;
+      } catch (error) {
+        status.classList.add('error');
+        status.textContent = error.message;
+        return;
+      }
+    }
+    if (!box.isConnected) return;
+    original = uploadModId(original);
+    status.textContent = '';
+    input.value = original;
+    input.disabled = false;
+    input.focus();
+    input.select();
+    const changed = () => {
+      const mod = uploadModId(input.value);
+      return mod !== '' && mod !== original;
+    };
+    input.addEventListener('input', () => {
+      const invalid = Boolean(input.value.trim()) && !uploadModId(input.value);
+      status.textContent = invalid ? 'Use the mod ID, such as infantry.' : '';
+      status.classList.toggle('error', invalid);
+      save.disabled = busy || !changed();
+    });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (busy || !changed()) return;
+      busy = true;
+      save.disabled = true;
+      input.disabled = true;
+      status.textContent = 'Saving';
+      try {
+        const mod = uploadModId(input.value);
+        const updated = await state.api.setMod(recording.slug, mod);
+        if (uploadModId(updated.mod) !== mod) throw new Error('The mod could not be saved. Try again.');
+        busy = false;
+        closeDialog();
+        if (state.detail?.slug === updated.slug) {
+          state.detail = updated;
+          renderDetail();
+        }
+        // Refresh the cards and watch links that use the saved mod.
+        if (state.detail) staleList();
+        else {
+          const openGroupKey = groupKey;
+          await loadList(true);
+          if (openGroupKey && openGroupKey === groupKey && !state.detail) route();
+        }
+        flash('Mod updated');
+      } catch (error) {
+        busy = false;
+        save.disabled = false;
+        input.disabled = false;
+        status.classList.add('error');
+        status.textContent = error.message;
+      }
+    });
   }
 
   function openDelete(recording) {
@@ -2806,19 +2889,19 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     async function renderChosen() {
       const { recording, log, described } = picked;
       const { meta } = described;
+      const missingMod = needsUploadMod(described.rec);
       chosen.replaceChildren();
       const row = el('div', 'rf-chosen');
       const preview = { mod: meta.mod, level: meta.level, durationSeconds: meta.durationSeconds, title: recording.name };
       const art = el('div', 'rf-cover');
       const artTitle = el('span', 'rf-cover-title');
       art.append(artTitle, el('span', 'rf-len', clock(meta.durationSeconds)));
-      artFor(preview.mod, preview.level).then(level => {
-        paintArt(art, level.arts);
-        artTitle.textContent = meta.level ? level.title : '';
-      });
       const facts = el('div');
       const levelLine = el('div', 'rf-name', meta.level ? titled(meta.level) : 'Level unknown');
-      artFor(preview.mod, preview.level).then(level => { if (meta.level) levelLine.textContent = level.title; });
+      if (!missingMod) artFor(preview.mod, preview.level).then(level => {
+        paintArt(art, level.arts);
+        if (meta.level) artTitle.textContent = levelLine.textContent = level.title;
+      });
       facts.append(levelLine,
         el('div', 'rf-line', [titled(meta.gameMode), meta.serverName].filter(Boolean).join(' · ') || recording.name),
         el('div', 'rf-line', [recordedAt(meta.start), meta.recordedBy && `by ${meta.recordedBy}`].filter(Boolean).join(' ')));
@@ -2829,6 +2912,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       fields.style.padding = '12px 0 0';
       // A recording that says no level, and whose flags match none: ask.
       let levelSelect = null;
+      let modInput = null;
       if (!meta.level) {
         const field = el('label', 'rf-field');
         field.append(el('span', '', 'Level'));
@@ -2848,12 +2932,17 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
         }
         field.append(levelSelect);
         fields.append(field);
+      } else if (missingMod) {
+        const field = el('label', 'rf-field');
+        modInput = uploadModField(field, 'rf-upload-mods', 'rf-input');
+        fields.append(field);
       }
       const titleField = el('label', 'rf-field');
       const titleInput = el('input', 'rf-input');
       titleInput.maxLength = 100;
       titleInput.placeholder = 'What happens in it';
-      const levelTitle = meta.level ? (await artFor(meta.mod, meta.level)).title : '';
+      const levelTitle = missingMod ? titled(meta.level)
+        : meta.level ? (await artFor(meta.mod, meta.level)).title : '';
       titleInput.value = defaultTitle(levelTitle, meta.serverName);
       titleField.append(el('span', '', 'Title'), titleInput);
       fields.append(titleField);
@@ -2891,6 +2980,9 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
           const at = levelSelect.value.indexOf('/');
           modId = levelSelect.value.slice(0, at);
           level = levelSelect.value.slice(at + 1).toLowerCase();
+        } else if (modInput) {
+          modId = uploadModId(modInput.value);
+          if (!modId) { say('Choose the mod played or enter its ID.', true); modInput.focus(); return; }
         }
         const author = as.value();
         if (as.linking && !author) { say('Your in-game name first.', true); as.field.focus(); return; }
@@ -2972,6 +3064,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
             : row.file.name));
         row.status = el('div', 'rf-status');
         if (!row.error && !meta.level) row.error = 'Its level is not known: share it on its own to choose it.';
+        if (!row.error && needsUploadMod(row.described.rec)) row.error = 'Its mod is not known. Share it on its own to choose it.';
         item.append(facts, el('span', 'rf-len-inline', meta ? clock(meta.durationSeconds) : ''));
         if (row.error) {
           row.status.textContent = row.error;

@@ -37,6 +37,39 @@ export async function sortRecordingFiles(files) {
   throw new Error('That is not a bf42plus recording. Choose a replay_*.ndjson file.');
 }
 
+/** The same mod IDs the recordings API will store. */
+export function uploadModId(value) {
+  const id = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return /^[a-z0-9_-]{1,64}$/.test(id) ? id : '';
+}
+
+/** A BF1942 server file without an actual mod needs an explicit choice. A
+ *  tree used to recognise the map or preview a replay does not supply it. */
+export function needsUploadMod(rec) {
+  return /^server-replay-recorder(?!-bfv)/i.test(rec.recorder?.trim() ?? '') && !uploadModId(rec.mod);
+}
+
+/** Allow any mod ID, including mods whose assets are not in the registry. */
+export function uploadModField(field, listId, inputClass = '') {
+  const caption = document.createElement('span');
+  caption.textContent = 'Mod ID';
+  caption.id = `${listId}-label`;
+  const input = document.createElement('input');
+  input.className = inputClass;
+  input.placeholder = 'Choose or enter the mod played';
+  input.maxLength = 64;
+  input.spellcheck = false;
+  input.setAttribute('list', listId);
+  input.setAttribute('aria-labelledby', caption.id);
+  const list = document.createElement('datalist');
+  list.id = listId;
+  loadMods().then(mods => {
+    for (const mod of treeMods(mods)) list.append(new Option(mod.name, mod.id));
+  });
+  field.append(caption, input, list);
+  return input;
+}
+
 const manifests = new Map();
 
 /** A mod's maps.json, or null when it could not be read. */

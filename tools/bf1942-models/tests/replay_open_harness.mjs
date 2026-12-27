@@ -275,6 +275,14 @@ for (const map of ['berlin', 'stalingrad']) {
     assert.equal(await open.unplayableReason(info, FAMILY_ROWS[own], MAPS), '');
   }
 }
+// A campaign fallback can identify a round without a join, but cannot
+// replace a handshake or an authoritative setup reading.
+const fallback = '{"k":"e","t":0.5,"e":"serverInfo","mod":"infantry","modSource":"campaignEntry"}';
+const fromSetup = '{"k":"e","t":0.8,"e":"serverInfo","mod":"bf1942","modSource":"serverSetup","modVersion":"1.61"}';
+assert.equal(summarize(`${named('', 'stalingrad', 'conquest')}\n${fallback}`).mod, 'infantry');
+assert.equal(summarize(`${named('bf1942', 'stalingrad', 'conquest')}\n${fallback}`).mod, 'bf1942');
+assert.equal(summarize(`${named('', 'stalingrad', 'conquest')}\n${fallback}\n${fromSetup}`).mod, 'bf1942');
+
 // A round with no joins may only have its mod in the shared recording's metadata.
 const legacy = `${PLAY}?mod=bf1942&map=stalingrad&replay=/stats/recordings/upadd5etz7.ndjson&at=10`;
 const expectedLegacy = new URL(legacy);
@@ -294,13 +302,23 @@ try {
   const info = await open.withSharedMod(replay, missing);
   assert.equal(await open.ownModHref(legacy, info, 'bf1942', MAPS), expectedLegacy.href);
   assert.equal(await open.ownModHref(expectedLegacy.href, info, 'infantry', MAPS), null);
-  assert.equal(await open.ownModHref(legacy.replace('mod=bf1942', 'mod=dc'), info, 'dc', MAPS), null);
-  const named = { ...missing, mod: 'bf1942' };
-  assert.equal(await open.withSharedMod(replay, named), named);
+  assert.equal(await open.ownModHref(legacy.replace('mod=bf1942', 'mod=dc'), info, 'dc', MAPS), expectedLegacy.href);
+  const embedded = { ...missing, mod: 'bf1942' };
+  const corrected = await open.withSharedMod(replay, Promise.resolve(embedded));
+  assert.equal(corrected.mod, 'infantry');
+  assert.equal(await open.ownModHref(legacy, corrected, 'bf1942', MAPS), expectedLegacy.href);
   assert.equal(await open.withSharedMod('local:stalingrad', missing), missing);
-  assert.deepEqual(requests, ['/stats/recordings/upadd5etz7']);
+  assert.deepEqual(requests, ['/stats/recordings/upadd5etz7', '/stats/recordings/upadd5etz7']);
+
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ mod: 'bf1942' }) });
+  const restored = await open.withSharedMod(replay, { ...embedded, mod: 'infantry' });
+  assert.equal(restored.mod, 'bf1942');
+  assert.equal(await open.ownModHref(expectedLegacy, restored, 'infantry', MAPS),
+    expectedLegacy.href.replace('mod=infantry', 'mod=bf1942'));
+  const pack = legacy.replace('mod=bf1942', 'mod=xpack1');
+  assert.equal(await open.ownModHref(pack, restored, 'xpack1', MAPS), null);
   globalThis.fetch = async () => ({ ok: false });
-  assert.equal(await open.withSharedMod(replay, missing), missing);
+  assert.equal(await open.withSharedMod(replay, embedded), embedded);
 } finally {
   globalThis.fetch = priorFetch;
 }

@@ -1439,6 +1439,9 @@ static void chat_piece_locked(const uint8_t *p, double now, double t)
     if (line->n) write_chat_locked(pid, pid >= 0 && line->team_only, line->text, t);
 }
 static int g_level_written;
+enum ModSource { MOD_UNKNOWN, MOD_CAMPAIGN, MOD_ACTIVE };
+static enum ModSource g_mod_source;
+static double g_next_mod_check;
 
 /* --- tickets ------------------------------------------------------------------ */
 
@@ -2464,24 +2467,42 @@ static void write_level(void)
         "{\"k\":\"e\",\"t\":%.3f,\"e\":\"setLevel\",\"level\":\"%s\",\"mode\":\"%s\"}",
         g_t, esc, mode);
     write_line(line);
-    /* Clients already connected at the round boundary never receive a new
-     * ServerInfoEvent. Seed the same mod field from the active setup. */
-    uint32_t setup = read_u32(T->setup_ptr);
-    if (setup >= 0x1000 && T->setup_mod_off) {
-        char mod[64];
-        T->read_string(setup + T->setup_mod_off, mod, sizeof(mod));
-        if (mod[0]) {
-            char mod_json[sizeof(mod) * 6];
-            json_escape(mod, mod_json, sizeof(mod_json));
-            char info_line[512];
-            snprintf(info_line, sizeof(info_line),
-                "{\"k\":\"e\",\"t\":%.3f,\"e\":\"serverInfo\",\"mod\":\"%s\"}", g_t, mod_json);
-            write_line(info_line);
-        }
-    }
     g_level_written = 1;
     snprintf(g_level_name, sizeof(g_level_name), "%s", level);
     fprintf(stderr, "recorder: level %s mode %s (gpm %u)\n", level, mode, gpm);
+}
+
+/* A new round does not send a join handshake to existing clients. Read its
+ * active mod directly; if unavailable, the current campaign entry names the
+ * requested mod. Older files have neither if nobody joined during the round. */
+static void write_round_mod(void)
+{
+    g_next_mod_check = g_t + 1.0;
+    uint32_t setup = read_u32(T->setup_ptr);
+    if (setup < 0x1000) return;
+
+    char mod[64] = "", version[64] = "";
+    if (T->setup_mod_off) T->read_string(setup + T->setup_mod_off, mod, sizeof(mod));
+    enum ModSource source = mod[0] && strcmp(mod, "(NONE)") ? MOD_ACTIVE : MOD_UNKNOWN;
+    if (source == MOD_UNKNOWN && T->setup_campaign_mod_off) {
+        T->read_string(setup + T->setup_campaign_mod_off, mod, sizeof(mod));
+        for (char *c = mod; *c; c++) *c = (char)tolower((unsigned char)*c);
+        // A rotation can list a base-game map even when a mod is loaded.
+        if (mod[0] && strcmp(mod, "(none)") && strcmp(mod, "bf1942")) source = MOD_CAMPAIGN;
+    }
+    if (source <= g_mod_source) return;
+    if (source == MOD_ACTIVE && T->setup_mod_version_off)
+        T->read_string(setup + T->setup_mod_version_off, version, sizeof(version));
+
+    char mod_json[sizeof(mod) * 6], version_json[sizeof(version) * 6], line[896];
+    json_escape(mod, mod_json, sizeof(mod_json));
+    json_escape(version, version_json, sizeof(version_json));
+    snprintf(line, sizeof(line),
+        "{\"k\":\"e\",\"t\":%.3f,\"e\":\"serverInfo\",\"mod\":\"%s\",\"modSource\":\"%s\"%s%s%s}",
+        g_t, mod_json, source == MOD_ACTIVE ? "serverSetup" : "campaignEntry",
+        version[0] ? ",\"modVersion\":\"" : "", version_json, version[0] ? "\"" : "");
+    write_line(line);
+    g_mod_source = source;
 }
 
 /* --- the event detour (game thread) ------------------------------------------ */
@@ -4454,6 +4475,8 @@ static void reset_file_state(void)
     g_round_played = 0;
     g_round_split = 0;
     g_level_written = 0;
+    g_mod_source = MOD_UNKNOWN;
+    g_next_mod_check = 0.0;
     g_level_name[0] = 0;
     g_anim_written = 0;
     g_tickets[0] = g_tickets[1] = -1;
@@ -4701,6 +4724,8 @@ static void sampler_step(int tick_mode)
     for (int i = 0; i < g_soldiers_n; i++) g_soldiers[i].seen = 0;
 
     if (!g_level_written) write_level();
+    if (g_level_written && g_mod_source < MOD_ACTIVE && g_t >= g_next_mod_check)
+        write_round_mod();
 #endif
 
 #if REC_TICK

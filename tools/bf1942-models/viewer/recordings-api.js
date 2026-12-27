@@ -289,6 +289,9 @@ export function createRecordingsApi(api) {
     });
   }
 
+  const patchRecording = (slug, fields) =>
+    request(`/stats/recordings/${encodeURIComponent(slug)}`, { method: 'PATCH', json: fields, auth: true });
+
   return {
     base,
     mode,
@@ -363,7 +366,8 @@ export function createRecordingsApi(api) {
       return request(`/stats/recordings/filters${query ? `?${query}` : ''}`, { signal });
     },
     get: slug => request(`/stats/recordings/${encodeURIComponent(slug)}`),
-    rename: (slug, title) => request(`/stats/recordings/${encodeURIComponent(slug)}`, { method: 'PATCH', json: { title }, auth: true }),
+    rename: (slug, title) => patchRecording(slug, { title }),
+    setMod: (slug, mod) => patchRecording(slug, { mod }),
     remove: slug => request(`/stats/recordings/${encodeURIComponent(slug)}`, { method: 'DELETE', auth: true }),
     /** A JPEG as the recording's cover (the uploader's, or an admin's). */
     setThumbnail: (slug, jpeg) =>

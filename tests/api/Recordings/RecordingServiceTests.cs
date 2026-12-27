@@ -441,6 +441,27 @@ public sealed class RecordingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_AllowsTheUploaderToCorrectTheFilesModWithoutReplacingIt()
+    {
+        var shared = await fixture.UploadAsync(RecordingFixture.Midway("correct mod"));
+        var original = await File.ReadAllBytesAsync(fixture.Storage.RecordingPath(shared.Slug));
+
+        var blocked = await Assert.ThrowsAsync<RecordingRejectedException>(() =>
+            fixture.Service.UpdateAsync(shared.Slug, fixture.AsOther, new(Mod: "infantry"), default));
+        Assert.Equal(403, blocked.StatusCode);
+        await Assert.ThrowsAsync<RecordingRejectedException>(() =>
+            fixture.Service.UpdateAsync(shared.Slug, fixture.AsUploader, new(Mod: "../infantry"), default));
+
+        var corrected = await fixture.Service.UpdateAsync(shared.Slug, fixture.AsUploader, new(Mod: " Infantry "), default);
+        Assert.Equal("infantry", corrected?.Mod);
+        Assert.Equal(shared.Title, corrected?.Title);
+        Assert.Equal("infantry", (await fixture.Service.GetAsync(shared.Slug, null, default))?.Mod);
+        var cards = await fixture.Service.ListAsync(null, 1, 24, RecordingFilter.None, null, default);
+        Assert.Equal("infantry", Assert.Single(cards.Items).Mod);
+        Assert.Equal(original, await File.ReadAllBytesAsync(fixture.Storage.RecordingPath(shared.Slug)));
+    }
+
+    [Fact]
     public async Task RenameAndDelete_AreTheUploadersOrAnAdmins()
     {
         var shared = await Share("m");

@@ -41,6 +41,7 @@ import {
 import { isLocalReplay, readLocalRecording } from './replay-open.js';
 import { recorderName } from './replay-chapters.js';
 import { remindToUpdate } from './recorder-update.js';
+import { needsUploadMod, uploadModField, uploadModId } from './recording-inspect.js';
 import { reactionBar } from './comment-reactions.js';
 
 /** A comment comes up this long as the round passes its moment, seconds. */
@@ -1002,19 +1003,28 @@ export function installReplaySocial({ replayUrl, replayUrls = [replayUrl], param
       as.maxLength = 32;
       asLabel.append(el('span', '', 'Your in-game name'), as);
     }
+    const modLabel = el('label');
+    const modInput = needsUploadMod(rec) ? uploadModField(modLabel, 'rs-upload-mods') : null;
     const status = el('div', 'rs-hint');
     const go = el('button', 'rs-go', 'Share');
     go.type = 'button';
     const row = el('div', 'rs-row');
     row.append(status, go);
     body.append(preview, el('span', 'rs-hint', picked ? 'The frame you picked with F is its cover.' : 'The frame on screen is its cover.'),
-      titleLabel, asLabel, row);
+      titleLabel, asLabel);
+    if (modInput) body.append(modLabel);
+    body.append(row);
     title.focus();
     go.addEventListener('click', async () => {
       if (go.disabled) return;
       go.disabled = true;
       status.classList.remove('rs-error');
       try {
+        const mod = modInput ? uploadModId(modInput.value) : modId();
+        if (modInput && !mod) {
+          modInput.focus();
+          throw new Error('Choose the mod played or enter its ID.');
+        }
         const author = as.value.trim();
         if (!options.length) {
           if (!author) throw new Error('Your in-game name first.');
@@ -1033,7 +1043,7 @@ export function installReplaySocial({ replayUrl, replayUrls = [replayUrl], param
             // file; only another name is sent.
             authorName: author === recorder ? '' : author,
             level: String(rec.level || levelName() || '').toLowerCase(),
-            mod: modId(),
+            mod,
             gameMode: String(rec.modeFile || '').replace(/\.con$/i, '').toLowerCase(),
             serverName: rec.server || '',
             recordedBy: recorder,

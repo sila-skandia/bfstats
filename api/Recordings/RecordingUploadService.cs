@@ -194,6 +194,10 @@ public sealed class RecordingUploadService(
                 throw new RecordingRejectedException(
                     $"This round is already shared, as \"{existing.Title}\".", StatusCodes.Status409Conflict, existing.Slug);
             }
+            if (recording.Mod.Length == 0)
+            {
+                throw new RecordingRejectedException("The server recording does not identify its mod. Please choose the mod played.");
+            }
             var incoming = recording.RecordingBytes + recording.ServerLogBytes + recording.ThumbnailBytes;
             if (target.RoomFor(await VolumeUsage.StoredBytesAsync(db, recording.Game, ct), incoming) is { } full)
             {
@@ -296,6 +300,7 @@ public sealed class RecordingUploadService(
             throw new RecordingRejectedException(
                 "The recording does not say which level it was recorded on. Open it on the level first, then share it.");
         }
+        var mod = First(inspection.Mod, RecordingText.Id(meta?.Mod));
         var server = First(inspection.ServerName, RecordingText.Line(meta?.ServerName, RecordingInspector.MaxServerName));
         var players = inspection.Players.Count > 0
             ? inspection.Players
@@ -321,7 +326,9 @@ public sealed class RecordingUploadService(
             UploaderUserId = actor.UserId,
             UploaderName = author,
             Level = level,
-            Mod = First(inspection.Mod, RecordingText.Id(meta?.Mod), inspection.Game),
+            Mod = inspection.Source == RecordingSource.Server && inspection.Game == RecordingGames.Bf1942
+                ? mod
+                : First(mod, inspection.Game),
             GameMode = First(inspection.GameMode, RecordingText.Id(meta?.GameMode)),
             ServerName = server,
             RecordedBy = recorder,
