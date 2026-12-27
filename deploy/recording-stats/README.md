@@ -1,6 +1,6 @@
 # Recording-stats on a separate K3s volume
 
-## Installed storage; application rollout pending
+## Installed storage and API consumer
 
 The custom AddOn is installed at
 `/var/lib/rancher/k3s/server/manifests/bfstats-recording-stats.yaml`.
@@ -24,10 +24,21 @@ claims**, their bindings/resources, original class routing and helper scripts we
 unchanged. Evidence/snapshot validation is under ignored
 `artifacts/local-evidence/recording-stats-k3s/`.
 
-**The API was not rolled out or reconfigured.** Its generation/image are unchanged,
-and `RecordingStats__Path` is still unset in production. Storage readiness is not
-production-ingestion acceptance. The image/alias/consent/enrichment deployment and
-application capacity-limit review remain before enabling the API volume patch.
+**The API consumer is now enabled.** Deployment generation 408 completed its
+`Recreate` rollout with the existing `bfstats-recording-stats` claim mounted at
+`/mnt/recording-stats`, UID/GID 1000 directory ownership, and
+`RecordingStats__Path=/mnt/recording-stats/observations.db`. The primary
+`DB_PATH=/mnt/data/playertracker.db` and its `bf42-stats-pvc-v2` claim were
+preserved. No volume or database was deleted.
+
+A real browser received HTTP 200 with `no-store,no-cache` from the public
+recording-stats player endpoint. A read-only query from the UID 1000
+`sqlite-tools` container confirmed EF migration
+`20261227043811_InitialRecordingStats` on the new mounted file. The manual
+backfill was not started by this rollout. The same additions are now part of
+`deploy/app/deployment.yaml`, so normal deployment updates retain the wiring.
+Capacity ceilings below remain unchanged; a successful rollout does not prove a
+complete library backfill or remove those limits.
 
 ## Verified cluster state
 
@@ -245,5 +256,5 @@ backup and single-node limitations still apply.
 See [the cited upstream research](../../features/recording-stats/k3s-storage-research.md)
 for version-tagged Rancher source, official K3s/Kubernetes storage documentation,
 and SQLite's filesystem requirements. The installed storage state is recorded at
-the top of this guide; the remaining application excerpts describe the pending API
-rollout and do not claim production ingestion is enabled.
+the top of this guide; the application excerpts describe the deployed consumer.
+Historical backfill progress must be verified separately in Admin > Cron jobs.

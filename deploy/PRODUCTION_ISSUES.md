@@ -10,6 +10,7 @@ network-attached volume. Most entries below trace back to one of those two facts
 
 | # | Date | Impact | Cause | Fixed by |
 |---|---|---|---|---|
+| 10 | 2026-12-27 | Recording-stats backfill returned immediate 503 | PVC was Bound, but the API consumer env/mount patch was never deployed | API patch applied; wiring added to normal Deployment |
 | 9 | 2026-11-13 | White terrain on re-baked levels, about 3 h | Levels published before their textures; nginx sent the 404 with a year-long `immutable` header, so Cloudflare kept it | `acd9943e9` |
 | 8 | 2026-11-08 | Levels and models at ~43 KB/s for hours | `cloudflared` tunnel degraded after 10 days up; `.glb`/`.json` not edge-cached, so every one crossed it | `rollout restart deployment/cloudflared` |
 | 7 | 2026-09-28 | play.bfstats.io pages did not start, 9.5 min | HAProxy `is_netcode` was `path_beg /netcode`, which took the viewer's `/netcode.js` | ACL narrowed, this commit |
@@ -21,6 +22,22 @@ network-attached volume. Most entries below trace back to one of those two facts
 | 1 | — | App locked out of its own DB | `sqlite3` as root over SSH created root-owned WAL/shm | n/a — process |
 
 ---
+
+### 10. Recording-stats storage existed without its API consumer — 2026-12-27
+
+**Symptom.** Admin backfill returned 503 without an exception.
+
+**Cause.** The new PVC was Bound, but `RecordingStats__Path` and the recording-stats
+mount were absent from the API Deployment. The controller deliberately refuses
+to queue work when storage is disabled; there is no exception stack trace.
+
+**Fix.** Applied only the API consumer patch, verified its rollout, a real public
+stats HTTP 200, and the EF history on the dedicated mounted file. Added the same
+wiring to `deploy/app/deployment.yaml`; primary paths/claims and both databases
+were not reset. Backfill remains an explicit admin action.
+
+**Remember.** A Bound PVC is not application readiness. Verify the deployed
+consumer and an actual storage-backed request, not health or deployment success alone.
 
 ### 9. Levels went live before their textures — 2026-11-13
 
