@@ -7,7 +7,7 @@ The mod contract is in [public-read-contract.md](public-read-contract.md#recordi
 Final focused run: **228 passed, 0 failed, 0 skipped**, verified against the actual TRX result count. This includes both opt-in real Bocage ingestion/public-read tests, actual populated initial-EF-schema → new migration → rerun preservation, SQL query plans/budgets, atomic null-mod replacement/rollback, duplicate fast-skip, overlap selection, ambiguous PID accuracy and account erasure/tombstones. The real file propagated `mod: bf1942` through parsed model, receipt, persisted scalar/JSON observations and anonymous round/weapon responses. Source counts remained **697 kills, 20 teamkills, 309 weapon-total rows**; no captures were fabricated. Canonical association in the public real-file test is explicitly a synthetic isolated fixture, not a claim about deployed history.
 
 ```sh
-BFSTATS_RECORDING_STATS_SAMPLE=/Users/dylan/projects/skandia/bfstats-unreal/unreal/Saved/Replays/replay_20261224-004143_bocage.ndjson \
+BFSTATS_RECORDING_STATS_SAMPLE="$UNREAL/unreal/Saved/Replays/replay_20261224-004143_bocage.ndjson" \
 DOTNET_ROLL_FORWARD=Major dotnet test tests/api/api.tests.csproj \
   --artifacts-path "$PWD/artifacts/recording-stats-mod" \
   --filter FullyQualifiedName~RecordingStats --no-restore \
@@ -17,7 +17,20 @@ DOTNET_ROLL_FORWARD=Major dotnet test tests/api/api.tests.csproj \
 
 Ignored evidence: `artifacts/recording-stats-mod/final.log`, `results/recording-stats-mod.trx`, `bocage-receipt.json`, `mod-upgrade.sql`. The generated SQL is just two nullable `ALTER TABLE ... ADD Mod` operations plus EF history in a transaction; no table rebuild/reset. `dotnet-ef --version` returned **10.0.11**; side-context `has-pending-model-changes --no-build` returned **“No changes have been made to the model since the last migration.”** Initial migration files are unchanged. Existing Six Labors Debug-license warnings remain. The net10 target executed on installed .NET 11 with major roll-forward. All builds used repo-local isolated artifacts, never shared normal bin/obj.
 
-Parent owns full API/repository-entry-point and actual application/browser integration after this backend freeze. Those broader checks are not claimed here. No production/persistent database writes, local-stack restart, cluster calls, main schema/Program/Recordings/UI/deploy/Unreal edits or push were performed by this backend worker. The separate parent-owned UI test is deliberately not staged by this worker.
+## Parent mod integration and campaign-precedence correction
+
+Merged current recording-library changes at `138a3ac2d`; the first integration review found that treating `campaignEntry` fallbacks as authoritative conflicts rejected supported recorder metadata upgrades. Correction `465c9fd91` follows the inspector's precedence while still rejecting two distinct authoritative mods. Fourteen real-parser RED cases reproduced the rejected fallback sequences; all 24 added regression cases are GREEN. The final focused RecordingStats suite is **252 passed, zero failures/skips**, including both actual Bocage tests.
+
+Final repository entry point on corrected source:
+
+- **131 tool tests ran successfully, with three explicit asset-fixture skips.** The initial missing `infantry-extraction` catalogue fixture was resolved by copying the genuine existing feature README into the disposable checkout; it was not fabricated or committed.
+- **1,697 API tests passed, zero failures/skips.** Target net10 executed with intentional .NET 11 major roll-forward.
+- **Three containerized Chromium application journeys passed**: public-derived-stat consent, linked aliases/private uploads/public reads/revocation, and manual backfill with repeat skips and explicit replacement.
+- Separate native Chromium mod proof passed against the corrected normal build: three isolated canonical rounds with No4 produce `(bf1942, No4)`, `(dc, No4)` and `(null, No4)` weapon rows with 1/2/3 kills while the global summary remains six kills/three rounds. Both fallback-before-authority and fallback-after-authority are exercised through real auth, consent, uploads, deduplication and anonymous reads. That same proof was first RED on HTTP 400 before the correction, not on authentication or missing seed data.
+- Its standard-suite discovery is explicitly fixture-gated; default skip is not counted as acceptance. The owned runner activates `BFSTATS_MOD_CANONICAL_FIXTURE=1` only after guarded disposable canonical seeding, and verifies unchanged inputs plus stopped processes/closed ports.
+- Earlier repository browser failure remains recorded: the laptop had only 26 GiB free on a 1.8 TiB disk, below the normal recording-storage free-fraction guard, so a test upload correctly returned 507. The successful run set free-fraction zero only for bounded, disposable test storage with a 256 MiB quota. No production setting, threshold or assertion was changed.
+
+Current evidence: `artifacts/local-evidence/recording-stats-mod/integration/verify-campaign-corrected.log`, `red-campaign-upgrade/`, and `green-campaign-corrected/`. The first old-build mod-only RED and earlier passes are retained separately. Browser traces and disposable databases contain test auth material and remain ignored. Fresh-context source and correction reviews passed. No primary schema changes, database reset, persistent-data reprocessing, cluster commands or running-stack changes were performed. The additive EF migration leaves historical mod unknown until the admin explicitly runs Replace.
 
 ## Earlier public-read checkpoint
 
