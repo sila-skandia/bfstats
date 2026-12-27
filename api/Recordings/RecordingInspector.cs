@@ -718,7 +718,9 @@ public static class RecordingInspector
             switch (name)
             {
                 case "serverInfo":
-                    Mod = RecordingText.Id(String(root, "mod")) is { Length: > 0 } mod ? mod : Mod;
+                    if ((Mod.Length == 0 || String(root, "modSource") != "campaignEntry")
+                        && RecordingText.Id(String(root, "mod")) is { Length: > 0 } mod)
+                        Mod = mod;
                     break;
                 case "serverName":
                     ServerName = RecordingText.Line(String(root, "name"), MaxServerName) is { Length: > 0 } server ? server : ServerName;

@@ -106,8 +106,15 @@ got = [status(r) for r in rows]
 want = [[(1, False), (1, False), (2, False)], [(3, True), (3, False), (1, False)], [(3, True), (1, False)]]
 assert got == want, f"rounds: {got}"
 assert all(r[-1]["k"] == "end" for r in rows), "a round's file without its end record"
-for records in rows:
-    assert [r["mod"] for r in records if r.get("e") == "serverInfo"] == ["Infantry"], "round missing active mod"
+metadata = [
+    [(r["mod"], r.get("modVersion"), r.get("modSource")) for r in records if r.get("e") == "serverInfo"]
+    for records in rows
+]
+assert metadata == [
+    [("Infantry", "1.3", "serverSetup")],
+    [("infantry", None, "campaignEntry")],
+    [],
+], metadata
 rules = [[e["t"] for e in r if e.get("e") == "gameRules"] for r in rows]
 assert rules[1] == [0], f"rounds: the pre-game's rules belong to its file: {rules}"
 print(f"recorder core ({'tick' if sys.argv[2] == '1' else 'thread'} mode, rounds): ok")

@@ -248,12 +248,26 @@ is assembled from its pieces instead.
 ## What it writes
 
 Format v5, the client recorder's. The header's `plus` is
-`server-replay-recorder/4`. Since /4 the Linux recorder writes the active mod in a
-`serverInfo` record alongside its initial `setLevel`, even if all players are
-already connected. This is the mod from the stock BF1942 1.61 Linux dedicated
-server's join handshake (`GameServer::processReceivedPackets` at
-`0x0813838d`, `Setup + 0x380`). A level can still come from the base game's
-map archives. Per-sample kinds are one line per sample holding
+`server-replay-recorder/5`. BF1942 1.61 creates `ServerInfoEvent` and
+`ServerInfoEvent2` only in the new-connection path
+(`GameServer::processReceivedPackets` at `0x081383d6` and `0x0813846b`).
+The recorder hooks the event queue before transmission. A same-map restart
+opens a new recording on the change to PREGAME and existing connections
+do not repeat the handshake, so an older file may have neither event even
+if both players are present from the start.
+
+Since /4, Linux also records a `serverInfo` record from the active game
+in `Setup + 0x380` (the handshake's mod string, copied at `0x0813838d`).
+Since /5, when that value is unavailable it uses the current campaign
+entry's non-vanilla mod (`Setup + 0x244`, copied by `Setup::setCurrentLevel` at
+`0x080bfdae`), with `modSource: "campaignEntry"` to mark the fallback.
+A handshake or a later active setup reading takes precedence. An active
+setup reading can also carry `modVersion` from `Setup + 0x38c`
+(`Setup::getCustomGameVersion` at `0x080c9370`). That's the version the
+mod declares on the server. It does not identify a player's executable
+build. A level path may refer to the base game's archives and is not
+used to identify the mod. If the file has no mod, BF1942 server uploads
+ask the uploader which mod was played. Per-sample kinds are one line per sample holding
 every entry that changed.
 
 | `k` | what |

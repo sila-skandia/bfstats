@@ -50,6 +50,35 @@ public sealed class RecordingSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task Upload_RequiresThePlayedModWhenA1942ServerFileOmitsIt()
+    {
+        var text = string.Join('\n', ServerMidway("no handshake").Split('\n')
+            .Where(line => !line.Contains("\"e\":\"serverInfo\"", StringComparison.Ordinal)));
+        var unspecified = new RecordingUploadMeta("Server round", "skandia", null, null, null, null, null, null, null, null);
+
+        var error = await Assert.ThrowsAsync<RecordingRejectedException>(() => fixture.UploadAsync(text, unspecified));
+        Assert.Contains("choose the mod", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await fixture.Db.Recordings.CountAsync());
+
+        var corrected = await fixture.UploadAsync(text, unspecified with { Mod = "infantry" });
+        Assert.Equal("midway", corrected.Level);
+        Assert.Equal("infantry", corrected.Mod);
+    }
+
+    [Theory]
+    [InlineData("", "infantry")]
+    [InlineData("bf1942", "bf1942")]
+    public async Task Inspect_UsesCampaignModOnlyInTheAbsenceOfActiveMetadata(string activeMod, string expected)
+    {
+        var text = ServerMidway("fallback").Replace("\"mod\":\"bf1942\"", $"\"mod\":\"{activeMod}\"", StringComparison.Ordinal)
+            + "\n" + """{"k":"e","t":1.000,"e":"serverInfo","mod":"infantry","modSource":"campaignEntry"}""";
+        using var file = new MemoryStream(RecordingFixture.Gzip(text));
+
+        var inspection = await RecordingInspector.InspectAsync(file, null, 1 << 30, default);
+        Assert.Equal(expected, inspection.Mod);
+    }
+
+    [Fact]
     public async Task Upload_KeepsTheSource_AndEveryViewSaysIt()
     {
         var server = await Share(ServerMidway("s"), "Server round");

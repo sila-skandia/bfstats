@@ -830,7 +830,7 @@ const struct rec_target lnxded_target = {
     .name = "lnxded",
     .code_lo = 0x0804ba40u,             /* .text, 0x6641f0 bytes */
     .code_hi = 0x086afc30u,
-    .header_plus = "server-replay-recorder/4",   /* /4: seeds each round with its active mod */
+    .header_plus = "server-replay-recorder/5",   /* /5: campaign fallback and custom mod version */
     .header_version = 5,
 
     .object_manager_ptr = 0x0871dc24u,  /* dice::ref2::world::objectManager */
@@ -925,6 +925,8 @@ const struct rec_target lnxded_target = {
     .setup_level_off = 0x23cu,          /* Setup::getCurrentLevel 0x080bfeb0 */
     .setup_gpm_off = 0x240u,            /* the gpm enum beside it (stringToGPM 0x08060620 gives its values) */
     .setup_mod_off = 0x380u,           /* second ServerInfoEvent string (copied at 0x0813838d) */
+    .setup_campaign_mod_off = 0x244u,  /* Setup::setCurrentLevel copies CampaignEntry+8 at 0x080bfdae */
+    .setup_mod_version_off = 0x38cu,   /* Setup::getCustomGameVersion 0x080c9370 */
     .fa_fake_off = 0x295u,              /* FireArms::setFakeFire 0x0828e310 writes it; Fire tests it at 0x0828a217 */
     .game_ptr_addr = 0x0870d918u,       /* dice::bf::game, which fireBarrel loads at 0x0828b83b */
     .game_input_index_off = 0x68u,      /* Game::getCurrentInputIndex 0x080617f0, GameServer vtable +0xa0 */

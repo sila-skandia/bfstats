@@ -1279,7 +1279,8 @@ export function parseRecording(text) {
         rec.server = r.name ?? rec.server;
         return;
       case 'serverInfo':
-        rec.mod = r.mod || rec.mod;
+        // The current campaign entry is a fallback for missing active mod metadata.
+        if ((!rec.mod || r.modSource !== 'campaignEntry') && r.mod) rec.mod = r.mod;
         return;
       case 'projPool':
         projectilePool(t, r.tid, r.netId, r.count, r.tmpl);

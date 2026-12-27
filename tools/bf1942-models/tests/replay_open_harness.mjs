@@ -275,6 +275,14 @@ for (const map of ['berlin', 'stalingrad']) {
     assert.equal(await open.unplayableReason(info, FAMILY_ROWS[own], MAPS), '');
   }
 }
+// A campaign fallback can identify a round without a join, but cannot
+// replace a handshake or an authoritative setup reading.
+const fallback = '{"k":"e","t":0.5,"e":"serverInfo","mod":"infantry","modSource":"campaignEntry"}';
+const fromSetup = '{"k":"e","t":0.8,"e":"serverInfo","mod":"bf1942","modSource":"serverSetup","modVersion":"1.61"}';
+assert.equal(summarize(`${named('', 'stalingrad', 'conquest')}\n${fallback}`).mod, 'infantry');
+assert.equal(summarize(`${named('bf1942', 'stalingrad', 'conquest')}\n${fallback}`).mod, 'bf1942');
+assert.equal(summarize(`${named('', 'stalingrad', 'conquest')}\n${fallback}\n${fromSetup}`).mod, 'bf1942');
+
 // A round with no joins may only have its mod in the shared recording's metadata.
 const legacy = `${PLAY}?mod=bf1942&map=stalingrad&replay=/stats/recordings/upadd5etz7.ndjson&at=10`;
 const expectedLegacy = new URL(legacy);
