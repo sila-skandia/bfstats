@@ -65,7 +65,7 @@ public sealed partial class RecordingStatsPublicReadTests
         var id = await Save([Event(0, "kill", 1, 1, "Raw", 2, "Other", "W")]);
         await Sql("""
             WITH RECURSIVE n(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM n WHERE v<20000)
-            INSERT INTO Observations SELECT ImportId,v,json_set(Json,'$.Sequence',v),PlayerName,VictimName,Weapon,Type,ServerGuid,RoundId,TimeSeconds
+            INSERT INTO Observations(ImportId,Sequence,Json,PlayerName,VictimName,Weapon,Type,ServerGuid,RoundId,TimeSeconds) SELECT ImportId,v,json_set(Json,'$.Sequence',v),PlayerName,VictimName,Weapon,Type,ServerGuid,RoundId,TimeSeconds
             FROM n CROSS JOIN Observations WHERE ImportId=$id AND Sequence=0
             """, id);
         var settings = app.Services.GetRequiredService<IOptions<RecordingStatsOptions>>().Value;

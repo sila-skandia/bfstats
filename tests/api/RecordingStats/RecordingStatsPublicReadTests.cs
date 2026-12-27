@@ -367,10 +367,10 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
             using var cmd = db.CreateCommand();
             cmd.CommandText = """
                 WITH RECURSIVE n(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM n WHERE v<$count)
-                INSERT INTO Imports SELECT 'extra-'||v,8,'hash-'||v,
+                INSERT INTO Imports(Id,UserId,Hash,Receipt) SELECT 'extra-'||v,8,'hash-'||v,
                     json_set(Receipt,'$.RoundMatch.RoundId',CASE WHEN $different=1 THEN 'round-'||v ELSE 'round-other' END)
                 FROM n CROSS JOIN Imports WHERE Id=$id;
-                INSERT INTO Observations SELECT i.Id,0,o.Json,o.PlayerName,o.VictimName,o.Weapon,o.Type,o.ServerGuid,
+                INSERT INTO Observations(ImportId,Sequence,Json,PlayerName,VictimName,Weapon,Type,ServerGuid,RoundId,TimeSeconds) SELECT i.Id,0,o.Json,o.PlayerName,o.VictimName,o.Weapon,o.Type,o.ServerGuid,
                     json_extract(i.Receipt,'$.RoundMatch.RoundId'),o.TimeSeconds
                 FROM Imports i CROSS JOIN Observations o WHERE i.UserId=8 AND o.ImportId=$id;
                 """;
@@ -385,7 +385,7 @@ public sealed partial class RecordingStatsPublicReadTests(ITestOutputHelper outp
             using var cmd = db.CreateCommand();
             cmd.CommandText = """
                 WITH RECURSIVE n(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM n WHERE v<$count)
-                INSERT INTO Observations SELECT o.ImportId,v,
+                INSERT INTO Observations(ImportId,Sequence,Json,PlayerName,VictimName,Weapon,Type,ServerGuid,RoundId,TimeSeconds) SELECT o.ImportId,v,
                     json_set(o.Json,'$.Sequence',v,'$.Weapon',CASE WHEN $weapons=1 THEN 'W'||v ELSE o.Weapon END),
                     o.PlayerName,o.VictimName,
                     CASE WHEN $weapons=1 THEN 'W'||v ELSE o.Weapon END,o.Type,o.ServerGuid,o.RoundId,o.TimeSeconds

@@ -11,7 +11,7 @@ public sealed record RecordingPublicMetrics(long Kills, long Deaths, double Kill
 {
     public static RecordingPublicMetrics Empty { get; } = new(0, 0, 0, 0, 0, 0, RecordingPublicFinalCounts.Unavailable);
 }
-public sealed record RecordingPublicWeapon(string? Weapon, RecordingPublicMetrics Metrics);
+public sealed record RecordingPublicWeapon(string? Weapon, RecordingPublicMetrics Metrics, string? Mod = null);
 public sealed record RecordingPublicCoverage(int CandidateRecordings, int ExcludedUnmatchedOrQuarantined,
     int ExcludedUnavailable, int SelectedRounds, int AdditionalRecordingsNotCombined);
 public sealed record RecordingPublicEvent(int Sequence, string Type, double? TimeSeconds,
@@ -28,4 +28,4 @@ public sealed record RecordingPublicPlayer(string PlayerName, int RoundCount, Re
 public sealed record RecordingPublicRound(string PlayerName, string RoundId, RecordingPublicMetrics Metrics,
     IReadOnlyList<RecordingPublicWeapon> Weapons, RecordingPublicCoverage Coverage, double ObservedDurationSeconds,
     bool RoundEndObserved, string Revision, IReadOnlyList<RecordingPublicEvent> Events, int? NextAfter,
-    bool HasMore) : RecordingPublicProvenance;
+    bool HasMore, string? Mod = null) : RecordingPublicProvenance;

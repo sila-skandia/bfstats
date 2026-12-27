@@ -28,6 +28,7 @@ public sealed class RecordingStatsImport
     public int UserId { get; set; }
     public string Hash { get; set; } = "";
     public string Receipt { get; set; } = "";
+    public string? Mod { get; set; }
 }
 
 public sealed class RecordingStatsObservation
@@ -38,6 +39,7 @@ public sealed class RecordingStatsObservation
     public string? PlayerName { get; set; }
     public string? VictimName { get; set; }
     public string? Weapon { get; set; }
+    public string? Mod { get; set; }
     public string Type { get; set; } = "unknown";
     public string? ServerGuid { get; set; }
     public string? RoundId { get; set; }
@@ -57,6 +59,7 @@ internal sealed class RecordingStatsImportConfiguration : IEntityTypeConfigurati
         b.HasKey(x => x.Id);
         b.HasAlternateKey(x => new { x.UserId, x.Hash });
         b.Property(x => x.Receipt).IsRequired();
+        b.Property(x => x.Mod).HasMaxLength(64).UseCollation("BINARY");
         b.HasIndex(x => x.UserId).HasDatabaseName("IX_Imports_User");
     }
 }
@@ -71,6 +74,7 @@ internal sealed class RecordingStatsObservationConfiguration : IEntityTypeConfig
         b.Property(x => x.PlayerName).UseCollation("BINARY");
         b.Property(x => x.VictimName).UseCollation("BINARY");
         b.Property(x => x.Weapon).UseCollation("BINARY");
+        b.Property(x => x.Mod).HasMaxLength(64).UseCollation("BINARY");
         b.Property(x => x.Type).IsRequired().HasDefaultValue("unknown").UseCollation("BINARY");
         b.Property(x => x.ServerGuid).UseCollation("BINARY");
         b.Property(x => x.RoundId).UseCollation("BINARY");

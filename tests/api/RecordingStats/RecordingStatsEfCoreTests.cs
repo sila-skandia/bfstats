@@ -100,7 +100,7 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
         await using (var validated = new RecordingStatsDbContext(new DbContextOptionsBuilder<RecordingStatsDbContext>().UseSqlite(connection).Options))
         {
             await validated.Database.MigrateAsync();
-            Assert.Single(await validated.Database.GetAppliedMigrationsAsync());
+            Assert.Equal(2, (await validated.Database.GetAppliedMigrationsAsync()).Count());
             Assert.Same(connection, validated.Database.GetDbConnection());
             await validated.Database.ExecuteSqlRawAsync("SELECT 1");
         }
@@ -166,7 +166,7 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
         await context.SaveChangesAsync();
         await context.Database.MigrateAsync();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Single(await context.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(2, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal("{raw}", (await context.Imports.AsNoTracking().SingleAsync()).Receipt);
         Assert.Equal(" Raw ", (await context.Observations.AsNoTracking().SingleAsync()).PlayerName);
         Assert.Equal(88, (await context.DeletedUploaders.AsNoTracking().SingleAsync()).UserId);
@@ -210,7 +210,7 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Fresh_store_is_owned_by_one_real_EF_migration_not_user_version()
+    public async Task Fresh_store_is_owned_by_real_EF_migrations_not_user_version()
     {
         var store = new RecordingStatsStore(Options.Create(new RecordingStatsOptions { Path = Database }));
         await store.ListAsync(7, 1, default);
@@ -220,7 +220,7 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
         cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name='__EFMigrationsHistory'";
         Assert.Equal(1L, await cmd.ExecuteScalarAsync());
         cmd.CommandText = "SELECT COUNT(*) FROM __EFMigrationsHistory";
-        Assert.Equal(1L, await cmd.ExecuteScalarAsync());
+        Assert.Equal(2L, await cmd.ExecuteScalarAsync());
         cmd.CommandText = "PRAGMA user_version";
         Assert.Equal(0L, await cmd.ExecuteScalarAsync());
     }

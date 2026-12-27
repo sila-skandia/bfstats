@@ -26,6 +26,8 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
             AND json_extract(a.Json,'$.VictimName') IS a.VictimName
             AND json_type(a.Json,'$.Weapon') IN ('text','null')
             AND json_extract(a.Json,'$.Weapon') IS a.Weapon
+            AND (json_type(a.Json,'$.Mod') IS NULL OR json_type(a.Json,'$.Mod') IN ('text','null'))
+            AND json_extract(a.Json,'$.Mod') IS a.Mod
             AND json_type(a.Json,'$.Pid')='integer' AND json_extract(a.Json,'$.Pid') BETWEEN 0 AND 255
             AND json_type(a.Json,'$.Generation')='integer' AND json_extract(a.Json,'$.Generation') BETWEEN 0 AND 1000000
             AND CASE a.Type
@@ -65,14 +67,16 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
                 'ServerResolution',json_extract(Receipt,'$.RoundMatch.ServerResolution'),
                 'Duration',json_extract(Receipt,'$.DurationSeconds'),'Coverage',json_extract(Receipt,'$.Coverage'),
                 'Trust',json_extract(Receipt,'$.Trust'),'Version',json_extract(Receipt,'$.RetentionVersion'),
-                'ImportedAt',json_extract(Receipt,'$.ImportedAt')),1,4096) ELSE '{}' END
+                'ImportedAt',json_extract(Receipt,'$.ImportedAt'),'Mod',json_extract(Receipt,'$.Mod'),
+                'ImportMod',CASE WHEN Mod IS NULL OR (typeof(Mod)='text' AND length(CAST(Mod AS BLOB))<=64)
+                    THEN Mod ELSE '' END),1,4096) ELSE '{}' END
         FROM Imports WHERE Id=$id
         """;
 
     internal const string ValidationSql = """
         SELECT length(CAST(a.Json AS BLOB)),
             CASE WHEN length(CAST(a.Json AS BLOB))>32768 THEN 0
-            WHEN a.RoundId IS NOT $round OR a.ServerGuid IS NOT $server
+            WHEN a.RoundId IS NOT $round OR a.ServerGuid IS NOT $server OR a.Mod IS NOT $mod
                 OR typeof(a.Sequence)<>'integer' OR a.Sequence<0 OR a.Sequence>2147483647
                 OR typeof(a.TimeSeconds) NOT IN ('real','integer') OR a.TimeSeconds<0 OR a.TimeSeconds>86400
                 OR length(a.PlayerName)>128 OR length(a.VictimName)>128 OR length(a.Weapon)>96
@@ -137,13 +141,13 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
             var weapons = reduction.Weapons();
             // Only the allowlisted public projection is hashed. Never include source ID, account, receipt or file hash.
             var currentRevision = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-            { Version = 1, PlayerName = playerName, RoundId = roundId, Metrics = metrics, Weapons = weapons,
+            { Version = 1, PlayerName = playerName, RoundId = roundId, source.Metadata.Mod, Metrics = metrics, Weapons = weapons,
                 source.Metadata.Duration, source.EndObserved, reduction.Events })));
             if (revision is not null && revision != currentRevision)
                 throw new RecordingRejectedException("Recording-derived projection changed; restart pagination.", 409);
             return new(playerName, roundId, metrics, weapons, selection.Coverage,
                 source.Metadata.Duration!.Value, source.EndObserved, currentRevision, events,
-                hasMore ? events[^1].Sequence : null, hasMore);
+                hasMore ? events[^1].Sequence : null, hasMore, Mod: source.Metadata.Mod);
         }, ct);
     }
 
@@ -177,7 +181,7 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
         });
 
     private sealed record Metadata(string? Status, string? RoundId, string? ServerGuid, string? ServerResolution,
-        double? Duration, string? Coverage, string? Trust, int? Version, string? ImportedAt);
+        double? Duration, string? Coverage, string? Trust, int? Version, string? ImportedAt, string? Mod, string? ImportMod);
     private sealed record Source(string Id, Metadata Metadata, int EvidenceRows, Instant ImportedAt)
     {
         public bool EndObserved => Metadata.Coverage == "round-end-observed-partial-coverage";
@@ -229,7 +233,7 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
                     catch (JsonException) { /* Bounded unknown receipt metadata is unavailable. */ }
                 }
             }
-            if (round is not null && meta?.RoundId != round) { candidates--; continue; }
+            if (round is not null && meta is not null && meta.RoundId != round) { candidates--; continue; }
             if (meta?.Status is "unmatched" or "ambiguous" || meta?.Status?.StartsWith("quarantined", StringComparison.Ordinal) == true)
             { excluded++; continue; }
             var imported = InstantPattern.ExtendedIso.Parse(meta?.ImportedAt ?? "");
@@ -237,6 +241,7 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
                 || meta.RoundId.Length > 200 || string.IsNullOrEmpty(meta.ServerGuid) || meta.ServerGuid.Length > 200
                 || meta.ServerResolution is not ("matched-round" or "exact-server-name")
                 || meta.Trust != "client-unverified" || meta.Version != 2
+                || meta.Mod != meta.ImportMod || meta.Mod is not null && (meta.Mod.Length is 0 or > 64 || RecordingText.Id(meta.Mod) != meta.Mod)
                 || meta.Coverage is not ("round-end-observed-partial-coverage" or "closed-file-partial-round" or "partial-file-partial-round")
                 || meta.Duration is not (>= 0 and <= 86400) || !imported.Success)
             { unavailable++; continue; }
@@ -260,6 +265,7 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
         cmd.CommandText = ValidationSql;
         cmd.Parameters.AddWithValue("$id", id); cmd.Parameters.AddWithValue("$player", player);
         cmd.Parameters.AddWithValue("$round", meta.RoundId!); cmd.Parameters.AddWithValue("$server", meta.ServerGuid!);
+        cmd.Parameters.AddWithValue("$mod", (object?)meta.Mod ?? DBNull.Value);
         var relevant = 0;
         using var rows = await cmd.ExecuteReaderAsync(ct);
         while (await rows.ReadAsync(ct))
@@ -285,7 +291,7 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
         cmd.CommandText = EventSql;
         cmd.Parameters.AddWithValue("$id", source.Id);
         cmd.Parameters.AddWithValue("$player", player);
-        var result = new Reduction();
+        var result = new Reduction(source.Metadata.Mod);
         var eventRows = 0;
         using var rows = await cmd.ExecuteReaderAsync(ct);
         while (await rows.ReadAsync(ct))
@@ -369,7 +375,7 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
         }
     }
 
-    private readonly record struct WeaponKey(string? Value);
+    private readonly record struct WeaponKey(string? Mod, string? Value);
     private sealed class Combat
     {
         public RecordingPublicFinalAccumulator Final { get; } = new();
@@ -398,7 +404,7 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
         public RecordingPublicMetrics Metrics() => new(kills, deaths, deaths == 0 ? kills : (double)kills / deaths,
             teamkills, teamkillDeaths, captures, Final.Build());
     }
-    private sealed class Reduction
+    private sealed class Reduction(string? mod = null)
     {
         private readonly Dictionary<WeaponKey, Combat> weapons = [];
         private readonly HashSet<(long Pid, long Generation)> participants = [];
@@ -415,9 +421,9 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
             if (participants.Count > 1 || Victims.Any(pid => !participants.Any(p => p.Pid == pid)))
                 foreach (var combat in weapons.Values) combat.Final.InvalidateIdentity();
         }
-        public Combat For(string? weapon)
+        public Combat For(string? weapon) => For(new WeaponKey(mod, weapon));
+        private Combat For(WeaponKey key)
         {
-            var key = new WeaponKey(weapon);
             if (!weapons.TryGetValue(key, out var result))
             {
                 if (weapons.Count >= 256) throw Bound();
@@ -427,7 +433,7 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
         }
         public void Add(Reduction other)
         {
-            foreach (var (key, value) in other.weapons) For(key.Value).Add(value);
+            foreach (var (key, value) in other.weapons) For(key).Add(value);
         }
         public RecordingPublicMetrics Metrics()
         {
@@ -435,7 +441,8 @@ public sealed class RecordingStatsPublicReader(RecordingStatsStore store, IOptio
             foreach (var combat in weapons.Values) total.Add(combat);
             return total.Metrics();
         }
-        public RecordingPublicWeapon[] Weapons() => weapons.OrderBy(w => w.Key.Value, StringComparer.Ordinal)
-            .Select(w => new RecordingPublicWeapon(w.Key.Value, w.Value.Metrics())).ToArray();
+        public RecordingPublicWeapon[] Weapons() => weapons.OrderBy(w => w.Key.Mod, StringComparer.Ordinal)
+            .ThenBy(w => w.Key.Value, StringComparer.Ordinal)
+            .Select(w => new RecordingPublicWeapon(w.Key.Value, w.Value.Metrics(), Mod: w.Key.Mod)).ToArray();
     }
 }

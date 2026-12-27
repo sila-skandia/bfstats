@@ -70,6 +70,9 @@ public sealed class RecordingStatsLocalSampleTests(ITestOutputHelper output)
             Assert.Equal(2, receipt.RetentionVersion);
             if (Path.GetFileName(source) == "replay_20261224-004143_bocage.ndjson")
             {
+                Assert.Equal("bf1942", parsed.Mod);
+                Assert.Equal("bf1942", receipt.Mod);
+                Assert.Equal("bf1942", duplicate.Mod);
                 Assert.Equal(697, receipt.ObservationCounts["kill"]);
                 // This actual sample has NO kind-0 source scores: do not manufacture captures from cp.
                 Assert.Equal(0, sourceScoreKinds.GetValueOrDefault(0));
@@ -89,6 +92,11 @@ public sealed class RecordingStatsLocalSampleTests(ITestOutputHelper output)
                 while (await rows.ReadAsync()) storedCounts.Add(rows.GetString(0), rows.GetInt64(1));
             Assert.All(storedCounts.Keys, type => Assert.Contains(type, new[] { "kill", "teamkill", "capture", "weapon-totals" }));
             foreach (var (kind, count) in receipt.ObservationCounts) Assert.Equal(count, storedCounts[kind]);
+            query.CommandText = "SELECT COUNT(*) FROM Observations WHERE Mod IS NOT $mod OR json_extract(Json,'$.Mod') IS NOT $mod";
+            query.Parameters.AddWithValue("$mod", (object?)receipt.Mod ?? DBNull.Value);
+            Assert.Equal(0L, await query.ExecuteScalarAsync());
+            query.CommandText = "SELECT COUNT(*) FROM Imports WHERE Mod IS NOT $mod OR json_extract(Receipt,'$.Mod') IS NOT $mod";
+            Assert.Equal(0L, await query.ExecuteScalarAsync());
             query.CommandText = "SELECT COUNT(*) FROM Observations WHERE PlayerName='skandia' AND Type='kill' AND Weapon='Mp40'";
             var exactMp40Kills = (long)(await query.ExecuteScalarAsync())!;
             query.CommandText = "SELECT COUNT(*) FROM Observations WHERE VictimName='skandia' AND Type IN ('kill','teamkill')";
@@ -129,7 +137,7 @@ public sealed class RecordingStatsLocalSampleTests(ITestOutputHelper output)
             }
             var report = JsonSerializer.Serialize(new
             {
-                source = Path.GetFileName(source), receipt.Id, receipt.ContentHash, receipt.Level, receipt.Coverage, receipt.Trust,
+                source = Path.GetFileName(source), receipt.Id, receipt.ContentHash, receipt.Level, receipt.Mod, receipt.Coverage, receipt.Trust,
                 receipt.RoundMatch, receipt.ObservationCounts, receipt.RetentionVersion, StoredCounts = storedCounts,
                 SourceScoreKinds = sourceScoreKinds, SkandiaWeaponKills = skandiaWeapons, ExactSkandiaMp40Kills = exactMp40Kills, ObservedSkandiaDeaths = observedDeaths, QueryPlan = plan,
                 SkandiaFinalWeaponTotals = receipt.FinalWeaponTallies.Where(t => t.PlayerName == "skandia").ToArray(),

@@ -50,7 +50,7 @@ public static class RecordingStatsParser
             state.Utc, inspection.DurationSeconds,
             state.RoundEnded ? "round-end-observed-partial-coverage" : state.Closed ? "closed-file-partial-round" : "partial-file-partial-round", "client-unverified",
             state.Players.Order(StringComparer.Ordinal).ToArray(), state.Rows, state.MultipleRounds || state.LevelChanges > 1,
-            state.ConflictingServerNames);
+            state.ConflictingServerNames, Mod: inspection.Mod is { Length: > 0 } mod ? mod : null);
     }
 
     private static void Append(ArrayBufferWriter<byte> line, ReadOnlySpan<byte> part)
@@ -76,6 +76,7 @@ public static class RecordingStatsParser
         public HashSet<string> Players { get; } = new(StringComparer.Ordinal);
         public string Server { get; private set; } = "";
         private string? firstServerName;
+        private string? firstMod;
         public bool ConflictingServerNames { get; private set; }
         public string? Utc { get; private set; }
         public bool Closed { get; private set; }
@@ -104,6 +105,18 @@ public static class RecordingStatsParser
                     return;
                 }
                 if (k == "end") { Closed = true; return; }
+                // Inspector reads serverInfo metadata independently of combat timestamps.
+                if (k == "e" && Text(r, "e") == "serverInfo")
+                {
+                    var mod = RecordingText.Id(Text(r, "mod", RecordingInspector.MaxLineBytes));
+                    if (mod.Length > 0)
+                    {
+                        if (firstMod is not null && firstMod != mod)
+                            throw new RecordingRejectedException("Recording stats require one consistent recorded mod.");
+                        firstMod ??= mod;
+                    }
+                    return;
+                }
                 if (Number(r, "t") is not { } t || t < 0 || t > 86400) return;
                 var historical = r.TryGetProperty("ago", out _);
                 var pid = Pid(r, "pid");

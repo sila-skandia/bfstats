@@ -151,13 +151,14 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                 parsed.Observations.GroupBy(o => o.Kind).ToDictionary(g => g.Key, g => g.Count()),
                 parsed.MultipleRounds ? [] : parsed.Observations.Where(o => o.Kind == "kill")
                     .GroupBy(o => (o.PlayerName, o.Weapon)).Select(g => new RecordedWeaponKills(g.Key.PlayerName, g.Key.Weapon, g.Count())).ToArray(),
-                parsed.FinalWeaponTallies, parsed.AccuracyUnavailableReason, RetentionVersion: 2);
+                parsed.FinalWeaponTallies, parsed.AccuracyUnavailableReason, RetentionVersion: 2, Mod: parsed.Mod);
             if (existing is not null)
             {
                 await context.Observations.Where(x => x.ImportId == existing.Id).ExecuteDeleteAsync(ct);
                 existing.Receipt = JsonSerializer.Serialize(receipt, Json);
+                existing.Mod = parsed.Mod;
             }
-            else context.Imports.Add(new() { Id = receipt.Id, UserId = userId, Hash = parsed.ContentHash, Receipt = JsonSerializer.Serialize(receipt, Json) });
+            else context.Imports.Add(new() { Id = receipt.Id, UserId = userId, Hash = parsed.ContentHash, Receipt = JsonSerializer.Serialize(receipt, Json), Mod = parsed.Mod });
             await context.SaveChangesAsync(ct);
             context.ChangeTracker.Clear();
             // Bounded tracking, still one atomic import/replacement transaction for up to 100,000 observations.
@@ -169,7 +170,7 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                     var scalars = RecordingObservationScalars.From(row);
                     context.Observations.Add(new()
                     {
-                        ImportId = receipt.Id, Sequence = row.Sequence, Json = JsonSerializer.Serialize(row, Json),
+                        ImportId = receipt.Id, Sequence = row.Sequence, Json = JsonSerializer.Serialize(row with { Mod = parsed.Mod }, Json), Mod = parsed.Mod,
                         PlayerName = scalars.PlayerName, VictimName = scalars.VictimName, Weapon = scalars.Weapon,
                         Type = scalars.Type, TimeSeconds = scalars.TimeSeconds, ServerGuid = match.ServerGuid,
                         RoundId = match.Status == "matched-inferred" ? match.RoundId : null

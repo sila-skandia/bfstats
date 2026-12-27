@@ -67,7 +67,7 @@ public sealed partial class RecordingStatsPublicReadTests
             "kills", "deaths", "killDeathRatio", "teamkills", "teamkillDeaths", "captures", "finalCounts", "weapon",
             "fired", "hit", "destroyedVehicles", "pairedFired", "pairedHit", "hitRatio", "evidenceCount", "pairedEvidenceCount", "partial",
             "candidateRecordings", "excludedUnmatchedOrQuarantined", "excludedUnavailable", "selectedRounds", "additionalRecordingsNotCombined",
-            "sequence", "type", "timeSeconds", "victimName" };
+            "sequence", "type", "timeSeconds", "victimName", "mod" };
         Check(summary); Check(round);
         void Check(JsonElement value)
         {
@@ -123,6 +123,7 @@ public sealed partial class RecordingStatsPublicReadTests
         Assert.Equal("isolated-sample-round", imported.RoundMatch.RoundId);
         Assert.True(duplicate.Duplicate);
         Assert.Equal(imported.Id, duplicate.Id);
+        Assert.Equal(parsed.Mod, imported.Mod);
         const string player = "skandia";
         var expectedKills = parsed.Observations.Count(o => o.Kind == "kill" && o.PlayerName == player);
         var expectedDeaths = parsed.Observations.Count(o => o.Kind == "kill" && o.VictimName == player && o.PlayerName is not null && o.PlayerName != player);
@@ -131,6 +132,7 @@ public sealed partial class RecordingStatsPublicReadTests
         Assert.True(expectedKills > 0);
         var summary = await Get(Player(player));
         var round = await Get(Round(player, "isolated-sample-round") + "?take=100");
+        Assert.Equal(parsed.Mod, round.GetProperty("mod").GetString());
         var metrics = summary.GetProperty("metrics");
         Assert.Equal(1, summary.GetProperty("roundCount").GetInt32());
         Assert.Equal(expectedKills, metrics.GetProperty("kills").GetInt64());
@@ -141,6 +143,7 @@ public sealed partial class RecordingStatsPublicReadTests
         foreach (var weapon in summary.GetProperty("weapons").EnumerateArray())
         {
             var raw = weapon.GetProperty("weapon").GetString();
+            Assert.Equal(parsed.Mod, weapon.GetProperty("mod").GetString());
             Assert.Equal(parsed.Observations.Count(o => o.Kind == "kill" && o.PlayerName == player && o.Weapon == raw),
                 weapon.GetProperty("metrics").GetProperty("kills").GetInt64());
         }
@@ -186,6 +189,7 @@ public sealed partial class RecordingStatsPublicReadTests
             if (sql == RecordingStatsPublicReader.ValidationSql)
             {
                 cmd.Parameters.AddWithValue("$round", "round-1"); cmd.Parameters.AddWithValue("$server", "canonical");
+                cmd.Parameters.AddWithValue("$mod", DBNull.Value);
             }
             using var selectedPlan = await cmd.ExecuteReaderAsync();
             var selectedDetails = new List<string>();

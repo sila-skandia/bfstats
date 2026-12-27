@@ -151,7 +151,7 @@ public sealed class RecordingStatsReviewRegressionTests : IDisposable
         await using (var check = await OpenAsync())
         {
             Assert.Equal(0L, await Sql(check, "SELECT COUNT(*) FROM Imports WHERE UserId=9"));
-            Assert.Equal(1L, await Sql(check, "SELECT COUNT(*) FROM __EFMigrationsHistory"));
+            Assert.Equal(2L, await Sql(check, "SELECT COUNT(*) FROM __EFMigrationsHistory"));
         }
         Assert.Equal(1, await Store.DeleteUploaderAsync(7, default));
         Assert.Equal(0, await Store.DeleteUploaderAsync(7, default));
@@ -176,7 +176,7 @@ public sealed class RecordingStatsReviewRegressionTests : IDisposable
         Assert.Equal(1L, await Sql(check, "SELECT COUNT(*) FROM Observations WHERE ImportId='private'"));
         Assert.Equal(0L, await Sql(check, "SELECT COUNT(*) FROM DeletedUploaders WHERE UserId=7"));
         Assert.Equal(0L, await Sql(check, "PRAGMA user_version"));
-        Assert.Equal(10L, await Sql(check, "SELECT COUNT(*) FROM pragma_table_info('Observations')"));
+        Assert.Equal(11L, await Sql(check, "SELECT COUNT(*) FROM pragma_table_info('Observations')"));
     }
 
     private async Task SeedFullStoreAsync(bool nearCeiling, int targetPages = 244)
@@ -185,8 +185,8 @@ public sealed class RecordingStatsReviewRegressionTests : IDisposable
         await using var db = await OpenAsync();
         await Sql(db, """
             PRAGMA max_page_count=256;
-            INSERT INTO Imports VALUES('private',7,'hash','{}');
-            INSERT INTO Imports VALUES('other',8,'other-hash','{}');
+            INSERT INTO Imports(Id,UserId,Hash,Receipt) VALUES('private',7,'hash','{}');
+            INSERT INTO Imports(Id,UserId,Hash,Receipt) VALUES('other',8,'other-hash','{}');
             INSERT INTO Observations(ImportId,Sequence,Json) VALUES('other',0,'{"Kind":"kill","PlayerName":"other"}');
             """);
         using var insert = db.CreateCommand();

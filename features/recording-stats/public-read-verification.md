@@ -1,5 +1,26 @@
 # Public read checkpoint verification
 
+## Recording mod checkpoint (base c05749a93)
+
+The mod contract is in [public-read-contract.md](public-read-contract.md#recording-mod-dimension). Strict observed RED → GREEN slices covered dropped parsed mod (8 expected failures), conflicting valid `serverInfo.mod` metadata (including untimed metadata), absent receipt/scalar persistence and missing upgrade, same-weapon cross-mod merging (4 expected rows vs 2), and inconsistent/canonical/empty mod projections. No `h.mod` assumption, weapon/server inference, expansion-ID collapse or round+mod representative grouping was introduced.
+
+Final focused run: **228 passed, 0 failed, 0 skipped**, verified against the actual TRX result count. This includes both opt-in real Bocage ingestion/public-read tests, actual populated initial-EF-schema → new migration → rerun preservation, SQL query plans/budgets, atomic null-mod replacement/rollback, duplicate fast-skip, overlap selection, ambiguous PID accuracy and account erasure/tombstones. The real file propagated `mod: bf1942` through parsed model, receipt, persisted scalar/JSON observations and anonymous round/weapon responses. Source counts remained **697 kills, 20 teamkills, 309 weapon-total rows**; no captures were fabricated. Canonical association in the public real-file test is explicitly a synthetic isolated fixture, not a claim about deployed history.
+
+```sh
+BFSTATS_RECORDING_STATS_SAMPLE=/Users/dylan/projects/skandia/bfstats-unreal/unreal/Saved/Replays/replay_20261224-004143_bocage.ndjson \
+DOTNET_ROLL_FORWARD=Major dotnet test tests/api/api.tests.csproj \
+  --artifacts-path "$PWD/artifacts/recording-stats-mod" \
+  --filter FullyQualifiedName~RecordingStats --no-restore \
+  --logger 'trx;LogFileName=recording-stats-mod.trx' \
+  --results-directory "$PWD/artifacts/recording-stats-mod/results"
+```
+
+Ignored evidence: `artifacts/recording-stats-mod/final.log`, `results/recording-stats-mod.trx`, `bocage-receipt.json`, `mod-upgrade.sql`. The generated SQL is just two nullable `ALTER TABLE ... ADD Mod` operations plus EF history in a transaction; no table rebuild/reset. `dotnet-ef --version` returned **10.0.11**; side-context `has-pending-model-changes --no-build` returned **“No changes have been made to the model since the last migration.”** Initial migration files are unchanged. Existing Six Labors Debug-license warnings remain. The net10 target executed on installed .NET 11 with major roll-forward. All builds used repo-local isolated artifacts, never shared normal bin/obj.
+
+Parent owns full API/repository-entry-point and actual application/browser integration after this backend freeze. Those broader checks are not claimed here. No production/persistent database writes, local-stack restart, cluster calls, main schema/Program/Recordings/UI/deploy/Unreal edits or push were performed by this backend worker. The separate parent-owned UI test is deliberately not staged by this worker.
+
+## Earlier public-read checkpoint
+
 Owned worktree: `hermes/recording-stats-player-reads`, based on `bc2f0a45f`. Only `api/RecordingStats/`, `tests/api/RecordingStats/` and these feature documents changed. Main checkout, user devstack, UI, Program.cs, ingestion policy, primary schema and deployment were not changed.
 
 ## Executed checks

@@ -12,6 +12,10 @@ The feature owns `api/RecordingStats/RecordingStatsBackfillController.cs`; do no
 - `unmatched` is a subset of successful imports/duplicates whose receipt lacks an inferred canonical round, not an additional outcome bucket. `scanned` counts primary metadata rows visited; each has exactly one terminal outcome except the current cancelled/fatal row.
 - Poll while queued/running. For a limited run, continue with `?afterId=<lastRecordingId>`. Rerunning from zero uses existing per-owner content-hash deduplication. Status is process-local, reset on restart; receipts are durable.
 
+## Recording mod re-extraction
+
+The additive `AddRecordingMod` EF migration preserves populated imports/observations/tombstones and leaves pre-change mod unknown (`null`); it does not infer or relabel historical data. A normal rerun still fast-skips those sources, without opening files. An explicitly confirmed admin body `{ "replace": true }` (worker `Replace=true`) rereads the original eligible files and fills canonical `serverInfo.mod` into receipt, import and observations together, preserving import IDs. Missing/invalid original metadata remains null. Conflicting valid mod values reject the source and preserve its previous evidence. Replacement failure rolls back mod as well as receipt/observation changes; unrelated rows and uploader tombstones remain intact. This is client-unverified recording provenance, never current-server GameId or official historical round metadata. See [public mod semantics](public-read-contract.md#recording-mod-dimension).
+
 ## Eligible scope
 
 Only retained primary-metadata BF1942 rows with `Visibility == Public`, `FileMissing == false`, a valid slug, and an existing active, non-tombstoned original uploader are imported. Unlisted historic shares have no assumed stats consent and are excluded. No directory enumeration, private historic expansion, primary writes, canonical identity override, recurring timer or startup sweep. Files and replay metadata remain unchanged.
