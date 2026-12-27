@@ -409,6 +409,29 @@ const reactions = await imp('comment-reactions.js');
   };
 }
 
+// Repeated uploads are one tile, including uploads from later pages. A mixed
+// uploader round remains its own merged card and the original listing is
+// unchanged when grouping is switched off or an uploader is selected.
+{
+  const mk = (slug, uploaderName, extra = {}) => ({ slug, uploaderName, createdAt: '2026-12-21T00:00:00Z', ...extra });
+  const first = [mk('m1', 'Miki_03'), mk('other', 'Other'), mk('m2', 'Miki_03'),
+    mk('mixed', 'Miki_03', { roundCard: { uploaders: ['Miki_03', 'Other'] },
+      round: [{ uploaderName: 'Miki_03' }, { uploaderName: 'Other' }] }),
+    mk('anonymous1', ''), mk('m3', 'Miki_03')];
+  const all = [...first, mk('m4', 'Miki_03'), mk('anonymous2', ''), mk('m5', 'Miki_03'), mk('other2', 'Other')];
+  const describe = items => {
+    const { items: visible, folded } = feed.uploaderStacks(items);
+    return { visible: visible.map(item => item.slug), folded: [...folded].map(([slug, members]) => [slug, members.map(item => item.slug)]) };
+  };
+  results.uploaderFeed = {
+    first: describe(first), all: describe(all),
+    flat: feed.uploaderStacks(all, false).items.map(item => item.slug),
+    defaults: ['', 'session=abc', 'bfstats_replay_layout=unknown', 'bfstats_replay_layout=grouped',
+      'other=yes; bfstats_replay_layout=individual; another=yes'].map(cookie => feed.replayLayout(cookie)),
+    cookie: feed.replayLayoutCookie('individual'),
+  };
+}
+
 // Sharing a recording (replay-social.js's Share dialog goes through
 // `upload`): the stages it says, the request it sends with the signed-in
 // token, the gzipped parts, and Not now aborting it. The Share dialog gives
