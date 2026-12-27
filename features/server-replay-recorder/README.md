@@ -252,7 +252,7 @@ Format v5, the client recorder's. The header's `plus` is
 `serverInfo` record alongside its initial `setLevel`, even if all players are
 already connected. This is the mod from the stock BF1942 1.61 Linux dedicated
 server's join handshake (`GameServer::processReceivedPackets` at
-`0x081383ae`, `Setup + 0x3e4`). A level can still come from the base game's
+`0x0813838d`, `Setup + 0x380`). A level can still come from the base game's
 map archives. Per-sample kinds are one line per sample holding
 every entry that changed.
 
