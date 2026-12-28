@@ -23,7 +23,7 @@ interface PlayerSearchResponse {
 
 const emit = defineEmits<{
   close: []
-  added: [playerName: string]
+  updated: []
 }>()
 
 const open = ref(true)
@@ -38,7 +38,7 @@ const selected = ref<Set<string>>(new Set())
 const submitting = ref(false)
 const progressTotal = ref(0)
 const progressDone = ref(0)
-const error = ref<string | null>(null)
+const searchResult = ref<{ linkedCount: number; total: number; failures: BulkPlayerNameWarning[] } | null>(null)
 let debounceTimer: number | undefined
 
 const isSelected = (name: string) => selected.value.has(name)
@@ -88,6 +88,7 @@ watch(query, (q) => {
 })
 
 const toggle = (r: PlayerSearchResult) => {
+  if (submitting.value) return
   const next = new Set(selected.value)
   if (next.has(r.playerName)) next.delete(r.playerName)
   else next.add(r.playerName)
@@ -97,35 +98,35 @@ const toggle = (r: PlayerSearchResult) => {
 const submitSearch = async () => {
   if (selected.value.size === 0 || submitting.value) return
   submitting.value = true
-  error.value = null
+  searchResult.value = null
   const names = Array.from(selected.value)
   progressTotal.value = names.length
   progressDone.value = 0
-  const failures: string[] = []
+  const failures: BulkPlayerNameWarning[] = []
   for (const name of names) {
     try {
       await statsService.addPlayerName(name)
-      emit('added', name)
-    } catch {
-      failures.push(name)
+      selected.value.delete(name)
+    } catch (e) {
+      failures.push({ playerName: name, reason: e instanceof Error ? e.message : 'Failed to link alias' })
     } finally {
       progressDone.value++
     }
   }
+  const linkedCount = names.length - failures.length
+  if (linkedCount > 0) emit('updated')
   submitting.value = false
   if (failures.length === 0) {
     open.value = false
-  } else if (failures.length === names.length) {
-    error.value = 'Failed to add any aliases.'
   } else {
-    error.value = `Added ${names.length - failures.length} of ${names.length}. Failed: ${failures.join(', ')}`
+    searchResult.value = { linkedCount, total: names.length, failures }
   }
 }
 
 // --- Bulk import mode ---
 const bulkText = ref('')
 const bulkSubmitting = ref(false)
-const bulkResult = ref<{ addedCount: number; warnings: BulkPlayerNameWarning[] } | null>(null)
+const bulkResult = ref<{ linkedCount: number; skippedCount: number; warnings: BulkPlayerNameWarning[] } | null>(null)
 const bulkError = ref<string | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const replaceExisting = ref(false)
@@ -147,10 +148,15 @@ const submitBulk = async () => {
   bulkSubmitting.value = true
   bulkError.value = null
   bulkResult.value = null
+  const names = parsedNames.value
   try {
-    const response = await statsService.addPlayerNamesBulk(parsedNames.value, replaceExisting.value)
-    for (const a of response.added) emit('added', a.playerName)
-    bulkResult.value = { addedCount: response.added.length, warnings: response.warnings }
+    const response = await statsService.addPlayerNamesBulk(names, replaceExisting.value)
+    bulkResult.value = {
+      linkedCount: response.added.length,
+      skippedCount: names.length - response.added.length,
+      warnings: response.warnings,
+    }
+    emit('updated')
     replaceExisting.value = false
   } catch (e) {
     bulkError.value = e instanceof Error ? e.message : 'Bulk import failed.'
@@ -182,12 +188,14 @@ const cancel = () => {
         type="button"
         class="mm-subtab"
         :class="{ 'mm-subtab--active': mode === 'search' }"
+        :disabled="submitting || bulkSubmitting"
         @click="mode = 'search'"
       >Search</button>
       <button
         type="button"
         class="mm-subtab"
         :class="{ 'mm-subtab--active': mode === 'bulk' }"
+        :disabled="submitting || bulkSubmitting"
         @click="mode = 'bulk'"
       >Bulk import</button>
     </div>
@@ -255,9 +263,17 @@ const cancel = () => {
         </li>
       </ol>
 
-      <p v-if="error" class="mm-empty" style="border: 0; color: var(--mm-kill); padding: 8px 0; margin-top: 12px">
-        {{ error }}
-      </p>
+      <div v-if="searchResult" class="mm-alias-bulk__result" role="status">
+        <p class="mm-card__hint">
+          {{ searchResult.linkedCount }} of {{ searchResult.total }} {{ searchResult.total === 1 ? 'alias' : 'aliases' }} linked
+        </p>
+        <ul class="mm-alias-bulk__warnings">
+          <li v-for="failure in searchResult.failures" :key="failure.playerName">
+            <span class="mm-add-row__name">{{ $pn(failure.playerName) }}</span>
+            <span class="mm-alias-bulk__reason">{{ failure.reason }}</span>
+          </li>
+        </ul>
+      </div>
     </template>
 
     <!-- Bulk import mode -->
@@ -282,6 +298,7 @@ const cancel = () => {
       <textarea
         v-model="bulkText"
         class="mm-alias-bulk__textarea"
+        aria-label="Names to import"
         rows="8"
         placeholder="game.addPlayerToBuddyListByName &quot;Latin66&quot;&#10;game.addPlayerToBuddyListByName &quot;Omen&quot;&#10;…or just plain names, one per line"
       />
@@ -299,15 +316,15 @@ const cancel = () => {
         <span>
           Replace my existing aliases with this list
           <span v-if="replaceExisting" class="mm-alias-bulk__replace-warning">
-            — removes all currently linked aliases first
+            · Removes aliases outside this list if at least one name can be linked.
           </span>
         </span>
       </label>
 
-      <div v-if="bulkResult" class="mm-alias-bulk__result">
+      <div v-if="bulkResult" class="mm-alias-bulk__result" role="status">
         <p class="mm-card__hint">
-          {{ bulkResult.addedCount }} {{ bulkResult.addedCount === 1 ? 'alias' : 'aliases' }} added
-          <template v-if="bulkResult.warnings.length > 0"> — {{ bulkResult.warnings.length }} with no matching profile yet</template>
+          {{ bulkResult.linkedCount }} {{ bulkResult.linkedCount === 1 ? 'alias' : 'aliases' }} linked
+          <template v-if="bulkResult.skippedCount > 0"> · {{ bulkResult.skippedCount }} skipped</template>
         </p>
         <ul v-if="bulkResult.warnings.length > 0" class="mm-alias-bulk__warnings">
           <li v-for="w in bulkResult.warnings" :key="w.playerName">
@@ -517,6 +534,6 @@ const cancel = () => {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--mm-ink-muted);
-  white-space: nowrap;
+  text-align: end;
 }
 </style>

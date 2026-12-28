@@ -1,3 +1,5 @@
+import { apiClient } from './apiClient';
+
 interface Player {
   name: string;
   firstSeen: string;
@@ -198,10 +200,11 @@ class StatsService {
   }
 
   async addPlayerName(playerName: string): Promise<void> {
-    await this.request('/auth/player-names', {
-      method: 'POST',
-      body: JSON.stringify({ playerName: playerName }),
-    });
+    const response = await apiClient.post(`${this.baseUrl}/auth/player-names`, { playerName }, { requiresAuth: true });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(typeof data?.message === 'string' ? data.message : `HTTP error! status: ${response.status}`);
+    }
   }
 
   async addPlayerNamesBulk(playerNames: string[], replaceExisting = false): Promise<BulkAddPlayerNamesResponse> {

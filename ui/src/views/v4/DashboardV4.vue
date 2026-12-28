@@ -223,9 +223,6 @@ const onServerAdded = async () => {
   showAddServer.value = false
   await load()
 }
-const onAliasAdded = async () => {
-  await loadAliases()
-}
 const removeAlias = async (id: number) => {
   try {
     await statsService.removePlayerName(id)
@@ -777,7 +774,7 @@ const handleDeleteAccount = async () => {
 
     <MmAddBuddyModal v-if="showAddBuddy" @close="showAddBuddy = false" @added="onBuddyAdded" />
     <MmAddServerModal v-if="showAddServer" @close="showAddServer = false" @added="onServerAdded" />
-    <MmAddAliasModal v-if="showAddAlias" @close="showAddAlias = false" @added="onAliasAdded" />
+    <MmAddAliasModal v-if="showAddAlias" @close="showAddAlias = false" @updated="loadAliases" />
 
     <!-- Copy Tournament Modal -->
     <MmBaseModal

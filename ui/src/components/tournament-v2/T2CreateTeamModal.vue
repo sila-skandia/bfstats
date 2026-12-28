@@ -245,7 +245,9 @@ const handleLinkPlayerName = async () => {
   linkPlayerError.value = ''
   try {
     const linked = await teamRegistrationService.linkPlayerName(newPlayerName.value.trim())
-    linkedPlayerNames.value.push(linked)
+    if (!linkedPlayerNames.value.some(name => name.id === linked.id)) {
+      linkedPlayerNames.value.push(linked)
+    }
     form.value.playerName = linked.playerName
     newPlayerName.value = ''
     showAddPlayerName.value = false
