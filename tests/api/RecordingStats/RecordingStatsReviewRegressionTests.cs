@@ -151,7 +151,7 @@ public sealed class RecordingStatsReviewRegressionTests : IDisposable
         await using (var check = await OpenAsync())
         {
             Assert.Equal(0L, await Sql(check, "SELECT COUNT(*) FROM Imports WHERE UserId=9"));
-            Assert.Equal(2L, await Sql(check, "SELECT COUNT(*) FROM __EFMigrationsHistory"));
+            Assert.Equal(3L, await Sql(check, "SELECT COUNT(*) FROM __EFMigrationsHistory"));
         }
         Assert.Equal(1, await Store.DeleteUploaderAsync(7, default));
         Assert.Equal(0, await Store.DeleteUploaderAsync(7, default));

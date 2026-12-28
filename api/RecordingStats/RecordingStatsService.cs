@@ -41,6 +41,11 @@ public sealed class RecordingStatsService(RecordingStatsStore store, RecordingSt
         if (expectedHash is not null && !string.Equals(expectedHash, parsed.ContentHash, StringComparison.Ordinal))
             throw new RecordingRejectedException("Stored recording content does not match its metadata.");
         var match = await matcher.MatchAsync(parsed, timeout.Token);
+        var existing = await store.FindByHashAsync(userId, parsed.ContentHash, timeout.Token);
+        if (!parsed.ConflictingServerNames && existing?.RoundMatch is { Status: "matched-inferred", RoundId: { } knownId } known
+            && (match.RoundId != knownId || match.CanonicalEndUtc is null))
+            match = known with { CanonicalEndUtc = await matcher.KnownRoundEndAsync(knownId, timeout.Token) ?? known.CanonicalEndUtc };
+
         if (revalidate is not null) await revalidate(timeout.Token);
         return await store.SaveStoredAsync(parsed, userId, match, clock.GetCurrentInstant(), replace, timeout.Token);
     }

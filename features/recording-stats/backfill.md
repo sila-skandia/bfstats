@@ -8,9 +8,21 @@ The feature owns `api/RecordingStats/RecordingStatsBackfillController.cs`; do no
 - `GET /stats/admin/jobs/recording-stats-backfill`: **200** status snapshot, including idle before any launch.
 - `DELETE /stats/admin/jobs/recording-stats-backfill`: requests cancellation; **202** snapshot (idempotent).
 - All actions use the existing website `[Authorize(Policy = "Admin")]`, `Cache-Control: no-store`. No public or game-token authorization changes.
-- Status camelCase fields: `replace` (bool), `replaced` (count), `message` (fixed safe state/reason code), `discovered` (alias of scanned), `processed` (terminal outcomes, including replaced), `runId` (nullable string), `state` (`idle`, `queued`, `running`, `completed`, `limited`, `cancelled`, `failed`), `startedAt`/`finishedAt` (nullable Instant), `afterId`, `lastRecordingId`, `upperBoundId`, `scanned`, `imported`, `alreadyPresent`, `missing`, `rejected`, `unmatched`, `ineligible`, `changed`, `busyRetries`, `busySkipped`, `stopReason` (nullable fixed safe code), `hasMore` (bool).
+- Status camelCase fields: `replace` (bool), `replaced` (count), `ignoredTooLate` (count), `message` (fixed safe state/reason code), `discovered` (alias of scanned), `processed` (terminal outcomes, including replaced and ignoredTooLate), `runId` (nullable string), `state` (`idle`, `queued`, `running`, `completed`, `limited`, `cancelled`, `failed`), `startedAt`/`finishedAt` (nullable Instant), `afterId`, `lastRecordingId`, `upperBoundId`, `scanned`, `imported`, `alreadyPresent`, `missing`, `rejected`, `unmatched`, `ineligible`, `changed`, `busyRetries`, `busySkipped`, `stopReason` (nullable fixed safe code), `hasMore` (bool).
 - `unmatched` is a subset of successful imports/duplicates whose receipt lacks an inferred canonical round, not an additional outcome bucket. `scanned` counts primary metadata rows visited; each has exactly one terminal outcome except the current cancelled/fatal row.
 - Poll while queued/running. For a limited run, continue with `?afterId=<lastRecordingId>`. Rerunning from zero uses existing per-owner content-hash deduplication. Status is process-local, reset on restart; receipts are durable.
+
+## Mutation cutoff
+
+The [fourteen-day write cutoff](README.md#fourteen-day-input-mutation-window) also applies to
+manual imports and `replace:true`. Too-late evidence is a successful expected ignore, counted as
+`ignoredTooLate`, never `replaced`, rejected or retried. The original observations and all
+metric-affecting receipt values remain unchanged. Normal reruns still fast-skip existing hashes;
+first historical sources may establish a previously empty canonical identity once, then seal it.
+Queued job admission is not per-file stats admission; files reach the transactional cutoff when
+actually processed. There is no accepted stats-evidence queue to discard, no automatic purge, no
+new scheduler, and original replay publication/downloads remain independent. Replacement does not
+move an established unmatched source into a public canonical round or reopen a closed identity.
 
 ## Recording mod re-extraction
 
@@ -33,7 +45,7 @@ no backfill job changes primary schema, adopts migration history or deletes a da
 - Normal mode first checks current public metadata and active original uploader, then looks up the actual owner+hash receipt (with tombstone denial). An existing source is counted `alreadyPresent` **without opening/parsing its recording file**. This intentionally does not audit already-imported source bytes; use replace for re-extraction/integrity checking. It does not manufacture a duplicate count from an unchanged ID.
 - New imports and replacements validate the slug and plain-file status, copy only that one source into a bounded delete-on-close snapshot beside the side database, then reuse the existing import gate/parser/matcher/store. Compressed bytes are capped by the existing upload limit and decoded bytes/events by existing parser limits. `ImportStoredAsync` checks the parsed content hash against the metadata before persistence. Native uploads retain the same shared nonwaiting import gate; the worker yields and retries rather than holding that gate across sources.
 - Public metadata, unchanged slug/hash/owner/update timestamp, and active non-tombstoned original account are revalidated immediately before import and again **after parsing/matching, before saving**, including on busy retries. The databases are separate: no cross-database transaction can make arbitrary visibility changes atomic with side-store commits. Account erasure is stronger: its durable side-store tombstone is checked inside the same non-deferred SQLite writer transaction as imports/replacements, so an erasure racing after primary validation cannot resurrect that owner.
-- Replacement targets only the validated original owner+content hash. It preserves import ID, recomputes current match/retention/observations, subtracts prior rows for quota admission, and commits receipt update + observation rebuild atomically. Parse/hash/owner/quota/cancellation or SQL failures leave prior data intact. It does not wipe unrelated native-only imports, private uploads, or other accounts. Changed public projections invalidate event pagination with the existing **409** revision behavior; identical public projections keep their existing revision.
+- Replacement targets only the validated original owner+content hash. While the identity is open, it preserves import ID and established round association, recomputes retention/observations, subtracts prior rows for quota admission, and commits receipt update + observation rebuild atomically. Parse/hash/owner/quota/cancellation or SQL failures leave prior data intact. It does not wipe unrelated native-only imports, private uploads, or other accounts. Changed public projections invalidate event pagination with the existing **409** revision behavior; identical public projections keep their existing revision.
 - A missing/invalid source is skipped, with bounded aggregate outcome counters only. No recording paths, raw JSON, names, receipts, or exception internals appear in job status. Disabled/unavailable storage and exhausted quotas stop the run with safe fixed codes. Cancellation and host shutdown are joined through the hosted service; no fire-and-forget tasks survive it. Startup only starts an idle waiter.
 
 ## Verification

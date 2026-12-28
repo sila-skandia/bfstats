@@ -395,6 +395,68 @@ SELECT PlayerName, Weapon, RoundId,
 FROM Observations WHERE PlayerName=$player AND Type='weapon-totals';
 ```
 
+## Fourteen-day input mutation window
+
+This is a restricted write-cutoff slice, **not** the proposed raw-inbox → canonical deduplication →
+aggregate redesign or always-on native capture. Existing v1 reads still select one representative
+per exact player/canonical round. Different accepted sources for an open round keep those existing
+semantics; their observations are not cross-client merged.
+
+- A newly accepted source persists its raw server name, safely resolved GUID (if available),
+  map/mod, mode, coverage, source local timestamp and explicit timestamp/boundary provenance.
+  `source.observedStartUtc`/`observedEndUtc` are present only for a valid explicit client
+  `startUtc` and bounded duration. They describe an **unverified recording observation interval**,
+  not true round boundaries; a late join, early exit or file `end` cannot establish those.
+  Unknown timezone remains unknown, even when round matching inferred a possible offset.
+- Each new source has a server-assigned `recordedRoundId` and a nullable official round association.
+  Only an existing conservative primary-round match shares a closure identity across sources.
+  No SessionId, roster, local counter or guessed cross-client fingerprint is used. Unmatched or
+  quarantined sources have separate source-local identities: different files cannot reliably be
+  recognized as the same round without a canonical association. This slice does not solve that limit.
+- The normal `mutationDeadline` is the read-only primary round end UTC **plus exactly 14 days**.
+  Admission at or after the deadline is too late. Unknown actual end/timezone uses the first
+  server admission instant +14 days as an explicitly labelled, bounded fallback, **not guessed
+  end UTC**. Previously accepted EF imports count as existing data, including zero-event imports;
+  their earliest retained admission supplies that fallback. Later uploads/coverage/client clocks
+  never extend the deadline. A newly established primary end may only shorten it; a closed marker
+  never reopens. Existing known-round imports can refresh the primary end even if the file can no
+  longer independently rematch. No primary schema or official totals are changed.
+- Closure checks, uploader tombstones, first-source admission, receipt and observation writes run
+  in the same non-deferred SQLite writer transaction. The injected `IClock` is read after taking
+  the reservation, not merely in the controller. The unique canonical ID index serializes
+  competing first historical uploads across processes. A historical round with **no existing
+  stats** may establish one source once and seal immediately. Existing old data is not granted a
+  second historical-first import after upgrade. Failed commits roll back evidence and closure.
+- Private POSTs return HTTP **200**, `outcome: "ignored-too-late"` for late new evidence or explicit
+  replace/backfill, rather than a retryable cutoff error. An identical accepted-upload retry
+  remains `duplicate: true`, `outcome: "accepted"`, with its original ID. Accepted receipt JSON,
+  normalized observations and evidence JSON stay unchanged after cutoff. A late source reuses an
+  **owned** receipt for that round when one exists; GET still returns its original stored receipt,
+  not rewritten late-file metadata. Otherwise a metric-empty owned acknowledgement is stored.
+  At most one acknowledgement per uploader/closed round is needed; it may exceed the accepted-
+  import account cap, but the side-file capacity limit still applies. Receipt IDs remain GUIDs;
+  another uploader's ID/evidence is never returned.
+- No late association or source replacement moves an established source to a different public
+  round. Unmatched evidence is not silently made public. Within an open identity, replacement
+  still re-extracts source observations/mod under existing validation and quota rules.
+- Public replay sharing remains independent and may publish a late recording normally. No new
+  normal-sharing extraction hook, consent expansion or retroactive token grant is installed.
+  The optional consented extraction hook and explicit admin backfill use this same cutoff.
+  Backfill reports late attempts in `ignoredTooLate`, not `replaced` or failure/retry counters.
+- Upload stats extraction is synchronous; no accepted-evidence inbox/processing queue exists.
+  The existing manually queued backfill run is not per-file admission: a file is admitted when
+  it reaches the store. Nothing admitted under the write reservation is purged at the deadline.
+- **All accepted observations are retained for now**, including weapon-total evidence, for future
+  feature rebuilds. There is **no automatic purge/compaction, timer, raw inbox or aggregate worker**.
+  Small closure markers survive erasure; account deletion remains allowed and deletes only that
+  uploader's imports/observations while preserving tombstones. Legacy canonical identities are
+  adopted before their last source is erased, using freed pages for markers/tombstones atomically.
+
+Structured store events: 4200 `RecordingStatsAccepted` (Information), 4201
+`RecordingStatsTooLate` (Information), 4202 `RecordingStatsRetry` (Debug). Templates correlate
+logical/canonical round and import IDs (and trace ID on admission/ignore), without raw recordings,
+credentials or rosters. Partial versus fuller coverage is not a conflict or warning.
+
 ## Resource and retention policy
 
 Hard ceilings (options may lower them): 64 MiB upload plus 16 KiB multipart framing, 256 MiB raw,
@@ -439,6 +501,65 @@ by account, not token, so token rotation/re-sign-in does not evade them. A raw p
 uploader's retained observation is not an account-ownership assertion.
 
 ## Verification
+
+### Mutation-window slice
+
+The new cutoff assertions were exercised RED before implementation (inclusive boundary, retained
+upgrade, source context, stale-clock/primary-end fallback, late quota acknowledgement, backfill
+outcome, legacy erasure, association preservation, primary-end refresh, target guard and timestamp
+bounds), then GREEN. Further real-provider acceptance covers competing historical-first uploads
+through independent API assembly/static gates and SQLite connections, blocked-COMMIT rollback of
+both closure and evidence, no sliding with different coverage, exact accepted retry/readback,
+sealed-round erasure/tombstones, and zero-event populated EF upgrades. The Kestrel journey uses the
+real native token service/authentication/policies: consent-scope denial, authenticated multipart
+upload, exact cutoff, owned GUID receipt GET/404 isolation, ignored retry, byte-identical accepted
+receipt and anonymous public-stat readback, independent replay publication and token revocation.
+No production files/databases or fabricated missing fixtures were used.
+
+On the owned cutoff worktree, target net10.0 executed on the only installed runtime (.NET 11.0.0)
+with `DOTNET_ROLL_FORWARD=Major` and `TMPDIR="$HOME/.hermes/cache/scratch"`:
+
+```sh
+DOTNET_ROLL_FORWARD=Major dotnet test tests/api/api.tests.csproj --nologo -v m
+DOTNET_ROLL_FORWARD=Major dotnet test tests/api/api.tests.csproj --no-build \
+  --filter 'FullyQualifiedName~RecordingStats|FullyQualifiedName~AccountRecordingStats' --nologo -v m
+DOTNET_ROLL_FORWARD=Major ./scripts/verify.sh
+```
+
+- Full API: **1,726 passed, 0 failed, 2 intentionally skipped** (1,728 total).
+- Recording-stats/account-erasure selection: **275 passed, 0 failed, 2 skipped** (277 total).
+  The skips are the opt-in local NDJSON and actual-file canonical/public proof without a configured
+  structured local sample. Separately enabling `RecordingStatsLocalSampleTests` against the
+  checked-in genuine `replay_20260915-210619.ndjson` passed **1/1**: idempotent private import,
+  honest missing-evidence/unknown-mod result, **zero selected combat/tally observations**.
+  This is not a claim of positive structured-combat or real-file canonical matching.
+- EF generated-model check: **no changes since the last migration**. `git diff --check` passed.
+- Both normal `verify.sh` and `--skip-e2e` stopped in the tool stage: **131 tests run, 1 failure,
+  3 skips**. `test_features_catalogue.test_every_entry_exists` references the absent unrelated
+  `infantry-extraction` folder. The exact test was rerun against a genuine `git archive` of
+  base `dbda943346e9d4a439d11b50790bd263f25eb32d` and failed identically (1 failed, 1 passed).
+  No placeholder folder was manufactured and no unrelated feature catalogue was changed.
+  Therefore the normal verifier did **not** reach its API/E2E stages; the full API pass above
+  was run independently, not relabelled as an entry-point pass.
+
+Ignored evidence is under `artifacts/recording-window/`: RED/GREEN and full/focused API TRX files,
+`verify-final.log`, `baseline-catalogue.log`, and the legacy sample receipt. Build warnings remained
+the existing Six Labors Debug-license notices; tool tests retained their existing resource warnings.
+
+### Parent acceptance after independent review
+
+Final reviewed executable source was tested at local evidence commit `5dba9d44122bfa039253f573783758bdc38feba8`. Publication squashes the local review history and removes a machine-specific documentation path; executable, test and UI inputs are identical. The independent review found a legacy-erasure fallback issue: deleting a later uploader first could extend the shared round deadline. A separate fix context reproduced both the missing-marker and later-existing-marker cases RED, then corrected the set-based lookup to consider all accepted sources and only shorten deadlines. The final fresh-context review passed with no remaining findings.
+
+The normal repository entry point then completed with exit **0** on this source:
+
+- **131 selected tool tests ran successfully, with three explicit asset-fixture skips.** The genuine existing `features/infantry-extraction/README.md` was temporarily copied byte-for-byte from the main checkout to satisfy its tracked catalogue entry, verified at SHA-256 `a98dd9ef696e68969833e290cb13b0cb01527b56647dce6eb3d56dc3cfce2e63`, then removed from the owned worktree. No placeholder or unrelated catalogue edit was committed.
+- **1,734 API tests passed, zero failures/skips**, with the actual retained Bocage NDJSON sample enabled. The target remained net10.0 with intentional .NET 11 major roll-forward.
+- **Three containerized Chromium application journeys passed** through normal Program.cs, website/device consent, scoped private ingestion/receipt readback, public reads, revocation and manual backfill/replacement. No fake API responses or cutoff assertion weakening was used.
+- Owned API/UI listeners on ports 9302/5275 were closed after cleanup. Executable/test/UI inputs stayed unchanged through verification. Verified API assembly SHA-256: `5f339a007df8e3c942ce45091ac6c6b122be191b74df5a8af652392ab44be986`.
+
+The first parent browser run is retained as failed: the test environment omitted `RecordingStats:Path`, so private ingestion correctly returned 503. The passing rerun set an explicit dedicated side-store path, isolated replay storage and bounded quotas only under this worktree's `.e2e/`; production configuration and stores were not changed. The runner and complete successful log are `artifacts/recording-window-parent/verify-final.sh` and `verify-final.log`; the first report is preserved under `first-e2e/`.
+
+This verifies the fourteen-day write-cutoff slice only. It does not claim deployment, canonical cross-client merging, a new raw-input inbox/aggregate worker, automatic purge or always-on native capture.
 
 The following retention/backfill reports are historical. Current EF conversion proof
 and commands are in [EFCORE.md](EFCORE.md); earlier manual-schema adoption/upgrade

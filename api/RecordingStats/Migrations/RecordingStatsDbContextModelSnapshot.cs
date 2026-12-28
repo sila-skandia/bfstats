@@ -44,12 +44,17 @@ namespace api.RecordingStats.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("RecordedRoundId")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("UserId")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
                     b.HasAlternateKey("UserId", "Hash");
+
+                    b.HasIndex("RecordedRoundId");
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("IX_Imports_User");
@@ -119,6 +124,38 @@ namespace api.RecordingStats.Migrations
                         .HasDatabaseName("IX_Observations_Server_Player_Type_Weapon");
 
                     b.ToTable("Observations", (string)null);
+                });
+
+            modelBuilder.Entity("api.RecordingStats.RecordingStatsRound", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnchorProvenance")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnchorUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Closed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MasterRoundId")
+                        .HasColumnType("TEXT")
+                        .UseCollation("BINARY");
+
+                    b.Property<string>("MutationDeadline")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MasterRoundId")
+                        .IsUnique();
+
+                    b.ToTable("RecordedRounds", (string)null);
                 });
 #pragma warning restore 612, 618
         }

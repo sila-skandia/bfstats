@@ -122,6 +122,7 @@ public sealed class RecordingStatsBackfill(IServiceScopeFactory scopes,
                     "imported" => s with { Imported = s.Imported + 1, Unmatched = s.Unmatched + (outcome.Unmatched ? 1 : 0) },
                     "replaced" => s with { Replaced = s.Replaced + 1, Unmatched = s.Unmatched + (outcome.Unmatched ? 1 : 0) },
                     "duplicate" => s with { AlreadyPresent = s.AlreadyPresent + 1, Unmatched = s.Unmatched + (outcome.Unmatched ? 1 : 0) },
+                    "ignored-too-late" => s with { IgnoredTooLate = s.IgnoredTooLate + 1 },
                     "missing" => s with { Missing = s.Missing + 1 },
                     "ineligible" => s with { Ineligible = s.Ineligible + 1 },
                     "changed" => s with { Changed = s.Changed + 1 },
@@ -193,7 +194,8 @@ public sealed class RecordingStatsBackfill(IServiceScopeFactory scopes,
                         if (currentOwner is null || !currentOwner.IsActive || AccountService.IsTombstoned(currentOwner))
                             throw new RecordingRejectedException("Recording owner unavailable.", 401);
                     }, token);
-                    return new(receipt.Duplicate ? Status.Replace ? "replaced" : "duplicate" : "imported", receipt.RoundMatch.RoundId is null);
+                    return new(receipt.Outcome == "ignored-too-late" ? "ignored-too-late"
+                        : receipt.Duplicate ? Status.Replace ? "replaced" : "duplicate" : "imported", receipt.RoundMatch.RoundId is null);
                 }
                 catch (RecordingRejectedException ex) when (ex.StatusCode == 429)
                 {

@@ -58,7 +58,7 @@ public sealed class RecordingStatsModStorageTests : IDisposable
         }
         await using var upgraded = Context();
         await upgraded.Database.MigrateAsync();
-        Assert.Equal(2, (await upgraded.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(3, (await upgraded.Database.GetAppliedMigrationsAsync()).Count());
         await upgraded.Database.OpenConnectionAsync();
         using var cmd = upgraded.Database.GetDbConnection().CreateCommand();
         cmd.CommandText = "SELECT group_concat(Id||':'||UserId||':'||Hash||':'||Receipt,'|') FROM (SELECT * FROM Imports ORDER BY rowid)";

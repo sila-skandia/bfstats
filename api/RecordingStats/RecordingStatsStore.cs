@@ -1,9 +1,12 @@
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using api.Recordings;
 using api.RecordingStats.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
@@ -13,6 +16,15 @@ namespace api.RecordingStats;
 /// <summary>A separate, private EF observations database; never participates in master aggregates.</summary>
 public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
 {
+    private readonly IClock? mutationClock;
+    private readonly ILogger<RecordingStatsStore> logger = NullLogger<RecordingStatsStore>.Instance;
+
+    public RecordingStatsStore(IOptions<RecordingStatsOptions> options, IClock clock, ILogger<RecordingStatsStore> logger) : this(options)
+    {
+        mutationClock = clock;
+        this.logger = logger;
+    }
+
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly JsonSerializerOptions Json = new JsonSerializerOptions().ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
     public bool Enabled => !string.IsNullOrWhiteSpace(options.Value.Path);
@@ -109,9 +121,88 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
             using var transaction = connection.BeginTransaction(deferred: false);
 #pragma warning restore CA1849
             await using var owned = await context.Database.UseTransactionAsync(transaction, ct);
+            now = mutationClock?.GetCurrentInstant() ?? now; // Recheck after acquiring the cross-process writer reservation.
             await RejectDeletedAsync(context, userId, ct);
             var existing = await context.Imports.SingleOrDefaultAsync(x => x.UserId == userId && x.Hash == parsed.ContentHash, ct);
-            var replacing = replace && existing is not null ? JsonSerializer.Deserialize<RecordingStatsReceipt>(existing.Receipt, Json)! : null;
+            var priorReceipt = existing is null ? null : JsonSerializer.Deserialize<RecordingStatsReceipt>(existing.Receipt, Json)!;
+            // Replacement re-extracts this source, not a grant to move it into another public round.
+            // Deliberate late association/merging needs its own deduplicated projection and is out of scope.
+            if (priorReceipt is not null && !parsed.ConflictingServerNames
+                && !string.Equals(priorReceipt.RoundMatch.RoundId, match.RoundId, StringComparison.Ordinal))
+                match = priorReceipt.RoundMatch;
+            var masterId = priorReceipt?.RoundMatch is { Status: "matched-inferred", RoundId: { } priorMaster }
+                ? priorMaster : match.Status == "matched-inferred" ? match.RoundId : null;
+            var round = existing?.RecordedRoundId is { } identity
+                ? await context.RecordedRounds.SingleAsync(x => x.Id == identity, ct)
+                : masterId is not null
+                    ? await context.RecordedRounds.SingleOrDefaultAsync(x => x.MasterRoundId == masterId, ct) : null;
+            // Previous EF imports predate closure markers. Inspect receipts as well as observations:
+            // a valid accepted import with zero selected events is still an existing stats round.
+            Instant? oldestAdmission = priorReceipt?.ImportedAt;
+            if (round is null && masterId is not null)
+            {
+                using var legacy = connection.CreateCommand();
+                legacy.Transaction = transaction;
+                legacy.CommandText = """
+                    SELECT json_extract(Receipt,'$.ImportedAt') FROM Imports
+                    WHERE json_valid(Receipt) AND json_extract(Receipt,'$.RoundMatch.Status')='matched-inferred'
+                      AND json_extract(Receipt,'$.RoundMatch.RoundId')=$round
+                      AND COALESCE(json_extract(Receipt,'$.Outcome'),'accepted')='accepted'
+                    ORDER BY julianday(json_extract(Receipt,'$.ImportedAt')) LIMIT 1
+                    """;
+                legacy.Parameters.AddWithValue("$round", masterId);
+                if (await legacy.ExecuteScalarAsync(ct) is string imported)
+                    oldestAdmission = NodaTime.Text.InstantPattern.ExtendedIso.Parse(imported).Value;
+            }
+            var isNewRound = round is null && oldestAdmission is null;
+            if (round is null)
+            {
+                var anchor = match.CanonicalEndUtc ?? priorReceipt?.RoundMatch.CanonicalEndUtc ?? oldestAdmission ?? now;
+                round = new RecordingStatsRound
+                {
+                    Id = Guid.NewGuid().ToString("N"), MasterRoundId = masterId,
+                    AnchorUtc = anchor, AnchorProvenance = match.CanonicalEndUtc is null ? "first-admission-unknown-round-end" : "primary-round-end",
+                    MutationDeadline = anchor + Duration.FromDays(14)
+                };
+                context.RecordedRounds.Add(round);
+            }
+            // A newly established primary end may shorten an uncertain fallback, never extend or reopen it.
+            if (!round.Closed && match.CanonicalEndUtc is { } canonicalEnd
+                && round.MasterRoundId == match.RoundId && canonicalEnd + Duration.FromDays(14) < round.MutationDeadline)
+            {
+                round.AnchorUtc = canonicalEnd;
+                round.AnchorProvenance = "primary-round-end";
+                round.MutationDeadline = canonicalEnd + Duration.FromDays(14);
+            }
+            round.Closed |= now >= round.MutationDeadline;
+            if (existing is not null) existing.RecordedRoundId ??= round.Id;
+            // An exact accepted retry is never new evidence. Frozen receipts and observations stay byte-identical.
+            if (round.Closed && existing is not null)
+            {
+                await context.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                if (replace) LogIgnored(round, priorReceipt!.Id);
+                else logger.LogDebug(new EventId(4202, "RecordingStatsRetry"),
+                    "Recording stats retry {RecordedRoundId} {ImportId}", round.Id, priorReceipt!.Id);
+                return priorReceipt! with { Duplicate = true, Outcome = replace ? "ignored-too-late" : priorReceipt!.Outcome };
+            }
+            var ignored = round.Closed && !isNewRound;
+            if (ignored)
+            {
+                // One owned acknowledgement per round suffices. Never return another uploader's receipt,
+                // and never rewrite an accepted receipt merely to acknowledge a different late source.
+                var own = await context.Imports.AsNoTracking().Where(x => x.UserId == userId && x.RecordedRoundId == round.Id)
+                    .OrderBy(x => x.Id).Select(x => x.Receipt).FirstOrDefaultAsync(ct);
+                if (own is not null)
+                {
+                    var acknowledgement = JsonSerializer.Deserialize<RecordingStatsReceipt>(own, Json)!;
+                    await context.SaveChangesAsync(ct);
+                    await transaction.CommitAsync(ct);
+                    LogIgnored(round, acknowledgement.Id);
+                    return acknowledgement with { Duplicate = true, Outcome = "ignored-too-late" };
+                }
+            }
+            var replacing = replace ? priorReceipt : null;
             if (!replace && existing is not null)
             {
                 var prior = JsonSerializer.Deserialize<RecordingStatsReceipt>(existing.Receipt, Json)!;
@@ -134,14 +225,15 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                     existing.Receipt = JsonSerializer.Serialize(prior, Json);
                     await context.Observations.Where(x => x.ImportId == prior.Id && x.ServerGuid == null)
                         .ExecuteUpdateAsync(s => s.SetProperty(x => x.ServerGuid, match.ServerGuid), ct);
-                    await context.SaveChangesAsync(ct);
-                    await transaction.CommitAsync(ct);
                 }
+                await context.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
                 return prior with { Duplicate = true };
             }
             var count = await context.Imports.LongCountAsync(x => x.UserId == userId, ct);
-            if (replacing is null && count >= Math.Clamp(options.Value.MaxImportsPerAccount, 1, 1000))
+            if (!ignored && replacing is null && count >= Math.Clamp(options.Value.MaxImportsPerAccount, 1, 1000))
                 throw new RecordingRejectedException("Private recording stats account limit reached.", 507);
+            if (ignored) parsed = parsed with { Observations = [] };
             var rows = await context.Observations.LongCountAsync(ct);
             var oldRows = replacing is null ? 0 : await context.Observations.LongCountAsync(x => x.ImportId == replacing.Id, ct);
             if (rows - oldRows + parsed.Observations.Count > Math.Clamp(options.Value.MaxTotalObservations, 1, 1_000_000))
@@ -151,14 +243,17 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                 parsed.Observations.GroupBy(o => o.Kind).ToDictionary(g => g.Key, g => g.Count()),
                 parsed.MultipleRounds ? [] : parsed.Observations.Where(o => o.Kind == "kill")
                     .GroupBy(o => (o.PlayerName, o.Weapon)).Select(g => new RecordedWeaponKills(g.Key.PlayerName, g.Key.Weapon, g.Count())).ToArray(),
-                parsed.FinalWeaponTallies, parsed.AccuracyUnavailableReason, RetentionVersion: 2, Mod: parsed.Mod);
+                parsed.FinalWeaponTallies, parsed.AccuracyUnavailableReason, RetentionVersion: 2, Mod: parsed.Mod,
+                Outcome: ignored ? "ignored-too-late" : "accepted", RecordedRoundId: round.Id, MutationDeadline: round.MutationDeadline,
+                Source: RecordingStatsSourceContext.From(parsed));
             if (existing is not null)
             {
                 await context.Observations.Where(x => x.ImportId == existing.Id).ExecuteDeleteAsync(ct);
                 existing.Receipt = JsonSerializer.Serialize(receipt, Json);
                 existing.Mod = parsed.Mod;
+                existing.RecordedRoundId = round.Id;
             }
-            else context.Imports.Add(new() { Id = receipt.Id, UserId = userId, Hash = parsed.ContentHash, Receipt = JsonSerializer.Serialize(receipt, Json), Mod = parsed.Mod });
+            else context.Imports.Add(new() { Id = receipt.Id, UserId = userId, Hash = parsed.ContentHash, Receipt = JsonSerializer.Serialize(receipt, Json), Mod = parsed.Mod, RecordedRoundId = round.Id });
             await context.SaveChangesAsync(ct);
             context.ChangeTracker.Clear();
             // Bounded tracking, still one atomic import/replacement transaction for up to 100,000 observations.
@@ -180,10 +275,19 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
                 context.ChangeTracker.Clear();
             }
             await transaction.CommitAsync(ct);
+            if (ignored) LogIgnored(round, receipt.Id);
+            else logger.LogInformation(new EventId(4200, "RecordingStatsAccepted"),
+                "Recording stats accepted {RecordedRoundId} {MasterRoundId} {ImportId} {TraceId} {ObservationCount} {Coverage} {MutationDeadline}",
+                round.Id, round.MasterRoundId, receipt.Id, Activity.Current?.TraceId.ToString(), parsed.Observations.Count, parsed.Coverage, round.MutationDeadline);
             return receipt with { Duplicate = replacing is not null };
         }
         finally { Gate.Release(); }
     }
+
+    private void LogIgnored(RecordingStatsRound round, string importId) =>
+        logger.LogInformation(new EventId(4201, "RecordingStatsTooLate"),
+            "Recording stats ignored-too-late {RecordedRoundId} {MasterRoundId} {ImportId} {TraceId} {MutationDeadline}",
+            round.Id, round.MasterRoundId, importId, Activity.Current?.TraceId.ToString(), round.MutationDeadline);
 
     /// <summary>Deletes only this side file's uploader data and atomically retains a durable tombstone.</summary>
     public Task<int> DeleteUploaderAsync(int userId, CancellationToken ct) => RetryableAsync(async () =>
@@ -198,15 +302,66 @@ public sealed class RecordingStatsStore(IOptions<RecordingStatsOptions> options)
             using var transaction = connection.BeginTransaction(deferred: false);
 #pragma warning restore CA1849
             await using var owned = await context.Database.UseTransactionAsync(transaction, ct);
+            var now = mutationClock?.GetCurrentInstant() ?? SystemClock.Instance.GetCurrentInstant();
+            var legacyRounds = new Dictionary<string, (Instant Anchor, string Provenance)>(StringComparer.Ordinal);
+            using (var legacy = connection.CreateCommand())
+            {
+                legacy.Transaction = transaction;
+                // Collect affected identities once, then scan accepted evidence across all uploaders before erasing any.
+                legacy.CommandText = """
+                    WITH affected AS MATERIALIZED (
+                        SELECT DISTINCT json_extract(Receipt,'$.RoundMatch.RoundId') AS RoundId
+                        FROM Imports WHERE UserId=$user AND RecordedRoundId IS NULL AND json_valid(Receipt)
+                          AND json_extract(Receipt,'$.RoundMatch.Status')='matched-inferred'
+                          AND json_extract(Receipt,'$.RoundMatch.RoundId') IS NOT NULL
+                          AND COALESCE(json_extract(Receipt,'$.Outcome'),'accepted')='accepted'
+                    )
+                    SELECT json_extract(Receipt,'$.RoundMatch.RoundId'), json_extract(Receipt,'$.RoundMatch.CanonicalEndUtc'),
+                           json_extract(Receipt,'$.ImportedAt')
+                    FROM Imports WHERE json_valid(Receipt)
+                      AND json_extract(Receipt,'$.RoundMatch.Status')='matched-inferred'
+                      AND json_extract(Receipt,'$.RoundMatch.RoundId') IN (SELECT RoundId FROM affected)
+                      AND COALESCE(json_extract(Receipt,'$.Outcome'),'accepted')='accepted'
+                    """;
+                legacy.Parameters.AddWithValue("$user", userId);
+                using var reader = await legacy.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    var end = NodaTime.Text.InstantPattern.ExtendedIso.Parse(await reader.IsDBNullAsync(1) ? "" : reader.GetString(1));
+                    var imported = NodaTime.Text.InstantPattern.ExtendedIso.Parse(await reader.IsDBNullAsync(2) ? "" : reader.GetString(2));
+                    var anchor = end.Success ? end.Value : imported.Success ? imported.Value : now;
+                    var id = reader.GetString(0);
+                    if (!legacyRounds.TryGetValue(id, out var old) || anchor < old.Anchor)
+                        legacyRounds[id] = (anchor, end.Success ? "primary-round-end" : "first-admission-unknown-round-end");
+                }
+            }
             var imports = context.Imports.Where(x => x.UserId == userId);
             await context.Observations.Where(o => imports.Select(i => i.Id).Contains(o.ImportId)).ExecuteDeleteAsync(ct);
             var count = await imports.ExecuteDeleteAsync(ct);
-            // Deletion frees pages before tombstone allocation; FULL or a failed tombstone rolls everything back.
-            if (!await context.DeletedUploaders.AnyAsync(x => x.UserId == userId, ct))
+            foreach (var (id, source) in legacyRounds)
             {
-                context.DeletedUploaders.Add(new() { UserId = userId });
-                await context.SaveChangesAsync(ct);
+                var round = await context.RecordedRounds.SingleOrDefaultAsync(x => x.MasterRoundId == id, ct);
+                if (round is null)
+                {
+                    round = new()
+                    {
+                        Id = Guid.NewGuid().ToString("N"), MasterRoundId = id, AnchorUtc = source.Anchor,
+                        AnchorProvenance = source.Provenance, MutationDeadline = source.Anchor + Duration.FromDays(14)
+                    };
+                    context.RecordedRounds.Add(round);
+                }
+                else if (source.Anchor + Duration.FromDays(14) < round.MutationDeadline)
+                {
+                    round.AnchorUtc = source.Anchor;
+                    round.AnchorProvenance = source.Provenance;
+                    round.MutationDeadline = source.Anchor + Duration.FromDays(14);
+                }
+                round.Closed |= now >= round.MutationDeadline;
             }
+            // Deletion frees pages before marker/tombstone allocation; failure rolls everything back.
+            if (!await context.DeletedUploaders.AnyAsync(x => x.UserId == userId, ct))
+                context.DeletedUploaders.Add(new() { UserId = userId });
+            await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return count;
         }

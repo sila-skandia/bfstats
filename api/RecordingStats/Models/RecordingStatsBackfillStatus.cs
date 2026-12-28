@@ -16,10 +16,11 @@ public sealed record RecordingStatsBackfillStatus
     public int UpperBoundId { get; init; }
     public int Scanned { get; init; }
     public int Discovered => Scanned;
-    public int Processed => Imported + Replaced + AlreadyPresent + Missing + Rejected + Ineligible + Changed + BusySkipped;
+    public int Processed => Imported + Replaced + AlreadyPresent + IgnoredTooLate + Missing + Rejected + Ineligible + Changed + BusySkipped;
     public int Imported { get; init; }
     public int AlreadyPresent { get; init; }
     public int Replaced { get; init; }
+    public int IgnoredTooLate { get; init; }
     public int Missing { get; init; }
     public int Rejected { get; init; }
     public int Unmatched { get; init; }

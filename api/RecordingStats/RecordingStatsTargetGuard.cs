@@ -75,7 +75,7 @@ internal sealed class RecordingStatsTargetGuard : DbConnectionInterceptor
         var tables = new HashSet<string>(StringComparer.Ordinal);
         using (var rows = cmd.ExecuteReader())
             while (rows.Read()) tables.Add(rows.GetString(0));
-        if (tables.Any(t => t is not ("Imports" or "Observations" or "DeletedUploaders" or "__EFMigrationsHistory" or "__EFMigrationsLock"))) throw Rejected();
+        if (tables.Any(t => t is not ("Imports" or "Observations" or "DeletedUploaders" or "RecordedRounds" or "__EFMigrationsHistory" or "__EFMigrationsLock"))) throw Rejected();
         cmd.CommandText = "PRAGMA user_version";
         if ((long)cmd.ExecuteScalar()! != 0) throw Rejected();
         var applied = new List<string>();
@@ -88,7 +88,7 @@ internal sealed class RecordingStatsTargetGuard : DbConnectionInterceptor
         var known = context.GetService<IMigrationsAssembly>().Migrations.Keys.ToArray();
         if (!applied.SequenceEqual(known.Take(applied.Count), StringComparer.Ordinal)
             || applied.Count == 1024
-            || applied.Count == 0 && tables.Overlaps(["Imports", "Observations", "DeletedUploaders"])) throw Rejected();
+            || applied.Count == 0 && tables.Overlaps(["Imports", "Observations", "DeletedUploaders", "RecordedRounds"])) throw Rejected();
     }
 #pragma warning restore CA1849
 

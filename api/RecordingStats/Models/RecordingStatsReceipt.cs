@@ -8,6 +8,8 @@ public sealed record RecordingStatsReceipt(
     RecordingStatsRoundMatch RoundMatch, IReadOnlyDictionary<string, int> ObservationCounts,
     IReadOnlyList<RecordedWeaponKills> WeaponKills,
     IReadOnlyList<FinalWeaponTally> FinalWeaponTallies,
-    string AccuracyUnavailableReason, int RetentionVersion = 0, string? Mod = null);
+    string AccuracyUnavailableReason, int RetentionVersion = 0, string? Mod = null,
+    string Outcome = "accepted", string? RecordedRoundId = null, Instant? MutationDeadline = null,
+    RecordingStatsSourceContext? Source = null);
 
 public sealed record RecordedWeaponKills(string? PlayerName, string? Weapon, int Kills);

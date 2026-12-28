@@ -8,6 +8,35 @@ namespace api.tests.RecordingStats;
 
 public sealed partial class RecordingStatsBackfillTests
 {
+    [Fact]
+    public async Task Late_backfill_replace_is_expected_ignored_not_reported_as_replaced_and_playback_still_publishes()
+    {
+        using var fixture = new RecordingFixture();
+        await using var services = Services(fixture);
+        var store = services.GetRequiredService<RecordingStatsStore>();
+        var parsed = await RecordingStatsParser.ParseAsync(RecordingStatsParserTests.Stream(RecordingStatsParserTests.Sample), new(), default);
+        var first = await store.SaveAsync(parsed, fixture.Uploader.Id, new("unmatched"), fixture.Clock.Now, default);
+        fixture.Clock.Now += NodaTime.Duration.FromDays(14);
+        // Sharing stays independent: no cutoff in the public replay uploader, and no new extraction consent implied.
+        var shared = await fixture.UploadAsync(RecordingStatsParserTests.Sample);
+        Assert.True(File.Exists(fixture.Storage.RecordingPath(shared.Slug)));
+        var worker = services.GetRequiredService<RecordingStatsBackfill>();
+        await worker.StartAsync(default);
+        try
+        {
+            Assert.True(worker.TryStart(0, true));
+            await WaitForCompletion(worker);
+            Assert.Equal(0, worker.Status.Replaced);
+            Assert.Equal(1, System.Text.Json.JsonSerializer.SerializeToElement(worker.Status).GetProperty("IgnoredTooLate").GetInt32());
+            Assert.Equal(1, worker.Status.Processed);
+            Assert.Equal(first.ImportedAt, (await store.GetAsync(first.Id, fixture.Uploader.Id, default))!.ImportedAt);
+            Assert.Single(await store.ObservationsAsync(first.Id, fixture.Uploader.Id, -1, 20, default));
+            Assert.True(File.Exists(fixture.Storage.RecordingPath(shared.Slug)));
+            Assert.Single(fixture.Db.Recordings);
+        }
+        finally { await worker.StopAsync(default); }
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("bf1942")]

@@ -43,7 +43,7 @@ public sealed class RecordingStatsMigrationProviderTests : IDisposable
             cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Imports') WHERE name='ReceiptSize'";
             Assert.Equal(0L, await cmd.ExecuteScalarAsync());
             cmd.CommandText = "SELECT COUNT(*) FROM __EFMigrationsHistory";
-            Assert.Equal(2L, await cmd.ExecuteScalarAsync());
+            Assert.Equal(3L, await cmd.ExecuteScalarAsync());
             cmd.CommandText = "SELECT COUNT(*) FROM __EFMigrationsLock";
             Assert.Equal(0L, await cmd.ExecuteScalarAsync());
             cmd.CommandText = "DROP TRIGGER reject_backfill";
@@ -52,7 +52,7 @@ public sealed class RecordingStatsMigrationProviderTests : IDisposable
         await using var upgraded = Context(second: true);
         await upgraded.Database.MigrateAsync();
         await upgraded.Database.MigrateAsync();
-        Assert.Equal(3, (await upgraded.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(4, (await upgraded.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await upgraded.Database.GetPendingMigrationsAsync());
         await upgraded.Database.OpenConnectionAsync();
         using var verify = upgraded.Database.GetDbConnection().CreateCommand();
@@ -73,7 +73,7 @@ public sealed class RecordingStatsMigrationProviderTests : IDisposable
         try
         {
             await Task.WhenAll(contexts.Select(context => Task.Run(() => context.Database.MigrateAsync())));
-            Assert.Equal(2, (await contexts[0].Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(3, (await contexts[0].Database.GetAppliedMigrationsAsync()).Count());
             await contexts[0].Database.OpenConnectionAsync();
             using var cmd = contexts[0].Database.GetDbConnection().CreateCommand();
             cmd.CommandText = "SELECT COUNT(*) FROM __EFMigrationsLock";
@@ -89,7 +89,8 @@ public sealed class RecordingStatsMigrationProviderTests : IDisposable
         {
             ["20261227043811_InitialRecordingStats"] = typeof(InitialRecordingStats).GetTypeInfo(),
             ["20261227060905_AddRecordingMod"] = typeof(AddRecordingMod).GetTypeInfo(),
-            ["20261227070000_TestReceiptSize"] = typeof(ReceiptSizeMigration).GetTypeInfo()
+            ["20261228124305_AddRecordingStatsMutationWindow"] = typeof(AddRecordingStatsMutationWindow).GetTypeInfo(),
+            ["20990101000000_TestReceiptSize"] = typeof(ReceiptSizeMigration).GetTypeInfo()
         };
         public ModelSnapshot ModelSnapshot => new RecordingStatsDbContextModelSnapshot();
         public Assembly Assembly => typeof(InitialRecordingStats).Assembly;
@@ -103,7 +104,7 @@ public sealed class RecordingStatsMigrationProviderTests : IDisposable
     }
 
     [DbContext(typeof(RecordingStatsDbContext))]
-    [Migration("20261227070000_TestReceiptSize")]
+    [Migration("20990101000000_TestReceiptSize")]
     public sealed class ReceiptSizeMigration : Migration
     {
         protected override void Up(MigrationBuilder migrationBuilder)

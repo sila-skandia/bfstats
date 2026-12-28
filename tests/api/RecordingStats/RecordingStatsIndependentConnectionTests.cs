@@ -6,6 +6,7 @@ using api.RecordingStats.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 using NodaTime;
+using NodaTime.Serialization.SystemTextJson;
 
 namespace api.tests.RecordingStats;
 
@@ -73,6 +74,54 @@ public sealed class RecordingStatsIndependentConnectionTests : IDisposable
         Assert.Equal((long)parsed.Observations.Count, await count.ExecuteScalarAsync());
     }
 
+    [Fact]
+    public async Task Competing_historical_first_imports_have_independent_gates_but_only_one_adds_evidence()
+    {
+        var path = Path.Combine(directory, "stats.db");
+        var parsed = await RecordingStatsParser.ParseAsync(RecordingStatsParserTests.Stream(RecordingStatsParserTests.Sample), new(), default);
+        var settings = new RecordingStatsOptions { Path = path };
+        var store = new RecordingStatsStore(Options.Create(settings));
+        await store.ListAsync(7, 1, default);
+        var match = new RecordingStatsRoundMatch("matched-inferred", "old-round", CanonicalEndUtc: Instant.FromUtc(2026, 11, 1, 0, 0));
+        using var first = new IndependentStore(settings, parsed, match);
+        using var second = new IndependentStore(settings, parsed with { ContentHash = new string('e', 64) }, match);
+        Assert.NotSame(first.StoreType, second.StoreType);
+        await using var external = new SqliteConnection($"Data Source={path};Pooling=False;Default Timeout=2");
+        await external.OpenAsync();
+#pragma warning disable CA1849
+        using var reservation = external.BeginTransaction(deferred: false);
+#pragma warning restore CA1849
+        using var entered = new CountdownEvent(2);
+        Task<int> Start(IndependentStore candidate, int user) => Task.Factory.StartNew(async () =>
+        {
+            entered.Signal();
+            return await candidate.SaveAsync(user);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+#pragma warning disable CA2025 // Both contenders joined before independent contexts and lock are disposed.
+        var one = Start(first, 7);
+        var two = Start(second, 8);
+#pragma warning restore CA2025
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            await Task.Delay(600);
+            await reservation.CommitAsync();
+            var statuses = await Task.WhenAll(one, two);
+            Assert.Equal([200, 200], statuses);
+        }
+        finally
+        {
+            await reservation.DisposeAsync();
+            await Task.WhenAll(one, two);
+        }
+        Assert.Equal(new[] { "accepted", "ignored-too-late" }, new[] { first.Outcome, second.Outcome }.Order().ToArray());
+        using var count = external.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM Observations";
+        Assert.Equal((long)parsed.Observations.Count, await count.ExecuteScalarAsync());
+        count.CommandText = "SELECT COUNT(*) FROM RecordedRounds WHERE Closed=1";
+        Assert.Equal(1L, await count.ExecuteScalarAsync());
+    }
+
     // Assembly-load contexts share Microsoft.Data.Sqlite but deliberately load api twice.
     // This exercises the real SaveAsync implementation with independent static admission gates,
     // not a hand-written equivalent SQL algorithm and not same-gate sequential calls.
@@ -83,8 +132,9 @@ public sealed class RecordingStatsIndependentConnectionTests : IDisposable
         private readonly object parsed;
         private readonly object match;
         public Type StoreType { get; }
+        public string? Outcome { get; private set; }
 
-        public IndependentStore(RecordingStatsOptions settings, ParsedRecordingStats source)
+        public IndependentStore(RecordingStatsOptions settings, ParsedRecordingStats source, RecordingStatsRoundMatch? sourceMatch = null)
         {
             var assembly = context.LoadFromAssemblyPath(typeof(RecordingStatsStore).Assembly.Location);
             StoreType = assembly.GetType(typeof(RecordingStatsStore).FullName!, throwOnError: true)!;
@@ -93,7 +143,9 @@ public sealed class RecordingStatsIndependentConnectionTests : IDisposable
             var options = typeof(Options).GetMethod(nameof(Options.Create))!.MakeGenericMethod(optionsType).Invoke(null, [copiedOptions])!;
             store = Activator.CreateInstance(StoreType, options)!;
             parsed = JsonSerializer.Deserialize(JsonSerializer.Serialize(source), assembly.GetType(typeof(ParsedRecordingStats).FullName!, true)!)!;
-            match = JsonSerializer.Deserialize("{\"Status\":\"unmatched\"}", assembly.GetType(typeof(RecordingStatsRoundMatch).FullName!, true)!)!;
+            var json = new JsonSerializerOptions().ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
+            match = JsonSerializer.Deserialize(JsonSerializer.Serialize(sourceMatch ?? RecordingStatsRoundMatch.Unmatched, json),
+                assembly.GetType(typeof(RecordingStatsRoundMatch).FullName!, true)!, json)!;
         }
 
         public async Task<int> SaveAsync(int user)
@@ -103,6 +155,8 @@ public sealed class RecordingStatsIndependentConnectionTests : IDisposable
                 var task = (Task)StoreType.GetMethod(nameof(RecordingStatsStore.SaveAsync))!.Invoke(store,
                     [parsed, user, match, Instant.FromUtc(2026, 12, 24, 0, 0), CancellationToken.None])!;
                 await task;
+                var receipt = task.GetType().GetProperty("Result")!.GetValue(task)!;
+                Outcome = (string)receipt.GetType().GetProperty("Outcome")!.GetValue(receipt)!;
                 return 200;
             }
             catch (Exception ex)

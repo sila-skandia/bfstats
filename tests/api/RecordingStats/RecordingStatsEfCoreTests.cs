@@ -19,6 +19,8 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
     [InlineData("Servers", true)]
     [InlineData("Users", false)]
     [InlineData("Recordings", true)]
+    [InlineData("RecordedRounds", false)]
+    [InlineData("RecordedRounds", true)]
     [InlineData("foreign-history", false)]
     [InlineData("foreign-history", true)]
     [InlineData("legacy", false)]
@@ -100,7 +102,7 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
         await using (var validated = new RecordingStatsDbContext(new DbContextOptionsBuilder<RecordingStatsDbContext>().UseSqlite(connection).Options))
         {
             await validated.Database.MigrateAsync();
-            Assert.Equal(2, (await validated.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(3, (await validated.Database.GetAppliedMigrationsAsync()).Count());
             Assert.Same(connection, validated.Database.GetDbConnection());
             await validated.Database.ExecuteSqlRawAsync("SELECT 1");
         }
@@ -157,7 +159,7 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
         Directory.CreateDirectory(directory);
         await using var context = new RecordingStatsDbContext(new DbContextOptionsBuilder<RecordingStatsDbContext>().UseSqlite($"Data Source={Database};Pooling=False").Options);
         Assert.False(context.Database.HasPendingModelChanges());
-        Assert.Equal(new[] { "DeletedUploaders", "Imports", "Observations" }, context.Model.GetEntityTypes().Select(x => x.GetTableName()).Order().ToArray());
+        Assert.Equal(new[] { "DeletedUploaders", "Imports", "Observations", "RecordedRounds" }, context.Model.GetEntityTypes().Select(x => x.GetTableName()).Order().ToArray());
         Assert.Empty(context.Model.GetEntityTypes().SelectMany(x => x.GetForeignKeys()));
         await context.Database.MigrateAsync();
         context.Imports.Add(new() { Id = "stable", UserId = 7, Hash = "hash", Receipt = "{raw}" });
@@ -166,7 +168,7 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
         await context.SaveChangesAsync();
         await context.Database.MigrateAsync();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Equal(2, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(3, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal("{raw}", (await context.Imports.AsNoTracking().SingleAsync()).Receipt);
         Assert.Equal(" Raw ", (await context.Observations.AsNoTracking().SingleAsync()).PlayerName);
         Assert.Equal(88, (await context.DeletedUploaders.AsNoTracking().SingleAsync()).UserId);
@@ -220,7 +222,7 @@ public sealed class RecordingStatsEfCoreTests : IDisposable
         cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name='__EFMigrationsHistory'";
         Assert.Equal(1L, await cmd.ExecuteScalarAsync());
         cmd.CommandText = "SELECT COUNT(*) FROM __EFMigrationsHistory";
-        Assert.Equal(2L, await cmd.ExecuteScalarAsync());
+        Assert.Equal(3L, await cmd.ExecuteScalarAsync());
         cmd.CommandText = "PRAGMA user_version";
         Assert.Equal(0L, await cmd.ExecuteScalarAsync());
     }

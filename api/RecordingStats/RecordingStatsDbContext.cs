@@ -7,6 +7,7 @@ namespace api.RecordingStats;
 /// <summary>Owns only the private recording-stats side file, never the primary database.</summary>
 public sealed class RecordingStatsDbContext(DbContextOptions<RecordingStatsDbContext> options) : DbContext(options)
 {
+    public DbSet<RecordingStatsRound> RecordedRounds => Set<RecordingStatsRound>();
     public DbSet<RecordingStatsImport> Imports => Set<RecordingStatsImport>();
     public DbSet<RecordingStatsObservation> Observations => Set<RecordingStatsObservation>();
     public DbSet<RecordingStatsDeletedUploader> DeletedUploaders => Set<RecordingStatsDeletedUploader>();
@@ -16,6 +17,7 @@ public sealed class RecordingStatsDbContext(DbContextOptions<RecordingStatsDbCon
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.ApplyConfiguration(new RecordingStatsRoundConfiguration());
         modelBuilder.ApplyConfiguration(new RecordingStatsImportConfiguration());
         modelBuilder.ApplyConfiguration(new RecordingStatsObservationConfiguration());
         modelBuilder.ApplyConfiguration(new RecordingStatsDeletedUploaderConfiguration());
@@ -29,6 +31,7 @@ public sealed class RecordingStatsImport
     public string Hash { get; set; } = "";
     public string Receipt { get; set; } = "";
     public string? Mod { get; set; }
+    public string? RecordedRoundId { get; set; }
 }
 
 public sealed class RecordingStatsObservation
@@ -61,6 +64,7 @@ internal sealed class RecordingStatsImportConfiguration : IEntityTypeConfigurati
         b.Property(x => x.Receipt).IsRequired();
         b.Property(x => x.Mod).HasMaxLength(64).UseCollation("BINARY");
         b.HasIndex(x => x.UserId).HasDatabaseName("IX_Imports_User");
+        b.HasIndex(x => x.RecordedRoundId);
     }
 }
 

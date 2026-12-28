@@ -18,6 +18,49 @@ public sealed class RecordingStatsLockTests : IDisposable
     public void Dispose() { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
 
     [Fact]
+    public async Task Failed_COMMIT_rolls_back_historical_closure_and_evidence_together_then_retry_can_establish_once()
+    {
+        var path = Path.Combine(directory, "stats.db");
+        var store = new RecordingStatsStore(Options.Create(new RecordingStatsOptions { Path = path }));
+        await store.ListAsync(7, 1, default);
+        var parsed = await RecordingStatsParser.ParseAsync(RecordingStatsParserTests.Stream(RecordingStatsParserTests.Sample), new(), default);
+        var end = Instant.FromUtc(2026, 11, 1, 0, 0);
+        var now = Instant.FromUtc(2026, 12, 24, 0, 0);
+        var match = new RecordingStatsRoundMatch("matched-inferred", "historical", CanonicalEndUtc: end);
+        await using var reader = new SqliteConnection($"Data Source={path};Pooling=False");
+        await reader.OpenAsync();
+#pragma warning disable CA1849
+        using var held = reader.BeginTransaction(deferred: true);
+#pragma warning restore CA1849
+        using var command = reader.CreateCommand();
+        command.Transaction = held;
+        command.CommandText = "SELECT COUNT(*) FROM RecordedRounds";
+        Assert.Equal(0L, await command.ExecuteScalarAsync());
+        var attempt = Task.Run(() => store.SaveAsync(parsed, 7, match, now, default));
+        try
+        {
+            await Task.Delay(500);
+            Assert.True(File.Exists(path + "-journal"));
+            var error = await Assert.ThrowsAsync<RecordingRejectedException>(() => attempt);
+            Assert.Equal(429, error.StatusCode);
+        }
+        finally
+        {
+            await held.DisposeAsync();
+            try { await attempt; } catch (RecordingRejectedException) { }
+        }
+        command.Transaction = null;
+        command.CommandText = "SELECT (SELECT COUNT(*) FROM RecordedRounds)+(SELECT COUNT(*) FROM Imports)+(SELECT COUNT(*) FROM Observations)";
+        Assert.Equal(0L, await command.ExecuteScalarAsync());
+        var accepted = await store.SaveAsync(parsed, 7, match, now, default);
+        Assert.Equal("accepted", accepted.Outcome);
+        command.CommandText = "SELECT COUNT(*) FROM RecordedRounds WHERE Closed=1";
+        Assert.Equal(1L, await command.ExecuteScalarAsync());
+        var late = await store.SaveAsync(parsed with { ContentHash = new string('d', 64) }, 8, match, now, default);
+        Assert.Equal("ignored-too-late", late.Outcome);
+    }
+
+    [Fact]
     public async Task Busy_commit_rolls_back_receipt_and_observation_rows_already_written()
     {
         var path = Path.Combine(directory, "stats.db");

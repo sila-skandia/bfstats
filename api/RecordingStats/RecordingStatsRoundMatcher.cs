@@ -11,6 +11,13 @@ namespace api.RecordingStats;
 /// <summary>Read-only, conservative master-round association. A match is inference, not verification.</summary>
 public sealed class RecordingStatsRoundMatcher(PlayerTrackerDbContext db, IClock clock)
 {
+    internal async Task<Instant?> KnownRoundEndAsync(string roundId, CancellationToken ct)
+    {
+        var end = await db.Rounds.AsNoTracking().Where(r => r.RoundId == roundId && !r.IsDeleted)
+            .Select(r => r.EndTime).SingleOrDefaultAsync(ct);
+        return end is { } value ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;
+    }
+
     public async Task<RecordingStatsRoundMatch> MatchAsync(ParsedRecordingStats parsed, CancellationToken ct)
     {
         if (parsed.ConflictingServerNames) return RecordingStatsRoundMatch.ServerNameConflict;
@@ -75,6 +82,7 @@ public sealed class RecordingStatsRoundMatcher(PlayerTrackerDbContext db, IClock
         var best = candidates[0];
         return new("matched-inferred", best.Round.RoundId, best.Round.Matched, candidates.Count,
             best.Zones.Count == 1 ? best.Zones[0] : null,
-            rounds.Single(r => r.RoundId == best.Round.RoundId).ServerGuid, "matched-round");
+            rounds.Single(r => r.RoundId == best.Round.RoundId).ServerGuid, "matched-round",
+            best.Round.EndUtc is { } endUtc ? Instant.FromDateTimeUtc(endUtc) : null);
     }
 }
