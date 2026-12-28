@@ -27,6 +27,7 @@ public class AuthController(
     IConfiguration configuration) : ControllerBase
 {
     private const int MaxBulkPlayerNames = 1000;
+    private const string AliasAlreadyClaimed = "Alias already claimed";
 
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
@@ -153,21 +154,30 @@ public class AuthController(
                 IsActive = true
             };
 
-            // Optional alias link during sign-up. A name that matches no
-            // tracked player yet is still linked — the alias table allows
-            // that on purpose (see OnModelCreating) — so the account is
-            // ready when the player first shows up on a server.
-            if (!string.IsNullOrWhiteSpace(request.PlayerName))
+            // Unknown names can be linked before they appear on a tracked server.
+            // Serialize their ownership check with saving both the account and alias.
+            var hasAlias = !string.IsNullOrWhiteSpace(request.PlayerName);
+            await using (var transaction = hasAlias ? await context.Database.BeginTransactionAsync() : null)
             {
-                user.PlayerNames.Add(new UserPlayerName
+                if (hasAlias)
                 {
-                    PlayerName = request.PlayerName.Trim(),
-                    CreatedAt = now
-                });
+                    if (await context.UserPlayerNames.IgnoreQueryFilters()
+                        .AnyAsync(link => link.PlayerName == request.PlayerName))
+                        return Conflict(new { message = AliasAlreadyClaimed });
+
+                    user.PlayerNames.Add(new UserPlayerName
+                    {
+                        PlayerName = request.PlayerName!,
+                        CreatedAt = now
+                    });
+                }
+
+                context.Users.Add(user);
+                await context.SaveChangesAsync();
+                if (transaction != null)
+                    await transaction.CommitAsync();
             }
 
-            context.Users.Add(user);
-            await context.SaveChangesAsync();
             logger.LogInformation("Created new password account {UserId}", user.Id);
 
             var (accessToken, expiresAt) = tokenService.CreateAccessToken(user);
@@ -612,24 +622,29 @@ public class AuthController(
     {
         try
         {
-            var user = await GetCurrentUserAsync();
-            if (user == null)
-                return StatusCode(500, new { message = "User not found" });
-
             if (string.IsNullOrWhiteSpace(request.PlayerName))
                 return BadRequest(new { message = "Player name is required" });
 
-            var existing = await context.UserPlayerNames
-                .FirstOrDefaultAsync(upn => upn.UserId == user.Id && upn.PlayerName == request.PlayerName);
+            // The game-token filter already holds a write transaction for admission.
+            await using var transaction = context.Database.CurrentTransaction is null
+                ? await context.Database.BeginTransactionAsync()
+                : null;
+
+            var user = await GetCurrentUserAsync();
+            if (user == null)
+                return StatusCode(500, new { message = "User not found" });
+            if (AccountService.IsTombstoned(user))
+                return Unauthorized();
+
+            var existing = await context.UserPlayerNames.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(link => link.PlayerName == request.PlayerName);
 
             if (existing != null)
             {
-                return Ok(new UserPlayerNameResponse
-                {
-                    Id = existing.Id,
-                    PlayerName = existing.PlayerName,
-                    CreatedAt = existing.CreatedAt
-                });
+                if (existing.IsDisputed || existing.UserId != user.Id)
+                    return Conflict(new { message = AliasAlreadyClaimed });
+
+                return Ok(ToPlayerNameResponse(existing));
             }
 
             var userPlayerName = new UserPlayerName
@@ -641,13 +656,10 @@ public class AuthController(
 
             context.UserPlayerNames.Add(userPlayerName);
             await context.SaveChangesAsync();
+            if (transaction != null)
+                await transaction.CommitAsync();
 
-            return CreatedAtAction(nameof(GetPlayerNames), new UserPlayerNameResponse
-            {
-                Id = userPlayerName.Id,
-                PlayerName = userPlayerName.PlayerName,
-                CreatedAt = userPlayerName.CreatedAt
-            });
+            return CreatedAtAction(nameof(GetPlayerNames), ToPlayerNameResponse(userPlayerName));
         }
         catch (Exception ex)
         {
@@ -662,107 +674,75 @@ public class AuthController(
     {
         try
         {
-            var user = await GetCurrentUserAsync();
-            if (user == null)
-                return StatusCode(500, new { message = "User not found" });
-
             if (request.PlayerNames == null || request.PlayerNames.Count == 0)
                 return BadRequest(new { message = "At least one player name is required" });
 
             if (request.PlayerNames.Count > MaxBulkPlayerNames)
                 return BadRequest(new { message = $"Too many player names — maximum is {MaxBulkPlayerNames} per request" });
 
-            // Trim, drop blanks, de-dup while keeping the caller's ordering.
             var candidateNames = request.PlayerNames
-                .Select(n => n?.Trim() ?? "")
-                .Where(n => n.Length > 0)
-                .Distinct()
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.Ordinal)
                 .ToList();
-
-            var added = new List<UserPlayerNameResponse>();
             var warnings = new List<BulkPlayerNameWarning>();
 
             if (candidateNames.Count == 0)
-                return Ok(new BulkAddPlayerNamesResponse { Added = added, Warnings = warnings });
+                return Ok(new BulkAddPlayerNamesResponse());
 
-            if (request.ReplaceExisting)
-            {
-                var toRemove = await context.UserPlayerNames
-                    .Where(upn => upn.UserId == user.Id)
-                    .ToListAsync();
-                if (toRemove.Count > 0)
-                {
-                    context.UserPlayerNames.RemoveRange(toRemove);
-                    await context.SaveChangesAsync();
-                }
-            }
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            var user = await GetCurrentUserAsync();
+            if (user == null)
+                return StatusCode(500, new { message = "User not found" });
+            if (AccountService.IsTombstoned(user))
+                return Unauthorized();
 
-            // Names already linked to this user are a soft success, not re-inserted.
-            var existingUserPlayerNames = await context.UserPlayerNames
-                .Where(upn => upn.UserId == user.Id && candidateNames.Contains(upn.PlayerName))
-                .ToListAsync();
-            var existingUserPlayerNameSet = existingUserPlayerNames
-                .Select(upn => upn.PlayerName)
-                .ToHashSet();
+            var existing = (await context.UserPlayerNames.IgnoreQueryFilters()
+                .Where(link => candidateNames.Contains(link.PlayerName))
+                .ToListAsync()).ToLookup(link => link.PlayerName, StringComparer.Ordinal);
 
-            // Batch-check which remaining candidates are real Player rows. A
-            // miss no longer blocks the add — it's linked anyway (the name may
-            // belong to a player who hasn't been tracked yet, or a typo the
-            // user can fix later) — just flagged as a warning.
-            var namesNeedingLookup = candidateNames
-                .Where(n => !existingUserPlayerNameSet.Contains(n))
-                .ToList();
-            var realPlayerNames = namesNeedingLookup.Count > 0
-                ? (await context.Players
-                    .Where(p => namesNeedingLookup.Contains(p.Name))
-                    .Select(p => p.Name)
-                    .ToListAsync()).ToHashSet()
-                : [];
+            var availableNames = candidateNames.Where(name => !existing.Contains(name)).ToList();
+            var realPlayerNames = (await context.Players
+                .Where(player => availableNames.Contains(player.Name))
+                .Select(player => player.Name)
+                .ToListAsync()).ToHashSet(StringComparer.Ordinal);
 
             var now = DateTime.UtcNow;
-            var toInsert = new List<UserPlayerName>();
-
+            var linked = new List<UserPlayerName>();
             foreach (var name in candidateNames)
             {
-                if (existingUserPlayerNameSet.Contains(name))
+                var current = existing[name].FirstOrDefault();
+                if (current != null)
                 {
-                    var existing = existingUserPlayerNames.First(upn => upn.PlayerName == name);
-                    added.Add(new UserPlayerNameResponse
-                    {
-                        Id = existing.Id,
-                        PlayerName = existing.PlayerName,
-                        CreatedAt = existing.CreatedAt
-                    });
+                    if (current.IsDisputed || current.UserId != user.Id)
+                        warnings.Add(new BulkPlayerNameWarning { PlayerName = name, Reason = AliasAlreadyClaimed });
+                    else
+                        linked.Add(current);
                     continue;
                 }
 
                 if (!realPlayerNames.Contains(name))
-                {
                     warnings.Add(new BulkPlayerNameWarning { PlayerName = name, Reason = "No matching player found — added anyway" });
-                }
 
-                var userPlayerName = new UserPlayerName
-                {
-                    UserId = user.Id,
-                    PlayerName = name,
-                    CreatedAt = now
-                };
-                toInsert.Add(userPlayerName);
-                context.UserPlayerNames.Add(userPlayerName);
+                var link = new UserPlayerName { UserId = user.Id, PlayerName = name, CreatedAt = now };
+                context.UserPlayerNames.Add(link);
+                linked.Add(link);
             }
 
-            if (toInsert.Count > 0)
+            if (request.ReplaceExisting && linked.Count > 0)
             {
-                await context.SaveChangesAsync();
-                added.AddRange(toInsert.Select(upn => new UserPlayerNameResponse
-                {
-                    Id = upn.Id,
-                    PlayerName = upn.PlayerName,
-                    CreatedAt = upn.CreatedAt
-                }));
+                var toRemove = await context.UserPlayerNames
+                    .Where(link => link.UserId == user.Id && !candidateNames.Contains(link.PlayerName))
+                    .ToListAsync();
+                context.UserPlayerNames.RemoveRange(toRemove);
             }
 
-            return Ok(new BulkAddPlayerNamesResponse { Added = added, Warnings = warnings });
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return Ok(new BulkAddPlayerNamesResponse
+            {
+                Added = linked.Select(ToPlayerNameResponse).ToList(),
+                Warnings = warnings
+            });
         }
         catch (Exception ex)
         {
@@ -770,6 +750,13 @@ public class AuthController(
             return StatusCode(500, new { message = "Error bulk adding player names" });
         }
     }
+
+    private static UserPlayerNameResponse ToPlayerNameResponse(UserPlayerName link) => new()
+    {
+        Id = link.Id,
+        PlayerName = link.PlayerName,
+        CreatedAt = link.CreatedAt
+    };
 
     [HttpDelete("player-names/{id}")]
     [Authorize]

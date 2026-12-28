@@ -87,6 +87,32 @@ public sealed class GameAliasConcurrencyTests
     }
 
     [Fact]
+    public async Task ConcurrentAccounts_CanClaimAnExactAliasOnlyOnce()
+    {
+        var address = $"Data Source=unique-alias-{Guid.NewGuid():N};Mode=Memory;Cache=Shared;Default Timeout=5";
+        await using var keeper = new SqliteConnection(address);
+        await keeper.OpenAsync();
+        await using var setup = new PlayerTrackerDbContext(new DbContextOptionsBuilder<PlayerTrackerDbContext>().UseSqlite(keeper).Options);
+        await setup.Database.EnsureCreatedAsync();
+        setup.Users.AddRange(new User { Id = 1, Email = "one@example.test", IsActive = true },
+            new User { Id = 2, Email = "two@example.test", IsActive = true });
+        await setup.SaveChangesAsync();
+
+        async Task<Microsoft.AspNetCore.Mvc.IActionResult> Claim(int userId)
+        {
+            await using var db = new PlayerTrackerDbContext(new DbContextOptionsBuilder<PlayerTrackerDbContext>()
+                .UseSqlite(address).Options);
+            return await GameLinkedNamesTestHarness.LinkAsync(db, "ContestedAlias", userId: userId);
+        }
+
+        var results = await Task.WhenAll(Task.Run(() => Claim(1)), Task.Run(() => Claim(2)));
+        Assert.Single(results.OfType<Microsoft.AspNetCore.Mvc.CreatedAtActionResult>());
+        var conflict = Assert.Single(results.OfType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>());
+        Assert.Equal("Alias already claimed", conflict.Value!.GetType().GetProperty("message")!.GetValue(conflict.Value));
+        Assert.Single(await setup.UserPlayerNames.ToListAsync());
+    }
+
+    [Fact]
     public async Task ConcurrentAliasAdds_CannotExceedTheAccountLimit()
     {
         var address = $"Data Source=game-alias-{Guid.NewGuid():N};Mode=Memory;Cache=Shared;Default Timeout=2";

@@ -84,6 +84,10 @@ public sealed class GameLinkedNamesHttpTests
         Assert.True(addedJson.RootElement.GetProperty("id").GetInt32() > 0);
         using var duplicate = await client.PostAsJsonAsync(aliases, new { playerName = rawName });
         Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        using var conflict = await client.PostAsJsonAsync(aliases, new { playerName = "Other account" });
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        using var conflictJson = JsonDocument.Parse(await conflict.Content.ReadAsStringAsync());
+        Assert.Equal("Alias already claimed", conflictJson.RootElement.GetProperty("message").GetString());
         using var listed = await client.GetAsync(aliases);
         using var listJson = JsonDocument.Parse(await listed.Content.ReadAsStringAsync());
         Assert.Equal(rawName, Assert.Single(listJson.RootElement.EnumerateArray()).GetProperty("playerName").GetString());

@@ -65,7 +65,7 @@ public class AccountService(
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null || IsTombstoned(user)) return null;
 
-        var aliases = await context.UserPlayerNames.AsNoTracking()
+        var aliases = await context.UserPlayerNames.IgnoreQueryFilters().AsNoTracking()
             .Where(upn => upn.UserId == userId)
             .OrderBy(upn => upn.CreatedAt)
             .Select(upn => new AccountExportAlias(upn.PlayerName, upn.CreatedAt))
@@ -206,7 +206,8 @@ public class AccountService(
         // because the user is told it worked and the leftovers are invisible.
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
-        var aliases = await context.UserPlayerNames.Where(x => x.UserId == userId).ToListAsync(cancellationToken);
+        var aliases = await context.UserPlayerNames.IgnoreQueryFilters()
+            .Where(x => x.UserId == userId).ToListAsync(cancellationToken);
         var favourites = await context.UserFavoriteServers.Where(x => x.UserId == userId).ToListAsync(cancellationToken);
         var buddies = await context.UserBuddies.Where(x => x.UserId == userId).ToListAsync(cancellationToken);
         var sessions = await context.RefreshTokens.Where(x => x.UserId == userId).ToListAsync(cancellationToken);

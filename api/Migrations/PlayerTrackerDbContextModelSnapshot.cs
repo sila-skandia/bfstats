@@ -2382,6 +2382,11 @@ namespace api.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsDisputed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("PlayerName")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2390,6 +2395,11 @@ namespace api.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PlayerName")
+                        .IsUnique()
+                        .HasDatabaseName("IX_UserPlayerNames_ActivePlayerName")
+                        .HasFilter("NOT \"IsDisputed\"");
 
                     b.HasIndex("UserId", "PlayerName")
                         .IsUnique();

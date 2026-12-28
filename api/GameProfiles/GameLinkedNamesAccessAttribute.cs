@@ -95,7 +95,7 @@ public sealed class GameLinkedNamesAccessFilter(PlayerTrackerDbContext db, bool 
                 return;
             }
             if (await db.UserPlayerNames.CountAsync(n => n.UserId == userId, ct) >= 100
-                && !await db.UserPlayerNames.AnyAsync(n => n.UserId == userId && n.PlayerName == request.PlayerName, ct))
+                && !await db.UserPlayerNames.IgnoreQueryFilters().AnyAsync(n => n.PlayerName == request.PlayerName, ct))
             {
                 context.Result = new ConflictObjectResult(new { message = "At most 100 linked aliases may be added through the game" });
                 return;

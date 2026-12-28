@@ -330,6 +330,19 @@ public class PlayerTrackerDbContext : DbContext
             .HasIndex(upn => new { upn.UserId, upn.PlayerName })
             .IsUnique();
 
+        // Preserve legacy conflicts for reconciliation and account data requests.
+        // Only undisputed links grant ownership or appear as linked aliases.
+        modelBuilder.Entity<UserPlayerName>()
+            .HasQueryFilter(upn => !upn.IsDisputed);
+        modelBuilder.Entity<UserPlayerName>()
+            .Property(upn => upn.IsDisputed)
+            .HasDefaultValue(false);
+        modelBuilder.Entity<UserPlayerName>()
+            .HasIndex(upn => upn.PlayerName)
+            .HasDatabaseName("IX_UserPlayerNames_ActivePlayerName")
+            .HasFilter("NOT \"IsDisputed\"")
+            .IsUnique();
+
         // Configure UserFavoriteServer entity
         modelBuilder.Entity<UserFavoriteServer>()
             .HasKey(ufs => ufs.Id);
@@ -2081,6 +2094,8 @@ public class UserPlayerName
     public int UserId { get; set; }
     public string PlayerName { get; set; } = "";
     public DateTime CreatedAt { get; set; }
+
+    public bool IsDisputed { get; set; }
 
     // Navigation properties
     public User User { get; set; } = null!;

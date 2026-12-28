@@ -5,6 +5,7 @@ using api.PlayerTracking;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using api.Caching;
@@ -12,8 +13,9 @@ using NSubstitute;
 
 namespace api.tests.Controllers;
 
-public class AuthControllerTests
+public class AuthControllerTests : IDisposable
 {
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly PlayerTrackerDbContext _dbContext;
     private readonly AuthController _controller;
     private readonly User _user;
@@ -22,10 +24,12 @@ public class AuthControllerTests
 
     public AuthControllerTests()
     {
+        _connection.Open();
         var options = new DbContextOptionsBuilder<PlayerTrackerDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .UseSqlite(_connection)
             .Options;
         _dbContext = new PlayerTrackerDbContext(options);
+        _dbContext.Database.EnsureCreated();
 
         _user = new User
         {
@@ -67,6 +71,12 @@ public class AuthControllerTests
                 }
             }
         };
+    }
+
+    public void Dispose()
+    {
+        _dbContext.Dispose();
+        _connection.Dispose();
     }
 
     private void SeedPlayer(string name) =>
@@ -208,7 +218,7 @@ public class AuthControllerTests
     }
 
     [Fact]
-    public async Task AddPlayerNamesBulk_DeduplicatesRequestedNames()
+    public async Task AddPlayerNamesBulk_DeduplicatesOnlyExactMatches()
     {
         SeedPlayer("Latin66");
         await _dbContext.SaveChangesAsync();
@@ -220,8 +230,8 @@ public class AuthControllerTests
 
         var okResult = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<BulkAddPlayerNamesResponse>(okResult.Value);
-        Assert.Single(response.Added);
-        Assert.Equal(1, await _dbContext.UserPlayerNames.CountAsync(upn => upn.UserId == _user.Id));
+        Assert.Equal(["Latin66", "  Latin66  "], response.Added.Select(link => link.PlayerName));
+        Assert.Equal(2, await _dbContext.UserPlayerNames.CountAsync(upn => upn.UserId == _user.Id));
     }
 
     [Fact]
@@ -250,20 +260,21 @@ public class AuthControllerTests
     }
 
     [Fact]
-    public async Task AddPlayerNamesBulk_TrimsLeadingAndTrailingWhitespace()
+    public async Task AddPlayerNamesBulk_PreservesLeadingAndTrailingWhitespace()
     {
-        SeedPlayer("TargeT");
+        SeedPlayer(" TargeT ");
         await _dbContext.SaveChangesAsync();
 
         var result = await _controller.AddPlayerNamesBulk(new BulkAddPlayerNamesRequest
         {
-            PlayerNames = ["                 TargeT"]
+            PlayerNames = [" TargeT "]
         });
 
         var okResult = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<BulkAddPlayerNamesResponse>(okResult.Value);
         Assert.Single(response.Added);
-        Assert.Equal("TargeT", response.Added[0].PlayerName);
+        Assert.Equal(" TargeT ", response.Added[0].PlayerName);
+        Assert.Empty(response.Warnings);
     }
 
     [Fact]
@@ -321,6 +332,73 @@ public class AuthControllerTests
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Equal(2, await _dbContext.UserPlayerNames.CountAsync(upn => upn.UserId == _user.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddPlayerNamesBulk_SavesAvailableNamesAndReportsClaimedNames(bool replace)
+    {
+        SeedPlayer("claimed");
+        _dbContext.Users.Add(new User { Id = 2, Email = "other@example.test" });
+        var retained = new UserPlayerName { UserId = _user.Id, PlayerName = "Keep" };
+        _dbContext.UserPlayerNames.AddRange(retained,
+            new UserPlayerName { UserId = _user.Id, PlayerName = "Previous" },
+            new UserPlayerName { UserId = 2, PlayerName = "Claimed" });
+        await _dbContext.SaveChangesAsync();
+
+        var result = Assert.IsType<OkObjectResult>(await _controller.AddPlayerNamesBulk(
+            new BulkAddPlayerNamesRequest { PlayerNames = ["Claimed", "claimed", "Keep", " Unknown "], ReplaceExisting = replace }));
+        var response = Assert.IsType<BulkAddPlayerNamesResponse>(result.Value);
+        Assert.Equal(["claimed", "Keep", " Unknown "], response.Added.Select(link => link.PlayerName));
+        Assert.Equal(retained.Id, response.Added[1].Id);
+        Assert.Collection(response.Warnings,
+            warning =>
+            {
+                Assert.Equal("Claimed", warning.PlayerName);
+                Assert.Equal("Alias already claimed", warning.Reason);
+            },
+            warning =>
+            {
+                Assert.Equal(" Unknown ", warning.PlayerName);
+                Assert.Equal("No matching player found — added anyway", warning.Reason);
+            });
+        Assert.Equal(2, (await _dbContext.UserPlayerNames.SingleAsync(link => link.PlayerName == "Claimed")).UserId);
+        Assert.Equal(!replace, await _dbContext.UserPlayerNames.AnyAsync(link => link.PlayerName == "Previous"));
+    }
+
+    [Fact]
+    public async Task AddPlayerNamesBulk_ReplaceWithOnlyConflictsPreservesCurrentNames()
+    {
+        _dbContext.Users.Add(new User { Id = 2, Email = "other@example.test" });
+        _dbContext.UserPlayerNames.AddRange(new UserPlayerName { UserId = _user.Id, PlayerName = "Keep" },
+            new UserPlayerName { UserId = 2, PlayerName = "Claimed" });
+        await _dbContext.SaveChangesAsync();
+
+        var result = Assert.IsType<OkObjectResult>(await _controller.AddPlayerNamesBulk(
+            new BulkAddPlayerNamesRequest { PlayerNames = ["Claimed"], ReplaceExisting = true }));
+        var response = Assert.IsType<BulkAddPlayerNamesResponse>(result.Value);
+        Assert.Empty(response.Added);
+        Assert.Equal("Alias already claimed", Assert.Single(response.Warnings).Reason);
+        Assert.True(await _dbContext.UserPlayerNames.AnyAsync(link => link.UserId == _user.Id && link.PlayerName == "Keep"));
+    }
+
+    [Fact]
+    public async Task Register_WithClaimedAliasLeavesAccountUncreatedAndAcceptsDistinctRawName()
+    {
+        _dbContext.UserPlayerNames.Add(new UserPlayerName { UserId = _user.Id, PlayerName = "Claimed" });
+        await _dbContext.SaveChangesAsync();
+        var request = new RegisterRequest { Username = "new-recruit", Password = "test-password", PlayerName = "Claimed" };
+        var conflict = Assert.IsType<ConflictObjectResult>(await _controller.Register(request));
+        Assert.Equal("Alias already claimed", conflict.Value!.GetType().GetProperty("message")!.GetValue(conflict.Value));
+        Assert.Single(await _dbContext.Users.ToListAsync());
+
+        _refreshTokenService.CreateAsync(Arg.Any<User>(), Arg.Any<string>(), Arg.Any<string>())
+            .Returns(("raw-refresh", new RefreshToken()));
+        request.PlayerName = " Claimed ";
+        var ok = Assert.IsType<OkObjectResult>(await _controller.Register(request));
+        var response = Assert.IsType<LoginResponse>(ok.Value);
+        Assert.Equal(" Claimed ", (await _dbContext.UserPlayerNames.SingleAsync(link => link.UserId == response.User.Id)).PlayerName);
     }
 
     [Fact]
