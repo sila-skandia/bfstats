@@ -21,14 +21,9 @@ export function parseBuddyListText(text: string): ParsedBuddyList {
   const seen = new Set<string>();
 
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
-    const match = line.match(BUDDY_LIST_LINE);
-    // Trim leading/trailing whitespace from the extracted name but keep
-    // internal spaces (e.g. "Landing Deductions" stays two words).
-    const name = (match ? match[1] : line).trim();
-    if (!name || seen.has(name)) continue;
+    const match = rawLine.trim().match(BUDDY_LIST_LINE);
+    const name = match ? match[1] : rawLine;
+    if (!name.trim() || seen.has(name)) continue;
 
     seen.add(name);
     names.push(name);

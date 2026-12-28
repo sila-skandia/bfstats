@@ -82,6 +82,26 @@ test('Create account from BF42 returns to consent with the original request', as
   await finishBf42SignIn(page, request);
 });
 
+test('sign-up submits the exact player name and shows a claim conflict', async ({ page }) => {
+  const playerName = ' Raw Recruit ';
+  await page.route('**/stats/auth/username-available?*', route => route.fulfill({ json: { available: true } }));
+  await page.route('**/stats/Players/search?*', route => route.fulfill({ json: { items: [], totalItems: 0 } }));
+  await page.route('**/stats/auth/register', route => {
+    expect(route.request().postDataJSON().playerName).toBe(playerName);
+    return route.fulfill({ status: 409, json: { message: 'Alias already claimed' } });
+  });
+
+  await page.goto('/auth/register');
+  await page.getByLabel('Username').fill('newplayer');
+  await page.getByLabel('Password', { exact: true }).fill('a-test-password');
+  await page.getByLabel('Confirm password').fill('a-test-password');
+  await page.locator('.mm-signin__typeahead input').fill(playerName);
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+
+  await expect(page.getByText('Alias already claimed', { exact: true })).toBeVisible();
+  await expect(page.locator('.mm-signin__typeahead input')).toHaveValue(playerName);
+});
+
 test('ordinary sign-up and invalid BF42 requests do not promise a return', async ({ page }) => {
   for (const path of ['/auth/register', '/auth/register?returnTo=' + encodeURIComponent('/auth/app?client=bf42-site')]) {
     await page.goto(path);

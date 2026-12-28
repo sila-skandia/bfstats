@@ -168,7 +168,7 @@ const submit = async () => {
         username: username.value.trim(),
         password: password.value,
         email: email.value.trim() || null,
-        playerName: playerName.value.trim() || null,
+        playerName: playerName.value.trim() ? playerName.value : null,
         signUpVia: signUpViaFor(destination),
       })
     } else {

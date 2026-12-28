@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 const createdAt = '2026-12-27T10:00:00Z';
 const owned = { id: 1, playerName: 'ClaimTestOwned', createdAt };
 const available = { id: 2, playerName: 'ClaimTestAvailable', createdAt };
-const untracked = { id: 3, playerName: 'ClaimTestUntracked', createdAt };
+const untracked = { id: 3, playerName: ' ClaimTestUntracked ', createdAt };
 const blocked = { playerName: 'ClaimTestBlocked', reason: 'Alias already claimed' };
 
 test.beforeEach(async ({ page }) => {
@@ -79,9 +79,9 @@ test('alias import reports skipped claims separately from linked names without t
   await page.getByRole('button', { name: '+ Add', exact: true }).click();
   await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
   await page.getByRole('textbox', { name: 'Names to import' }).fill([
-    `game.addPlayerToBuddyListByName "${owned.playerName}"`,
+    owned.playerName,
     blocked.playerName,
-    untracked.playerName,
+    `  game.addPlayerToBuddyListByName "${untracked.playerName}"  `,
   ].join('\n'));
   await page.getByRole('button', { name: 'Add 3', exact: true }).click();
 
