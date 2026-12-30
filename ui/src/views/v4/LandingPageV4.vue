@@ -1697,7 +1697,6 @@ const hasActiveColFilter = (key: string) => Boolean(colFilters.value[key]?.trim(
 
 .mm-landing__top {
   position: relative;
-  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1706,6 +1705,11 @@ const hasActiveColFilter = (key: string) => Boolean(colFilters.value[key]?.trim(
   margin-bottom: 16px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--mm-rule);
+}
+
+/* Let the installation menu extend over sticky headers and focused cells (z-index 50). */
+.mm-landing__top:has([aria-expanded="true"]) {
+  z-index: 60;
 }
 
 /* Above the busiest map's art (MmMapBackdrop). */
@@ -1719,6 +1723,11 @@ const hasActiveColFilter = (key: string) => Boolean(colFilters.value[key]?.trim(
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 12px;
+}
+
+/* Keep the right-aligned menu on screen when Install wraps onto its own line. */
+.mm-landing__actions > .mm-install {
+  margin-left: auto;
 }
 
 .mm-landing__play {

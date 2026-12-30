@@ -7,6 +7,7 @@ import MmOmnisearchModal from '@/components/v4/MmOmnisearchModal.vue'
 import { useAuth } from '@/composables/useAuth'
 import { isNavigating } from '@/composables/useNavProgress'
 import '../styles/modern-minimal.css'
+import remasterMark from '@/assets/bf1942-mark.webp'
 import arcadeHudIcon from '@/assets/arcade-hud-icon.webp'
 
 const MmRadioCommoRose = defineAsyncComponent(() => import('@/components/v4/MmRadioCommoRose.vue'))
@@ -263,8 +264,15 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
         </svg>
       </button>
 
-      <a class="mm-remaster-link" href="https://bf42remastered.com/">
-        BF42 remastered
+      <a class="mm-remaster-link" href="https://bf42remastered.com/" aria-label="BF42 Remastered">
+        <img class="mm-remaster-link__tank" :src="remasterMark" width="36" height="36" alt="" />
+        <span class="mm-remaster-link__title">
+          BF42
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M2 10 10 2M3 2h7v7" />
+          </svg>
+          <span class="mm-remaster-link__sub">Remastered</span>
+        </span>
       </a>
 
       <MmHeaderAuth />
@@ -435,28 +443,53 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
   filter: brightness(1.12);
 }
 
+/* Tank mark and Gazala artwork from the BF42 Remastered site. */
 .mm-remaster-link {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: 32px;
-  padding: 2px 10px;
-  border: 1px solid var(--mm-accent);
-  border-radius: 2px;
-  color: var(--mm-accent-soft);
-  font-family: var(--mm-font-display);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.1;
-  text-align: center;
+  gap: 6px;
+  padding: 0 9px 0 4px;
+  background: linear-gradient(110deg, #47482e, #1e2119 58%);
+  border: 1px solid #78744e;
+  border-radius: 4px;
+  color: #fff8e6;
+  transition: border-color 0.15s ease, filter 0.15s ease;
+}
+
+.mm-remaster-link__tank {
+  flex: none;
+  filter: brightness(1.3) drop-shadow(0 2px 2px #0009);
+}
+
+.mm-remaster-link__title {
   white-space: nowrap;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  font: 800 16px/1 var(--mm-font-display);
+  letter-spacing: 0.035em;
+}
+
+.mm-remaster-link__title svg { display: inline-block; color: #ddd7a3; }
+
+.mm-remaster-link__sub {
+  display: block;
+  margin-top: 3px;
+  font: 600 9px/1 var(--mm-font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #e4db9e;
 }
 
 .mm-remaster-link:hover,
 .mm-remaster-link:focus-visible {
-  background: var(--mm-accent);
-  color: var(--mm-highlight-ink);
+  border-color: #eee0a0;
+  filter: brightness(1.18);
+}
+
+@media (min-width: 1440px) {
+  .mm-remaster-link {
+    padding-right: 71px;
+    background: linear-gradient(95deg, #47482e, #1e2119 35%, #1e2119 56%, transparent 76%),
+                url('@/assets/remaster-gazala.webp') right center / 87px auto no-repeat;
+  }
 }
 
 .mm-foot__link-btn {
@@ -478,19 +511,25 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 @media (min-width: 881px) and (max-width: 1024px) {
   .mm-topbar { column-gap: 12px; }
   .mm-nav { gap: 20px; }
-  .mm-topbar .mm-search { min-width: 180px; }
+  .mm-topbar .mm-search { min-width: 130px; max-width: clamp(130px, 100vw - 730px, 222px); }
 }
 
 @media (max-width: 460px) {
   .mm-topbar { column-gap: 8px; }
   .mm-remaster-link {
-    max-width: 88px;
-    padding-inline: 7px;
-    white-space: normal;
+    gap: 3px;
+    padding-inline: 2px 4px;
   }
+  .mm-remaster-link__tank { width: 25px; height: 30px; object-fit: contain; }
+  .mm-remaster-link__title { font-size: 13px; }
+  .mm-remaster-link__sub { font-size: 8px; letter-spacing: 0.04em; }
 }
 
-@media (max-width: 360px) {
+@media (min-width: 881px) and (max-width: 1080px), (max-width: 389px) {
+  .mm-brand__sub { display: none; }
+}
+
+@media (max-width: 374px) {
   .mm-brand__mark { display: none; }
 }
 </style>
