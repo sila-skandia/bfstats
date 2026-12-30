@@ -926,6 +926,12 @@ try
         options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(15);
     });
 
+    builder.Services.AddHttpClient(api.Bflist.Bf1942MasterServerProvider.HttpClientName, client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(5);
+        client.MaxResponseContentBufferSize = 64 * 1024;
+    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    builder.Services.AddScoped<api.Bflist.Bf1942MasterServerProvider>();
     builder.Services.AddScoped<api.Bflist.IBfListApiService, api.Bflist.BfListApiService>();
 
     // Register Discord webhook service for AI quality alerts

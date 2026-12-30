@@ -50,7 +50,8 @@ public class BfListApiService(
     ICacheService cacheService,
     IMemoryCache memoryCache,
     ILogger<BfListApiService> logger,
-    IConfiguration configuration) : IBfListApiService
+    IConfiguration configuration,
+    Bf1942MasterServerProvider masterProvider) : IBfListApiService
 {
     private static readonly JsonSerializerOptions CaseInsensitiveJson = new()
     {
@@ -70,8 +71,14 @@ public class BfListApiService(
     // this is the previous hot snapshot (hot TTL is 30s); older than this is a real outage.
     private static readonly TimeSpan LastGoodFreshThreshold = TimeSpan.FromSeconds(90);
 
-    private static string RawServersCacheKey(string game) => $"raw_servers:{game}";
-    private static string RawServersLastGoodCacheKey(string game) => $"raw_servers:{game}:last_good";
+    private readonly bool _useMaster = string.Equals(configuration["LiveServers:Bf1942Provider"],
+        "Master", StringComparison.OrdinalIgnoreCase);
+
+    private bool UsesMaster(string game) => _useMaster && game.Equals("bf1942", StringComparison.OrdinalIgnoreCase);
+
+    private string SourceCacheKey(string game) => UsesMaster(game) ? "bf1942:master" : game;
+    private string RawServersCacheKey(string game) => $"raw_servers:{SourceCacheKey(game)}";
+    private string RawServersLastGoodCacheKey(string game) => $"{RawServersCacheKey(game)}:last_good";
 
     // BfListApiService is request-scoped (Program.cs registers it AddScoped), so anything
     // that needs to survive across requests — the per-game upstream-fetch lock — has to live
@@ -82,6 +89,15 @@ public class BfListApiService(
 
     public async Task<object[]> FetchServersAsync(string game, int perPage = 100, string? cursor = null, string? after = null)
     {
+        if (UsesMaster(game))
+        {
+            var snapshot = await FetchAllServersWithMetaAsync(game);
+            var pageStart = string.IsNullOrEmpty(after)
+                ? 0
+                : Array.FindIndex(snapshot.Servers, server => MatchesServerIdentifier(server, after)) + 1;
+            return snapshot.Servers.Skip(pageStart).Take(perPage).Cast<object>().ToArray();
+        }
+
         using var activity = ActivitySources.BfListApi.StartActivity("FetchServers");
         activity?.SetTag("bflist.game", game);
         activity?.SetTag("bflist.per_page", perPage);
@@ -241,7 +257,7 @@ public class BfListApiService(
     /// </summary>
     private async Task<RawServerSnapshot> FetchAndCacheServersAsync(string game)
     {
-        var fetchLock = GetFetchLock(game);
+        var fetchLock = GetFetchLock(SourceCacheKey(game));
         await fetchLock.WaitAsync();
         try
         {
@@ -252,8 +268,10 @@ public class BfListApiService(
                 return cached;
             }
 
-            var freshServers = await FetchAllServersFromApiAsync(game);
-            var typedServers = freshServers.Cast<Bf1942ServerInfo>()
+            var freshServers = UsesMaster(game)
+                ? await masterProvider.FetchAsync()
+                : (await FetchAllServersFromApiAsync(game)).Cast<Bf1942ServerInfo>();
+            var typedServers = freshServers
                 .Where(server => !IsStuckServer(server.Name))
                 .ToArray();
 
@@ -336,6 +354,20 @@ public class BfListApiService(
 
     public async Task<object?> FetchSingleServerAsync(string game, string serverIdentifier)
     {
+        if (UsesMaster(game))
+        {
+            try
+            {
+                var snapshot = await FetchAllServersWithMetaAsync(game);
+                return snapshot.Servers.FirstOrDefault(server => MatchesServerIdentifier(server, serverIdentifier));
+            }
+            catch (Exception)
+            {
+                // The snapshot read logs upstream failures and the caller handles a miss.
+                return null;
+            }
+        }
+
         var httpClient = httpClientFactory.CreateClient("BfListApi");
         var baseUrl = $"https://api.bflist.io/v2/{game}/servers/{serverIdentifier}";
 
@@ -415,7 +447,7 @@ public class BfListApiService(
 
     public async Task<Models.ServerSummary?> FetchSingleServerSummaryAsync(string game, string serverIdentifier)
     {
-        var cacheKey = $"server:{game}:{serverIdentifier}";
+        var cacheKey = $"server:{SourceCacheKey(game)}:{serverIdentifier}";
         var cachedResult = await cacheService.GetAsync<CachedSingleServer>(cacheKey);
 
         if (cachedResult != null)

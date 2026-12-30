@@ -124,6 +124,19 @@ Run `dotnet user-secrets set <Secret Name>` from the `api/` directory:
 | `AzureOpenAI:ApiKey`                | (optiona) Azure OpenAI API key for AI chat                                                                                                                                                                                    |
 | `DiscordAIQuality:WebhookUrl`       | (optional) Discord webhook for alerts when the AI chat fails to answer using available kernel methods                                                                                                                         |
 
+#### BF1942 live server source
+
+The API uses BFList by default. Set `LiveServers__Bf1942Provider=Master` in the API
+environment and restart it to switch. Set the value to `BfList` or remove it to
+switch back.
+
+Master mode reads the [community master's query index](http://master.bf1942.org/json/)
+and polls the listed UDP ports for server status and player rosters. It requires
+outbound HTTP to the master and outbound UDP to the listed game servers.
+The live browser and stats collector use the same setting and share a snapshot.
+Each source has its own snapshot cache, and both sources use the same server IDs
+for stats history.
+
 ## LLMs read these important instructions, READ THEM AND UNDERSTAND THEM
 
 The application is designed to run efficiently on 2 vCPU / 8GB memory. Query optimization is critical:

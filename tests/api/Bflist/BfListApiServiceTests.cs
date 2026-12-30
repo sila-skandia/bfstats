@@ -31,21 +31,48 @@ public sealed class BfListApiServiceTests
     private static BfListApiService BuildService(
         ICacheService cacheService,
         IMemoryCache? memoryCache = null,
-        FakeHttpMessageHandler? handler = null)
+        FakeHttpMessageHandler? handler = null,
+        bool useMaster = false)
     {
         handler ??= FakeHttpMessageHandler.ReturningJson(SinglePageResponse());
         var httpClient = new HttpClient(handler);
         var factory = Substitute.For<IHttpClientFactory>();
         factory.CreateClient("BfListApi").Returns(httpClient);
 
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        factory.CreateClient(Bf1942MasterServerProvider.HttpClientName).Returns(httpClient);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["LiveServers:Bf1942Provider"] = useMaster ? "Master" : "BfList"
+        }).Build();
 
         return new BfListApiService(
             factory,
             cacheService,
             memoryCache ?? new MemoryCache(new MemoryCacheOptions()),
             NullLogger<BfListApiService>.Instance,
-            configuration);
+            configuration,
+            new Bf1942MasterServerProvider(factory, NullLogger<Bf1942MasterServerProvider>.Instance));
+    }
+
+    [Fact]
+    public async Task MasterMode_SeparatesLiveAndLastGoodSnapshotsFromBfList()
+    {
+        using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+        var bflist = new RawServerSnapshot { Servers = SinglePageResponse().Servers };
+        memoryCache.Set(HotKey, bflist);
+        memoryCache.Set(LastGoodKey, bflist);
+        var cacheService = Substitute.For<ICacheService>();
+        var handler = FakeHttpMessageHandler.ReturningJson(Array.Empty<object>());
+        var service = BuildService(cacheService, memoryCache, handler, useMaster: true);
+
+        Assert.Empty((await service.FetchAllServersWithMetaAsync(Game)).Servers);
+        Assert.Equal(1, handler.CallCount);
+        Assert.Empty(await service.FetchAllServersAsync(Game));
+        Assert.Null(await service.FetchSingleServerAsync(Game, "51.81.48.224:14567"));
+        Assert.Equal(1, handler.CallCount);
+        await cacheService.Received(1).SetAsync("raw_servers:bf1942:master", Arg.Any<RawServerSnapshot>(), Arg.Any<TimeSpan>());
+        await cacheService.Received(1).SetAsync("raw_servers:bf1942:master:last_good", Arg.Any<RawServerSnapshot>(), Arg.Any<TimeSpan>());
+        Assert.Same(bflist, memoryCache.Get<RawServerSnapshot>(HotKey));
     }
 
     [Fact]
@@ -493,7 +520,7 @@ public sealed class FakeHttpMessageHandler : HttpMessageHandler
         this.responder = responder;
     }
 
-    public static FakeHttpMessageHandler ReturningJson(Bf1942ServersResponse body) =>
+    public static FakeHttpMessageHandler ReturningJson<T>(T body) =>
         new(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = System.Net.Http.Json.JsonContent.Create(body)
