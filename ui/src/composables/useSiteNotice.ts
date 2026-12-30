@@ -50,7 +50,7 @@ loadDismissedNotices();
 
 export function useSiteNotice() {
   const isDismissed = computed(() => {
-    if (!notice.value) return false;
+    if (!notice.value?.dismissible) return false;
     return dismissedNoticeIds.value.has(notice.value.id);
   });
 

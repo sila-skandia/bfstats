@@ -22,10 +22,11 @@ public class AppController(
     private readonly JsonSerializerOptions _jsonSerializerOptions = jsonOptions.Value.JsonSerializerOptions;
 
     /// <summary>
-    /// Get initial data required by the UI on page load, heavily cached for performance
+    /// Get startup data from the server cache, which is invalidated on notice changes.
     /// </summary>
     [HttpGet("initialdata")]
-    [ResponseCache(Duration = 3600, Location = ResponseCacheLocation.Any, VaryByHeader = "Accept")]
+    // Admin updates cannot invalidate copies held by browsers or the CDN.
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<AppInitialData>> GetInitialData()
     {
         const string cacheKey = "app:initial:data:v1";
