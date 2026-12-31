@@ -15,11 +15,11 @@ catch (error) {
 }
 
 const origin = 'https://recordings-feed.test';
-const recordings = Array.from({ length: 40 }, (_, i) => ({
-  slug: `recording-${i}`, title: `Round ${i + 1}`, uploaderName: i < 5 || i === 25 || i === 26 ? 'Miki_03' : `Player ${i}`,
+const recordings = Array.from({ length: 110 }, (_, i) => ({
+  slug: `recording-${i}`, title: `Round ${i + 1}`, uploaderName: i < 5 || i === 49 || i === 50 ? 'Miki_03' : `Player ${i}`,
   level: 'fixture', mod: 'bf1942', gameMode: 'conquest', serverName: 'Fixture server', source: 'client',
-  durationSeconds: 120, createdAt: new Date(Date.UTC(2026, 11, i < 26 ? 26 : 19, 20, 0, -i)).toISOString(),
-  viewCount: 40 - i, commentCount: 0, recordingUrl: `/stats/recordings/recording-${i}.ndjson`,
+  durationSeconds: 120, createdAt: new Date(Date.UTC(2026, 11, i < 50 ? 26 : 19, 20, 0, -i)).toISOString(),
+  viewCount: 110 - i, commentCount: 0, recordingUrl: `/stats/recordings/recording-${i}.ndjson`,
 }));
 const fixture = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
@@ -39,6 +39,7 @@ let holdDetail = null;
 let signIn = false;
 const submitted = [];
 const patches = [];
+const listingRequests = [];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 await context.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -60,15 +61,17 @@ await context.route('**/*', async route => {
     return json({ ...recordings[0], ...meta });
   }
   if (path === '/stats/shorts') return json({ items: [], total: 0, page: 1 });
-  if (path === '/stats/recordings/filters') return json({ servers: [{ name: 'Fixture server', count: 40 }], uploaders: [{ name: 'Miki_03', count: 7 }] });
+  if (path === '/stats/recordings/filters') return json({ servers: [{ name: 'Fixture server', count: recordings.length }], uploaders: [{ name: 'Miki_03', count: 7 }] });
   if (path === '/stats/recordings') {
     const n = Number(url.searchParams.get('page') || 1);
     const uploader = url.searchParams.get('uploader');
+    const pageSize = Number(url.searchParams.get('pageSize'));
+    listingRequests.push({ page: n, pageSize });
     const items = uploader ? recordings.filter(r => r.uploaderName === uploader) : recordings;
     if (n === 2 && holdPage) await holdPage;
     if (n === 2 && failPage) return route.fulfill({ status: 503, json: { message: 'Please retry' } });
-    return json({ items: items.slice((n - 1) * 24, n * 24).map(r => ({ ...r, canManage: signIn && r.slug === recordings[0].slug })), totalCount: items.length, recordingCount: items.length,
-      page: n, totalPages: Math.ceil(items.length / 24), shorts: [], storage: { usedBytes: 20 * 1024 ** 3 + (n - 1) * 8 * 1024 ** 2, quotaBytes: 25 * 1024 ** 3, targetBytes: 20 * 1024 ** 3 } });
+    return json({ items: items.slice((n - 1) * pageSize, n * pageSize).map(r => ({ ...r, canManage: signIn && r.slug === recordings[0].slug })), totalCount: items.length, recordingCount: items.length,
+      page: n, totalPages: Math.ceil(items.length / pageSize), shorts: [], storage: { usedBytes: 20 * 1024 ** 3 + (n - 1) * 8 * 1024 ** 2, quotaBytes: 25 * 1024 ** 3, targetBytes: 20 * 1024 ** 3 } });
   }
   if (path === '/stats/recordings/recording-0') {
     if (holdDetail) await holdDetail;
@@ -100,7 +103,8 @@ try {
   await open();
   const tiles = page.locator('.rf-body .rf-grid > .rf-card');
   const stack = page.locator('.rf-uploader-link');
-  assert.equal(await tiles.count(), 20);
+  assert.deepEqual(listingRequests, [{ page: 1, pageSize: 48 }]);
+  assert.equal(await tiles.count(), 44);
   assert.equal(await stack.locator('.rf-uploader-count').textContent(), '5 recordings');
   assert.equal(await page.getByRole('button', { name: 'By uploader' }).getAttribute('aria-pressed'), 'true');
   const fan = stack.locator('.rf-fan');
@@ -126,7 +130,7 @@ try {
   assert.equal(await browserPanel.locator('.rf-grid > .rf-card a.rf-cover').count(), 5);
   assert.equal(await browserPanel.locator('.rf-grid > .rf-card a.rf-name').count(), 5);
   assert.equal(await page.locator('.rf-body').isVisible(), false);
-  assert.equal(await tiles.count(), 20);
+  assert.equal(await tiles.count(), 44);
   let releaseDetail;
   holdDetail = new Promise(resolve => { releaseDetail = resolve; });
   const firstRecording = browserPanel.locator('a.rf-name').first();
@@ -134,7 +138,7 @@ try {
   await browserPanel.getByRole('heading', { name: 'Round 1' }).waitFor({ timeout: 2000 });
   assert.equal(new URL(page.url()).searchParams.get('rec'), 'recording-0');
   assert.equal(await browserPanel.getByRole('status').textContent(), 'Loading recording');
-  assert.equal(await tiles.count(), 20);
+  assert.equal(await tiles.count(), 44);
   await browserPanel.getByRole('button', { name: 'Back', exact: true }).click();
   await firstRecording.waitFor();
   assert.equal(await firstRecording.evaluate(link => link === document.activeElement), true);
@@ -150,38 +154,55 @@ try {
   await browserPanel.waitFor({ state: 'hidden' });
   assert.equal(await stack.evaluate(tile => tile === document.activeElement), true);
 
-  // Keep the exact position even during a failed request, then retry in place.
+  // Scrolling near the bottom starts the next request without a click.
   const more = page.getByRole('button', { name: 'Show more' });
-  await more.scrollIntoViewIfNeeded();
+  const scrollFeed = () => page.locator('.rf-body').evaluate(node => { node.scrollTop = node.scrollHeight; });
   const scrollTop = () => page.locator('.rf-body').evaluate(node => node.scrollTop);
-  const before = await scrollTop();
-  assert.ok(before > 0);
   let release;
   holdPage = new Promise(resolve => { release = resolve; });
   failPage = true;
-  await more.press('Enter');
+  await scrollFeed();
   await page.locator('.rf-load-spinner').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Loading recordings' }).isDisabled(), true);
-  assert.equal(await page.evaluate(() => document.activeElement.matches('.rf-more button')), true);
-  assert.ok(Math.abs(await scrollTop() - before) < 2);
-  assert.equal(await tiles.count(), 20);
+  const before = await scrollTop();
+  assert.ok(before > 0);
+  assert.equal(await more.count(), 0);
+  const pending = page.getByRole('button', { name: 'Loading recordings' });
+  assert.equal(await pending.isDisabled(), true);
+  assert.equal(await stack.evaluate(tile => tile === document.activeElement), true);
+  assert.equal(await tiles.count(), 44);
+  assert.deepEqual(listingRequests.map(r => r.page), [1, 2]);
+
+  // On failure the existing cards stay put. Further scroll or render events
+  // must leave retries to the keyboard-accessible button.
+  await pending.evaluate(button => button.focus({ preventScroll: true }));
   release();
-  await page.getByRole('button', { name: 'Try again' }).waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Try again');
-  assert.ok(Math.abs(await scrollTop() - before) < 2);
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await retry.waitFor();
+  assert.equal(await retry.evaluate(button => button === document.activeElement), true);
+  assert.ok(Math.abs(await scrollTop() - before) < 5);
+  await page.locator('.rf-body').evaluate(node => { node.scrollTop = 0; });
+  await scrollFeed();
+  assert.deepEqual(listingRequests.map(r => r.page), [1, 2]);
   failPage = false;
   holdPage = null;
-  await page.keyboard.press('Enter');
+  await retry.press('Enter');
   await page.waitForFunction(() => window.feed.state.page === 2 && !window.feed.state.loading);
-  assert.equal(await page.evaluate(() => document.activeElement.closest('[data-feed-key]')?.dataset.feedKey), 'recording-24');
-  assert.equal(await tiles.count(), 35);
+  assert.equal(await page.evaluate(() => document.activeElement.closest('[data-feed-key]')?.dataset.feedKey), 'recording-48');
+  assert.equal(await tiles.count(), 91);
   assert.equal(await stack.locator('.rf-uploader-count').textContent(), '6 recordings');
-  assert.equal(await page.locator('.rf-week [data-feed-key="recording-26"]').count(), 1);
+  assert.equal(await page.locator('.rf-week [data-feed-key="recording-50"]').count(), 1);
   assert.ok(Math.abs(await scrollTop() - before) < 5);
+
+  await scrollFeed();
+  await page.waitForFunction(() => window.feed.state.page === 3 && !window.feed.state.loading);
+  assert.equal(await tiles.count(), 105);
+  assert.equal(await page.evaluate(() => document.activeElement.closest('[data-feed-key]')?.dataset.feedKey), 'recording-48');
+  assert.equal(await more.count(), 0);
+  assert.deepEqual(listingRequests, [1, 2, 2, 3].map(page => ({ page, pageSize: 48 })));
 
   // The individual view survives a reload and a fresh page in this context.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const olderLink = page.locator('[data-feed-key="recording-26"] a.rf-name');
+  const olderLink = page.locator('[data-feed-key="recording-50"] a.rf-name');
   await olderLink.scrollIntoViewIfNeeded();
   const olderScroll = await scrollTop();
   await olderLink.click();
@@ -192,16 +213,16 @@ try {
   assert.equal(await scrollTop(), olderScroll);
   assert.equal(await olderLink.evaluate(link => link === document.activeElement), true);
   await page.getByRole('button', { name: 'Individual' }).click();
-  assert.equal(await tiles.count(), 40);
+  assert.equal(await tiles.count(), 110);
   assert.equal(await stack.count(), 0);
   await open();
-  assert.equal(await tiles.count(), 24);
+  assert.equal(await tiles.count(), 48);
   assert.equal(await page.getByRole('button', { name: 'Individual' }).getAttribute('aria-pressed'), 'true');
   assert.equal((await context.cookies()).find(c => c.name === 'bfstats_replay_layout')?.value, 'individual');
   await page.getByRole('button', { name: 'By uploader' }).click();
-  assert.equal(await tiles.count(), 20);
+  assert.equal(await tiles.count(), 44);
   await open();
-  assert.equal(await tiles.count(), 20);
+  assert.equal(await tiles.count(), 44);
 
   // Small screens retain the full tile and all the layout controls.
   await page.setViewportSize({ width: 390, height: 844 });

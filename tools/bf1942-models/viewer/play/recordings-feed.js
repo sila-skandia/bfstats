@@ -43,7 +43,7 @@ import { reactionBar } from '../comment-reactions.js';
 import { BATTLEVIEW, DISCORD, remindToUpdate } from '../recorder-update.js';
 import { decodePlayerName } from '../vehicle-players.js';
 
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 48;
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
 const WEEK_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
@@ -1009,6 +1009,21 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     if (focus) heart.focus();
   }
   const body = el('div', 'rf-body');
+  const moreObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    if (canAutoLoad() && entries.some(entry => entry.isIntersecting && entry.target.parentElement === body)) {
+      loadList(false);
+    }
+  }, { root: body, rootMargin: '0px 0px 320px' }) : null;
+
+  function canAutoLoad() {
+    return !rootEl.hidden && !body.hidden && !state.loading && !state.error && state.page < state.pages;
+  }
+
+  function watchMore() {
+    moreObserver?.disconnect();
+    const footer = body.querySelector(':scope > .rf-more');
+    if (footer && canAutoLoad()) moreObserver?.observe(footer);
+  }
   const shade = el('div', 'rf-shade');
   shade.hidden = true;
   const browse = el('section', 'rf-browse');
@@ -1039,6 +1054,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     if (browse.hidden) feedScroll = body.scrollTop;
     browseTitle.textContent = title;
     body.hidden = bar.hidden = true;
+    moreObserver?.disconnect();
     browse.hidden = false;
     browseContent.scrollTop = 0;
     moveIn(browseContent, direction * 12);
@@ -1050,6 +1066,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     browseContent.replaceChildren();
     body.hidden = bar.hidden = false;
     body.scrollTop = feedScroll;
+    watchMore();
     if (restoreFocus) moveIn(body, -12);
     if (restoreFocus) {
       const previous = feedFocus?.isConnected ? feedFocus : body.querySelector(`[data-feed-key="${CSS.escape(groupKey ?? '')}"] .rf-uploader-link`);
@@ -1172,6 +1189,8 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     listAbort?.abort();
     const abort = listAbort = new AbortController();
     state.listAs = readAs();
+    state.loading = true;
+    renderMore();
     try {
       const read = await Promise.all(Array.from({ length: pages }, (_, i) => state.api.list({
         sort: state.sort, ...state.filter, page: i + 1, pageSize: PAGE_SIZE, includeShorts: true, signal: abort.signal,
@@ -1188,7 +1207,10 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       if (error.name !== 'AbortError' && abort === listAbort) console.warn('recordings-feed: the list, read again', error);
       return;
     } finally {
-      if (abort === listAbort) state.loading = false;
+      if (abort === listAbort) {
+        state.loading = false;
+        renderMore();
+      }
     }
     renderList();
   }
@@ -1337,13 +1359,22 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       renderMore();
       return;
     }
-    const restoreFocus = !reset && body.querySelector('.rf-more > button') === document.activeElement;
+    const focused = document.activeElement;
+    const restoreMore = !reset && body.querySelector('.rf-more > button') === focused;
+    const focusedCard = !reset && focused?.matches('a[href]') && body.contains(focused)
+      ? focused.closest('[data-feed-key]') : null;
     renderList({ preserveScroll: !reset });
-    if (restoreFocus) {
+    if (restoreMore || focusedCard) {
       const cards = [...body.querySelectorAll('[data-feed-key]')];
-      const firstNew = cards.find(tile => !previousSlugs.has(tile.dataset.feedKey));
-      const link = tile => tile?.querySelector('a.rf-name[href], .rf-uploader-link');
-      (link(firstNew) ?? body.querySelector('.rf-more > button') ?? link(cards.at(-1)))?.focus({ preventScroll: true });
+      const primaryLink = tile => tile?.querySelector('a.rf-name[href], .rf-uploader-link');
+      if (restoreMore) {
+        const firstNew = cards.find(tile => !previousSlugs.has(tile.dataset.feedKey));
+        (primaryLink(firstNew) ?? body.querySelector('.rf-more > button') ?? primaryLink(cards.at(-1)))?.focus({ preventScroll: true });
+      } else {
+        const card = cards.find(tile => tile.dataset.feedKey === focusedCard.dataset.feedKey);
+        const matchingLink = card && [...card.querySelectorAll('a[href]')].find(link => link.href === focused.href);
+        (matchingLink ?? primaryLink(card))?.focus({ preventScroll: true });
+      }
     }
     syncViewer();
   }
@@ -1467,6 +1498,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     storageEl.title = targetBytes
       ? `Nightly cleanup aims for ${size(targetBytes)}. The hard storage limit is ${size(quotaBytes)}.`
       : '';
+    moreObserver?.disconnect();
     body.replaceChildren();
     body.classList.remove('rs-browsing');
     jumpShorts.hidden = true;
@@ -1550,6 +1582,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     let more = body.querySelector(':scope > .rf-more');
     if (state.page >= state.pages && !state.loading && !state.error) {
       more?.remove();
+      watchMore();
       return;
     }
     if (!more) {
@@ -1574,6 +1607,7 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
       spinner.setAttribute('aria-hidden', 'true');
       moreBtn.prepend(spinner);
     }
+    watchMore();
   }
 
   function skeleton() {
@@ -3264,9 +3298,11 @@ export function createReplayFeed({ root = '../', onWatchFile = null, playerName 
     show(params) {
       rootEl.hidden = false;
       route(params);
+      watchMore();
     },
     hide() {
       rootEl.hidden = true;
+      moreObserver?.disconnect();
       if (shorts.isOpen) shorts.close({ quiet: true });
       if (!busy) closeDialog();
     },
